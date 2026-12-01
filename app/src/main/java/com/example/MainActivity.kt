@@ -23,6 +23,7 @@ import com.example.ui.theme.MubasherTvTheme
 class MainActivity : ComponentActivity() {
 
   private val viewModel: MubasherViewModel by viewModels()
+  private var dpadCenterLongPressHandled = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -34,7 +35,11 @@ class MainActivity : ComponentActivity() {
       MubasherTvTheme {
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-        BackHandler(enabled = uiState.isOverlayVisible) {
+        BackHandler(enabled = uiState.isDebugLogVisible) {
+          viewModel.hideDebugLog()
+        }
+
+        BackHandler(enabled = !uiState.isDebugLogVisible && uiState.isOverlayVisible) {
           viewModel.hideOverlay()
         }
 
@@ -54,8 +59,41 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val isCenterKey =
+      event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+        event.keyCode == KeyEvent.KEYCODE_ENTER
+
+    if (isCenterKey) {
+      if (event.action == KeyEvent.ACTION_DOWN) {
+        if (event.repeatCount == 0) {
+          dpadCenterLongPressHandled = false
+        }
+        if ((event.isLongPress || event.repeatCount >= 4) && !dpadCenterLongPressHandled) {
+          dpadCenterLongPressHandled = true
+          viewModel.toggleDebugLog()
+          return true
+        }
+      } else if (event.action == KeyEvent.ACTION_UP && dpadCenterLongPressHandled) {
+        dpadCenterLongPressHandled = false
+        return true
+      }
+    }
+
     if (event.action == KeyEvent.ACTION_DOWN) {
-      val overlayVisible = viewModel.uiState.value.isOverlayVisible
+      val state = viewModel.uiState.value
+
+      // Dedicated remote keys to toggle Debug Log Viewer
+      if (event.keyCode == KeyEvent.KEYCODE_INFO || event.keyCode == KeyEvent.KEYCODE_MENU) {
+        viewModel.toggleDebugLog()
+        return true
+      }
+
+      // Let Compose handle navigation inside Debug Log Console when visible
+      if (state.isDebugLogVisible) {
+        return super.dispatchKeyEvent(event)
+      }
+
+      val overlayVisible = state.isOverlayVisible
       when (event.keyCode) {
         KeyEvent.KEYCODE_CHANNEL_UP -> {
           viewModel.nextChannel()
@@ -71,11 +109,6 @@ class MainActivity : ComponentActivity() {
           viewModel.playerManager.togglePlayPause()
           return true
         }
-        KeyEvent.KEYCODE_MENU,
-        KeyEvent.KEYCODE_INFO -> {
-          viewModel.toggleOverlay()
-          return true
-        }
         KeyEvent.KEYCODE_DPAD_CENTER,
         KeyEvent.KEYCODE_ENTER -> {
           if (!overlayVisible) {
@@ -87,7 +120,6 @@ class MainActivity : ComponentActivity() {
         }
         KeyEvent.KEYCODE_DPAD_UP -> {
           if (!overlayVisible) {
-            // Pressing DPAD_UP opens and focuses Current Program details in the Info Panel
             viewModel.openInfoCurrentProgram()
             return true
           } else {
@@ -96,7 +128,6 @@ class MainActivity : ComponentActivity() {
         }
         KeyEvent.KEYCODE_DPAD_RIGHT -> {
           if (!overlayVisible) {
-            // Pressing DPAD_RIGHT opens and focuses Next Program details in the Info Panel
             viewModel.openInfoNextProgram()
             return true
           } else {

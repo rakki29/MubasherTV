@@ -7,6 +7,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.config.AppConstants
 import com.example.player.OkHttpDownloader
+import com.example.util.AppLogger
 import okhttp3.OkHttpClient
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
@@ -36,11 +37,17 @@ class App : Application(), ImageLoaderFactory {
 
   override fun onCreate() {
     super.onCreate()
-    NewPipe.init(
-      OkHttpDownloader(sharedOkHttpClient),
-      Localization("ar", "SA"),
-      ContentCountry("SA"),
-    )
+    try {
+      AppLogger.log("Initializing NewPipeExtractor (ar/SA)...")
+      NewPipe.init(
+        OkHttpDownloader(sharedOkHttpClient),
+        Localization("ar", "SA"),
+        ContentCountry("SA"),
+      )
+      AppLogger.log("NewPipeExtractor initialized successfully.")
+    } catch (t: Throwable) {
+      AppLogger.logError("App.onCreate NewPipe.init", t)
+    }
   }
 
   override fun newImageLoader(): ImageLoader {

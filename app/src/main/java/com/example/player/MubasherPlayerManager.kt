@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.config.AppConstants
 import com.example.model.Channel
+import com.example.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -70,26 +71,34 @@ class MubasherPlayerManager(
       .setAllowChunklessPreparation(true)
   }
 
-  val player: ExoPlayer by lazy {
-    val loadControl =
-      DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-          /* minBufferMs = */ 5_000,
-          /* maxBufferMs = */ 20_000,
-          /* bufferForPlaybackMs = */ 1_200,
-          /* bufferForPlaybackAfterRebufferMs = */ 2_500,
-        )
-        .build()
+  val player: ExoPlayer? by lazy {
+    try {
+      AppLogger.log("Initializing Media3 ExoPlayer...")
+      val loadControl =
+        DefaultLoadControl.Builder()
+          .setBufferDurationsMs(
+            /* minBufferMs = */ 5_000,
+            /* maxBufferMs = */ 20_000,
+            /* bufferForPlaybackMs = */ 1_200,
+            /* bufferForPlaybackAfterRebufferMs = */ 2_500,
+          )
+          .build()
 
-    ExoPlayer.Builder(appContext)
-      .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-      .setLoadControl(loadControl)
-      .setWakeMode(C.WAKE_MODE_NETWORK)
-      .build()
-      .apply {
-        playWhenReady = true
-        addListener(playerListener)
-      }
+      ExoPlayer.Builder(appContext)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        .setLoadControl(loadControl)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build()
+        .apply {
+          playWhenReady = true
+          addListener(playerListener)
+          AppLogger.log("ExoPlayer initialized successfully.")
+        }
+    } catch (t: Throwable) {
+      AppLogger.logError("ExoPlayer initialization", t)
+      _status.value = PlaybackStatus.Error(t.message ?: "ExoPlayer init failed")
+      null
+    }
   }
 
   private val _status = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
@@ -105,6 +114,7 @@ class MubasherPlayerManager(
       override fun onPlaybackStateChanged(playbackState: Int) {
         when (playbackState) {
           Player.STATE_BUFFERING -> {
+            AppLogger.log("ExoPlayer state: BUFFERING")
             if (_status.value !is PlaybackStatus.Reconnecting &&
               _status.value !is PlaybackStatus.Extracting
             ) {
@@ -112,12 +122,14 @@ class MubasherPlayerManager(
             }
           }
           Player.STATE_READY -> {
-            if (player.playWhenReady) {
+            AppLogger.log("ExoPlayer state: READY")
+            if (player?.playWhenReady == true) {
               reconnectAttempt = 0
               _status.value = PlaybackStatus.Playing
             }
           }
           Player.STATE_ENDED -> {
+            AppLogger.log("ExoPlayer state: ENDED unexpectedly -> reconnecting")
             scheduleReconnect("Stream ended unexpectedly")
           }
           Player.STATE_IDLE -> Unit
@@ -126,96 +138,144 @@ class MubasherPlayerManager(
 
       override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (isPlaying) {
+          AppLogger.log("ExoPlayer playing live stream.")
           reconnectAttempt = 0
           _status.value = PlaybackStatus.Playing
         }
       }
 
       override fun onPlayerError(error: PlaybackException) {
+        AppLogger.logError("ExoPlayer Error (${error.errorCodeName})", error)
         currentChannel?.let { extractor.invalidateCache(it.id) }
         scheduleReconnect(error.localizedMessage ?: "Playback interrupted")
       }
     }
 
   fun playChannel(channel: Channel, forceExtract: Boolean = false) {
-    extractionJob?.cancel()
-    reconnectJob?.cancel()
-    reconnectAttempt = 0
-    currentChannel = channel
-
-    extractAndPlay(channel, forceExtract = forceExtract)
+    try {
+      extractionJob?.cancel()
+      reconnectJob?.cancel()
+      reconnectAttempt = 0
+      currentChannel = channel
+      extractAndPlay(channel, forceExtract = forceExtract)
+    } catch (t: Throwable) {
+      AppLogger.logError("playChannel(${channel.nameEn})", t)
+      _status.value = PlaybackStatus.Error(t.message ?: "Playback error")
+    }
   }
 
   fun retryCurrent() {
     val channel = currentChannel ?: return
-    extractionJob?.cancel()
-    reconnectJob?.cancel()
-    reconnectAttempt = 0
-    extractAndPlay(channel, forceExtract = true)
+    try {
+      AppLogger.log("Manual retry triggered for ${channel.nameEn}")
+      extractionJob?.cancel()
+      reconnectJob?.cancel()
+      reconnectAttempt = 0
+      extractAndPlay(channel, forceExtract = true)
+    } catch (t: Throwable) {
+      AppLogger.logError("retryCurrent", t)
+    }
   }
 
   fun togglePlayPause() {
-    if (player.isPlaying) {
-      player.pause()
-    } else {
-      if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-        retryCurrent()
+    val activePlayer = player ?: return
+    try {
+      if (activePlayer.isPlaying) {
+        activePlayer.pause()
+        AppLogger.log("ExoPlayer paused by user")
       } else {
-        player.play()
+        if (activePlayer.playbackState == Player.STATE_IDLE || activePlayer.playbackState == Player.STATE_ENDED) {
+          retryCurrent()
+        } else {
+          activePlayer.play()
+          AppLogger.log("ExoPlayer resumed by user")
+        }
       }
+    } catch (t: Throwable) {
+      AppLogger.logError("togglePlayPause", t)
+    }
+  }
+
+  fun pausePlayer() {
+    try {
+      player?.pause()
+    } catch (t: Throwable) {
+      AppLogger.logError("pausePlayer", t)
     }
   }
 
   private fun extractAndPlay(channel: Channel, forceExtract: Boolean) {
     _status.value = PlaybackStatus.Extracting
-    player.stop()
-    player.clearMediaItems()
+    try {
+      player?.stop()
+      player?.clearMediaItems()
+    } catch (t: Throwable) {
+      AppLogger.logError("player.stop/clearMediaItems", t)
+    }
 
     extractionJob =
       scope.launch {
-        val extracted = extractor.extractLiveStream(channel, forceRefresh = forceExtract)
-        if (currentChannel?.id != channel.id) return@launch
+        try {
+          val extracted = extractor.extractLiveStream(channel, forceRefresh = forceExtract)
+          if (currentChannel?.id != channel.id) return@launch
 
-        extracted
-          .onSuccess { result ->
-            onStreamMetadataExtracted(channel.id, result.streamTitle, result.avatarUrl)
-            startStreamInternal(result.hlsUrl)
-          }
-          .onFailure { err ->
-            // Fall back to playlist stream_url if non-blank (e.g. non-YouTube custom HLS)
-            if (channel.streamUrl.isNotBlank() && !forceExtract) {
-              startStreamInternal(channel.streamUrl)
-            } else {
-              scheduleReconnect(err.localizedMessage ?: "Stream extraction failed")
+          extracted
+            .onSuccess { result ->
+              onStreamMetadataExtracted(channel.id, result.streamTitle, result.avatarUrl)
+              startStreamInternal(result.hlsUrl)
             }
-          }
+            .onFailure { err ->
+              AppLogger.log("Extraction failed for ${channel.nameEn}: ${err.message}")
+              if (channel.streamUrl.isNotBlank() && !forceExtract) {
+                AppLogger.log("Trying playlist fallback stream_url for ${channel.nameEn}")
+                startStreamInternal(channel.streamUrl)
+              } else {
+                scheduleReconnect(err.localizedMessage ?: "Stream extraction failed")
+              }
+            }
+        } catch (t: Throwable) {
+          AppLogger.logError("extractAndPlay(${channel.nameEn})", t)
+          scheduleReconnect(t.message ?: "Extraction failure")
+        }
       }
   }
 
   private fun startStreamInternal(streamUrl: String) {
-    _status.value = PlaybackStatus.Buffering
-    val mediaItem =
-      MediaItem.Builder()
-        .setUri(streamUrl)
-        .setMimeType(MimeTypes.APPLICATION_M3U8)
-        .setLiveConfiguration(
-          MediaItem.LiveConfiguration.Builder()
-            .setTargetOffsetMs(4_000L)
-            .build()
-        )
-        .build()
+    val activePlayer = player
+    if (activePlayer == null) {
+      _status.value = PlaybackStatus.Error("ExoPlayer unavailable")
+      return
+    }
+    try {
+      AppLogger.log("ExoPlayer preparing HLS stream: ${streamUrl.take(90)}...")
+      _status.value = PlaybackStatus.Buffering
+      val mediaItem =
+        MediaItem.Builder()
+          .setUri(streamUrl)
+          .setMimeType(MimeTypes.APPLICATION_M3U8)
+          .setLiveConfiguration(
+            MediaItem.LiveConfiguration.Builder()
+              .setTargetOffsetMs(4_000L)
+              .build()
+          )
+          .build()
 
-    val source = hlsMediaSourceFactory.createMediaSource(mediaItem)
-    player.setMediaSource(source)
-    player.prepare()
-    player.playWhenReady = true
-    player.play()
+      val source = hlsMediaSourceFactory.createMediaSource(mediaItem)
+      activePlayer.setMediaSource(source)
+      activePlayer.prepare()
+      activePlayer.playWhenReady = true
+      activePlayer.play()
+    } catch (t: Throwable) {
+      AppLogger.logError("startStreamInternal", t)
+      scheduleReconnect(t.message ?: "Failed to prepare HLS stream")
+    }
   }
 
   private fun scheduleReconnect(reason: String) {
     val channel = currentChannel ?: return
 
     if (reconnectAttempt >= AppConstants.RECONNECT_MAX_ATTEMPTS) {
+      AppLogger.log("Max reconnect attempts reached for ${channel.nameEn}: $reason")
       _status.value = PlaybackStatus.Error(reason)
       onExhaustedRetries()
       return
@@ -228,19 +288,28 @@ class MubasherPlayerManager(
     reconnectJob?.cancel()
     reconnectJob =
       scope.launch {
-        val backoffMs = AppConstants.RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(4))
-        delay(backoffMs)
-        if (currentChannel?.id == channel.id) {
-          // Force fresh on-device extraction so expired/403 URLs are replaced immediately
-          extractAndPlay(channel, forceExtract = true)
+        try {
+          val backoffMs = AppConstants.RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(4))
+          AppLogger.log("Scheduling reconnect #$attempt/${AppConstants.RECONNECT_MAX_ATTEMPTS} in ${backoffMs}ms ($reason)")
+          delay(backoffMs)
+          if (currentChannel?.id == channel.id) {
+            extractAndPlay(channel, forceExtract = true)
+          }
+        } catch (t: Throwable) {
+          AppLogger.logError("scheduleReconnect coroutine", t)
         }
       }
   }
 
   fun release() {
-    extractionJob?.cancel()
-    reconnectJob?.cancel()
-    player.removeListener(playerListener)
-    player.release()
+    try {
+      extractionJob?.cancel()
+      reconnectJob?.cancel()
+      player?.removeListener(playerListener)
+      player?.release()
+      AppLogger.log("ExoPlayer released.")
+    } catch (t: Throwable) {
+      AppLogger.logError("MubasherPlayerManager.release", t)
+    }
   }
 }

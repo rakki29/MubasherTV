@@ -9,6 +9,7 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.player.MubasherPlayerManager
 import com.example.player.PlaybackStatus
+import com.example.util.AppLogger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ data class MubasherUiState(
   val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
   val isOverlayVisible: Boolean = false,
   val isZapBannerVisible: Boolean = false,
+  val isDebugLogVisible: Boolean = false,
   val isRefreshingPlaylist: Boolean = false,
   val isZoomFill: Boolean = false,
   val focusedProgramTab: ProgramFocusTab = ProgramFocusTab.CURRENT,
@@ -123,69 +125,81 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   private fun bootstrapChannels() {
     viewModelScope.launch {
-      val cached = repository.loadCachedOrBundledPlaylist()
-      if (cached.channels.isNotEmpty()) {
-        val enriched =
-          cached.channels.map { ch ->
-            val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
-            if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
+      try {
+        AppLogger.log("Bootstrapping Mubasher TV channel list...")
+        val cached = repository.loadCachedOrBundledPlaylist()
+        if (cached.channels.isNotEmpty()) {
+          val enriched =
+            cached.channels.map { ch ->
+              val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
+              if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
+            }
+          _uiState.update {
+            it.copy(
+              channels = enriched,
+              currentIndex = 0,
+              lastUpdatedLabel = cached.updatedAt,
+            )
           }
-        _uiState.update {
-          it.copy(
-            channels = enriched,
-            currentIndex = 0,
-            lastUpdatedLabel = cached.updatedAt,
-          )
+          AppLogger.log("Auto-playing channel #1: ${enriched[0].nameEn}")
+          playerManager.playChannel(enriched[0])
+        } else {
+          AppLogger.log("WARNING: Loaded playlist has 0 channels")
         }
-        // Auto-play first channel immediately on launch using on-device extraction
-        playerManager.playChannel(enriched[0])
-      }
 
-      refreshPlaylist(silent = true)
+        refreshPlaylist(silent = true)
+      } catch (t: Throwable) {
+        AppLogger.logError("bootstrapChannels", t)
+      }
     }
   }
 
   fun refreshPlaylist(silent: Boolean = false) {
     viewModelScope.launch {
-      _uiState.update { it.copy(isRefreshingPlaylist = true, statusBannerMessage = null) }
-      val result = repository.fetchRemotePlaylist()
-      result
-        .onSuccess { remote ->
-          val previousId = _uiState.value.currentChannel?.id
-          val newIndex =
-            remote.channels.indexOfFirst { it.id == previousId }.takeIf { it >= 0 } ?: 0
-          val enriched =
-            remote.channels.map { ch ->
-              val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
-              if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
+      try {
+        _uiState.update { it.copy(isRefreshingPlaylist = true, statusBannerMessage = null) }
+        val result = repository.fetchRemotePlaylist()
+        result
+          .onSuccess { remote ->
+            val previousId = _uiState.value.currentChannel?.id
+            val newIndex =
+              remote.channels.indexOfFirst { it.id == previousId }.takeIf { it >= 0 } ?: 0
+            val enriched =
+              remote.channels.map { ch ->
+                val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
+                if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
+              }
+
+            _uiState.update {
+              it.copy(
+                channels = enriched,
+                currentIndex = newIndex,
+                lastUpdatedLabel = remote.updatedAt,
+                isRefreshingPlaylist = false,
+                statusBannerMessage = if (silent) null else "تم تحديث قائمة القنوات",
+              )
             }
 
-          _uiState.update {
-            it.copy(
-              channels = enriched,
-              currentIndex = newIndex,
-              lastUpdatedLabel = remote.updatedAt,
-              isRefreshingPlaylist = false,
-              statusBannerMessage = if (silent) null else "تم تحديث قائمة القنوات",
-            )
+            val epg = repository.fetchEpg(remote.epgUrl)
+            if (epg.isNotEmpty()) {
+              _uiState.update { it.copy(epgMap = epg) }
+            }
           }
-
-          val epg = repository.fetchEpg(remote.epgUrl)
-          if (epg.isNotEmpty()) {
-            _uiState.update { it.copy(epgMap = epg) }
+          .onFailure {
+            val epg = repository.fetchEpg("")
+            _uiState.update {
+              it.copy(
+                isRefreshingPlaylist = false,
+                epgMap = if (epg.isNotEmpty()) epg else it.epgMap,
+                statusBannerMessage =
+                  if (silent) null else "يتم استخدام القائمة المحلية والاستخراج المباشر",
+              )
+            }
           }
-        }
-        .onFailure {
-          val epg = repository.fetchEpg("")
-          _uiState.update {
-            it.copy(
-              isRefreshingPlaylist = false,
-              epgMap = if (epg.isNotEmpty()) epg else it.epgMap,
-              statusBannerMessage =
-                if (silent) null else "يتم استخدام القائمة المحلية والاستخراج المباشر",
-            )
-          }
-        }
+      } catch (t: Throwable) {
+        AppLogger.logError("refreshPlaylist", t)
+        _uiState.update { it.copy(isRefreshingPlaylist = false) }
+      }
     }
   }
 
@@ -193,6 +207,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     val channels = _uiState.value.channels
     if (index !in channels.indices) return
     val channel = channels[index]
+    AppLogger.log("Switching to channel #${channel.number}: ${channel.nameEn}")
     _uiState.update {
       it.copy(
         currentIndex = index,
@@ -262,6 +277,18 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun hideOverlay() {
     overlayAutoHideJob?.cancel()
     _uiState.update { it.copy(isOverlayVisible = false) }
+  }
+
+  fun toggleDebugLog() {
+    _uiState.update { state ->
+      val next = !state.isDebugLogVisible
+      AppLogger.log(if (next) "Debug Log Console opened" else "Debug Log Console closed")
+      state.copy(isDebugLogVisible = next)
+    }
+  }
+
+  fun hideDebugLog() {
+    _uiState.update { it.copy(isDebugLogVisible = false) }
   }
 
   fun resetOverlayAutoHide() {

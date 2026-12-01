@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SignalWifiOff
 import androidx.compose.material.icons.rounded.Tv
@@ -55,6 +56,7 @@ import com.example.R
 import com.example.player.PlaybackStatus
 import com.example.ui.components.BroadcastOverlay
 import com.example.ui.components.ChannelLogoBadge
+import com.example.ui.components.DebugLogOverlay
 import com.example.ui.components.MiniZapBanner
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
@@ -74,7 +76,7 @@ fun MubasherPlayerScreen(
 
   DisposableEffect(Unit) {
     onDispose {
-      viewModel.playerManager.player.pause()
+      viewModel.playerManager.pausePlayer()
     }
   }
 
@@ -83,7 +85,7 @@ fun MubasherPlayerScreen(
       modifier
         .fillMaxSize()
         .background(BroadcastBackground)
-        .focusable(!state.isOverlayVisible)
+        .focusable(!state.isOverlayVisible && !state.isDebugLogVisible)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
@@ -126,7 +128,11 @@ fun MubasherPlayerScreen(
     )
 
     // Subtle live corner badge when overlay is closed and stream is playing
-    if (!state.isOverlayVisible && !state.isZapBannerVisible && state.playbackStatus is PlaybackStatus.Playing) {
+    if (!state.isOverlayVisible &&
+      !state.isZapBannerVisible &&
+      !state.isDebugLogVisible &&
+      state.playbackStatus is PlaybackStatus.Playing
+    ) {
       val activeChannel = state.currentChannel
       if (activeChannel != null) {
         Row(
@@ -153,7 +159,7 @@ fun MubasherPlayerScreen(
 
     // Mini channel zap banner
     MiniZapBanner(
-      visible = state.isZapBannerVisible && !state.isOverlayVisible,
+      visible = state.isZapBannerVisible && !state.isOverlayVisible && !state.isDebugLogVisible,
       channel = state.currentChannel,
       programTitle = state.currentChannel?.let { state.resolvedProgramTitle(it) }.orEmpty(),
       modifier = Modifier.align(Alignment.BottomCenter),
@@ -171,6 +177,39 @@ fun MubasherPlayerScreen(
       onCloseOverlay = { viewModel.hideOverlay() },
       onUserInteraction = { viewModel.resetOverlayAutoHide() },
     )
+
+    // Semi-transparent floating Debug Log Console Overlay
+    DebugLogOverlay(
+      visible = state.isDebugLogVisible,
+      onClose = { viewModel.hideDebugLog() },
+    )
+
+    // Hidden corner hotspot on mobile (top-left) to toggle Debug Log Console
+    Box(
+      modifier =
+        Modifier
+          .align(Alignment.TopStart)
+          .windowInsetsPadding(WindowInsets.safeDrawing)
+          .padding(8.dp)
+          .size(48.dp)
+          .clip(RoundedCornerShape(12.dp))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = { viewModel.toggleDebugLog() },
+          )
+          .testTag("debug_log_corner_toggle"),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (state.isDebugLogVisible) {
+        Icon(
+          imageVector = Icons.Rounded.BugReport,
+          contentDescription = "Toggle Debug Log",
+          tint = BroadcastOrange,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+    }
   }
 }
 
@@ -211,7 +250,7 @@ private fun PlaybackStatusLayer(
 
     is PlaybackStatus.Offline,
     is PlaybackStatus.Error -> {
-      if (!state.isOverlayVisible) {
+      if (!state.isOverlayVisible && !state.isDebugLogVisible) {
         Column(
           modifier =
             modifier

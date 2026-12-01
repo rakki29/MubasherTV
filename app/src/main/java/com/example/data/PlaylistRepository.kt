@@ -8,6 +8,7 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.EpgProgram
 import com.example.model.PlaylistData
+import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -35,33 +36,44 @@ class PlaylistRepository(private val context: Context) {
   }
 
   fun getActivePlaylistUrl(): String {
-    val custom = prefs.getString(AppConstants.KEY_CUSTOM_PLAYLIST_URL, null)?.trim()
-    return if (!custom.isNullOrEmpty()) custom else AppConstants.RAW_GITHUB_PLAYLIST_URL
+    return try {
+      val custom = prefs.getString(AppConstants.KEY_CUSTOM_PLAYLIST_URL, null)?.trim()
+      if (!custom.isNullOrEmpty()) custom else AppConstants.RAW_GITHUB_PLAYLIST_URL
+    } catch (t: Throwable) {
+      AppLogger.logError("getActivePlaylistUrl", t)
+      AppConstants.RAW_GITHUB_PLAYLIST_URL
+    }
   }
 
-  /**
-   * Immediately loads cached playlist from SharedPreferences for instant startup,
-   * falling back to bundled res/raw/default_playlist.json on first launch.
-   */
   suspend fun loadCachedOrBundledPlaylist(): PlaylistData =
     withContext(Dispatchers.IO) {
-      val cachedJson = prefs.getString(AppConstants.KEY_CACHED_PLAYLIST_JSON, null)
-      if (!cachedJson.isNullOrBlank()) {
-        runCatching { parsePlaylistJson(cachedJson) }.getOrNull()?.let { data ->
-          if (data.channels.isNotEmpty()) return@withContext data
+      try {
+        val cachedJson = prefs.getString(AppConstants.KEY_CACHED_PLAYLIST_JSON, null)
+        if (!cachedJson.isNullOrBlank()) {
+          val parsed = parsePlaylistJson(cachedJson)
+          if (parsed.channels.isNotEmpty()) {
+            AppLogger.log("Loaded ${parsed.channels.size} channels from SharedPreferences cache")
+            return@withContext parsed
+          }
         }
+      } catch (t: Throwable) {
+        AppLogger.logError("loadCachedPlaylist", t)
       }
 
-      val bundledJson =
-        context.resources.openRawResource(R.raw.default_playlist).bufferedReader().use {
-          it.readText()
-        }
-      parsePlaylistJson(bundledJson)
+      return@withContext try {
+        val bundledJson =
+          context.resources.openRawResource(R.raw.default_playlist).bufferedReader().use {
+            it.readText()
+          }
+        val bundled = parsePlaylistJson(bundledJson)
+        AppLogger.log("Loaded ${bundled.channels.size} channels from bundled default_playlist.json")
+        bundled
+      } catch (t: Throwable) {
+        AppLogger.logError("loadBundledPlaylist", t)
+        PlaylistData(updatedAt = "", epgUrl = "", channels = emptyList())
+      }
     }
 
-  /**
-   * Fetches latest playlist.json from GitHub raw URL and updates SharedPreferences cache.
-   */
   suspend fun fetchRemotePlaylist(): Result<PlaylistData> =
     withContext(Dispatchers.IO) {
       val targetUrl = getActivePlaylistUrl()
@@ -71,7 +83,8 @@ class PlaylistRepository(private val context: Context) {
         )
       }
 
-      runCatching {
+      try {
+        AppLogger.log("Fetching remote playlist: $targetUrl")
         val request =
           Request.Builder()
             .url(targetUrl)
@@ -81,13 +94,23 @@ class PlaylistRepository(private val context: Context) {
 
         httpClient.newCall(request).execute().use { response ->
           if (!response.isSuccessful) {
-            error("HTTP ${response.code} fetching playlist")
+            val msg = "HTTP ${response.code} fetching playlist"
+            AppLogger.log(msg)
+            return@withContext Result.failure(IllegalStateException(msg))
           }
           val body = response.body?.string().orEmpty()
-          if (body.isBlank()) error("Empty playlist response")
+          if (body.isBlank()) {
+            val msg = "Empty playlist response"
+            AppLogger.log(msg)
+            return@withContext Result.failure(IllegalStateException(msg))
+          }
 
           val parsed = parsePlaylistJson(body)
-          if (parsed.channels.isEmpty()) error("Playlist contains 0 channels")
+          if (parsed.channels.isEmpty()) {
+            val msg = "Playlist contains 0 channels"
+            AppLogger.log(msg)
+            return@withContext Result.failure(IllegalStateException(msg))
+          }
 
           prefs
             .edit()
@@ -95,8 +118,12 @@ class PlaylistRepository(private val context: Context) {
             .putLong(AppConstants.KEY_CACHED_PLAYLIST_TIME, System.currentTimeMillis())
             .apply()
 
-          parsed
+          AppLogger.log("Remote playlist synced (${parsed.channels.size} channels)")
+          Result.success(parsed)
         }
+      } catch (t: Throwable) {
+        AppLogger.logError("fetchRemotePlaylist", t)
+        Result.failure(t)
       }
     }
 
@@ -106,28 +133,38 @@ class PlaylistRepository(private val context: Context) {
         epgUrlOverride.ifBlank { AppConstants.OPTIONAL_XMLTV_EPG_URL }.trim()
 
       if (effectiveUrl.isBlank()) {
-        val cachedXml = prefs.getString(AppConstants.KEY_CACHED_EPG_XML, null)
-        return@withContext if (!cachedXml.isNullOrBlank()) {
-          runCatching { parseXmlTv(cachedXml) }.getOrDefault(emptyMap())
-        } else {
+        return@withContext try {
+          val cachedXml = prefs.getString(AppConstants.KEY_CACHED_EPG_XML, null)
+          if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+        } catch (t: Throwable) {
+          AppLogger.logError("loadCachedEpg", t)
           emptyMap()
         }
       }
 
-      runCatching {
+      try {
+        AppLogger.log("Fetching XMLTV EPG: $effectiveUrl")
         val request =
           Request.Builder()
             .url(effectiveUrl)
             .header("User-Agent", AppConstants.STREAM_USER_AGENT)
             .build()
         httpClient.newCall(request).execute().use { response ->
-          if (!response.isSuccessful) return@runCatching emptyMap()
+          if (!response.isSuccessful) {
+            AppLogger.log("EPG HTTP ${response.code}")
+            return@withContext emptyMap()
+          }
           val xml = response.body?.string().orEmpty()
-          if (xml.isBlank()) return@runCatching emptyMap()
+          if (xml.isBlank()) return@withContext emptyMap()
           prefs.edit().putString(AppConstants.KEY_CACHED_EPG_XML, xml).apply()
-          parseXmlTv(xml)
+          val parsed = parseXmlTv(xml)
+          AppLogger.log("Parsed EPG for ${parsed.size} channels")
+          parsed
         }
-      }.getOrDefault(emptyMap())
+      } catch (t: Throwable) {
+        AppLogger.logError("fetchEpg", t)
+        emptyMap()
+      }
     }
 
   internal fun parsePlaylistJson(jsonString: String): PlaylistData {
