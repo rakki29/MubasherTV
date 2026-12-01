@@ -1,0 +1,1109 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SettingsRemote
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocalAppStrings
+import com.example.model.Channel
+import com.example.model.DpadUpDownAction
+import com.example.model.OkButtonAction
+import com.example.ui.MubasherUiState
+import com.example.ui.theme.BroadcastBackground
+import com.example.ui.theme.BroadcastBorder
+import com.example.ui.theme.BroadcastCardFocused
+import com.example.ui.theme.BroadcastCrimson
+import com.example.ui.theme.BroadcastEmerald
+import com.example.ui.theme.BroadcastOrange
+import com.example.ui.theme.BroadcastSurface
+import com.example.ui.theme.BroadcastSurfaceElevated
+import com.example.ui.theme.BroadcastSurfaceGlass
+import com.example.ui.theme.BroadcastTextPrimary
+import com.example.ui.theme.BroadcastTextSecondary
+import kotlinx.coroutines.delay
+
+enum class SettingsTab {
+  LANGUAGE,
+  PLAYLISTS,
+  REMOTE,
+  DIAGNOSTICS,
+}
+
+@Composable
+fun SettingsScreenOverlay(
+  visible: Boolean,
+  state: MubasherUiState,
+  onSelectLanguage: (AppLanguage) -> Unit,
+  onUpdateActivePlaylistUrl: (String) -> Boolean,
+  onAddCustomPlaylist: (String, String) -> Boolean,
+  onSwitchPlaylist: (String) -> Unit,
+  onDeletePlaylist: (String) -> Unit,
+  onUpdateChannelUrl: (String, String) -> Boolean,
+  onResetToDefault: () -> Unit,
+  onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
+  onUpdateOkAction: (OkButtonAction) -> Unit,
+  onUpdateOsdTimeout: (Int) -> Unit,
+  onRefreshPlaylist: () -> Unit,
+  onOpenDebugLog: () -> Unit,
+  onClose: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val strings = LocalAppStrings.current
+  var activeTab by remember { mutableStateOf(SettingsTab.LANGUAGE) }
+  var editingChannel by remember { mutableStateOf<Channel?>(null) }
+  val firstTabFocusRequester = remember { FocusRequester() }
+
+  LaunchedEffect(visible) {
+    if (visible) {
+      delay(80L)
+      runCatching { firstTabFocusRequester.requestFocus() }
+    }
+  }
+
+  AnimatedVisibility(
+    visible = visible,
+    enter = fadeIn(),
+    exit = fadeOut(),
+    modifier = modifier.fillMaxSize(),
+  ) {
+    BoxWithConstraints(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .background(BroadcastBackground.copy(alpha = 0.95f))
+          .windowInsetsPadding(WindowInsets.safeDrawing)
+          .padding(18.dp)
+          .testTag("settings_screen"),
+    ) {
+      val isCompact = maxWidth < 700.dp
+
+      Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        // Header
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(18.dp))
+              .background(BroadcastSurfaceGlass)
+              .border(1.dp, BroadcastBorder, RoundedCornerShape(18.dp))
+              .padding(horizontal = 18.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .size(40.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange))),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            Column {
+              Text(
+                text = strings.settingsTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = BroadcastTextPrimary,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = strings.settingsSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = BroadcastTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+
+          var closeFocused by remember { mutableStateOf(false) }
+          Surface(
+            onClick = onClose,
+            shape = RoundedCornerShape(12.dp),
+            color = if (closeFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
+            border = BorderStroke(1.5.dp, if (closeFocused) BroadcastOrange else BroadcastBorder),
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .onFocusChanged { closeFocused = it.isFocused }
+                .testTag("settings_close_button"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(Icons.Rounded.Close, contentDescription = strings.actionClose, tint = BroadcastTextPrimary, modifier = Modifier.size(18.dp))
+              Text(text = strings.actionClose, style = MaterialTheme.typography.labelMedium, color = BroadcastTextPrimary)
+            }
+          }
+        }
+
+        // Body: Tab Rail + Content Panel
+        if (isCompact) {
+          Column(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().focusGroup(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              SettingsTabChip(
+                label = strings.settingsTabLanguage,
+                icon = Icons.Rounded.Language,
+                selected = activeTab == SettingsTab.LANGUAGE,
+                focusRequester = firstTabFocusRequester,
+                onClick = { activeTab = SettingsTab.LANGUAGE },
+                modifier = Modifier.weight(1f),
+              )
+              SettingsTabChip(
+                label = strings.settingsTabPlaylists,
+                icon = Icons.Rounded.PlaylistPlay,
+                selected = activeTab == SettingsTab.PLAYLISTS,
+                onClick = { activeTab = SettingsTab.PLAYLISTS },
+                modifier = Modifier.weight(1f),
+              )
+              SettingsTabChip(
+                label = strings.settingsTabRemote,
+                icon = Icons.Rounded.SettingsRemote,
+                selected = activeTab == SettingsTab.REMOTE,
+                onClick = { activeTab = SettingsTab.REMOTE },
+                modifier = Modifier.weight(1f),
+              )
+              SettingsTabChip(
+                label = strings.settingsTabDiagnostics,
+                icon = Icons.Rounded.BugReport,
+                selected = activeTab == SettingsTab.DIAGNOSTICS,
+                onClick = { activeTab = SettingsTab.DIAGNOSTICS },
+                modifier = Modifier.weight(1f),
+              )
+            }
+
+            SettingsContentContainer(
+              activeTab = activeTab,
+              state = state,
+              onSelectLanguage = onSelectLanguage,
+              onUpdateActivePlaylistUrl = onUpdateActivePlaylistUrl,
+              onAddCustomPlaylist = onAddCustomPlaylist,
+              onSwitchPlaylist = onSwitchPlaylist,
+              onDeletePlaylist = onDeletePlaylist,
+              onEditChannel = { editingChannel = it },
+              onResetToDefault = onResetToDefault,
+              onUpdateUpDownAction = onUpdateUpDownAction,
+              onUpdateOkAction = onUpdateOkAction,
+              onUpdateOsdTimeout = onUpdateOsdTimeout,
+              onRefreshPlaylist = onRefreshPlaylist,
+              onOpenDebugLog = onOpenDebugLog,
+              modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+          }
+        } else {
+          Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            Column(
+              modifier =
+                Modifier
+                  .weight(0.28f)
+                  .fillMaxHeight()
+                  .clip(RoundedCornerShape(20.dp))
+                  .background(BroadcastSurfaceGlass)
+                  .border(1.dp, BroadcastBorder, RoundedCornerShape(20.dp))
+                  .padding(12.dp)
+                  .focusGroup(),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              SettingsSidebarItem(
+                label = strings.settingsTabLanguage,
+                icon = Icons.Rounded.Language,
+                selected = activeTab == SettingsTab.LANGUAGE,
+                focusRequester = firstTabFocusRequester,
+                onClick = { activeTab = SettingsTab.LANGUAGE },
+                testTag = "settings_tab_language",
+              )
+              SettingsSidebarItem(
+                label = strings.settingsTabPlaylists,
+                icon = Icons.Rounded.PlaylistPlay,
+                selected = activeTab == SettingsTab.PLAYLISTS,
+                onClick = { activeTab = SettingsTab.PLAYLISTS },
+                testTag = "settings_tab_playlists",
+              )
+              SettingsSidebarItem(
+                label = strings.settingsTabRemote,
+                icon = Icons.Rounded.SettingsRemote,
+                selected = activeTab == SettingsTab.REMOTE,
+                onClick = { activeTab = SettingsTab.REMOTE },
+                testTag = "settings_tab_remote",
+              )
+              SettingsSidebarItem(
+                label = strings.settingsTabDiagnostics,
+                icon = Icons.Rounded.BugReport,
+                selected = activeTab == SettingsTab.DIAGNOSTICS,
+                onClick = { activeTab = SettingsTab.DIAGNOSTICS },
+                testTag = "settings_tab_diagnostics",
+              )
+            }
+
+            SettingsContentContainer(
+              activeTab = activeTab,
+              state = state,
+              onSelectLanguage = onSelectLanguage,
+              onUpdateActivePlaylistUrl = onUpdateActivePlaylistUrl,
+              onAddCustomPlaylist = onAddCustomPlaylist,
+              onSwitchPlaylist = onSwitchPlaylist,
+              onDeletePlaylist = onDeletePlaylist,
+              onEditChannel = { editingChannel = it },
+              onResetToDefault = onResetToDefault,
+              onUpdateUpDownAction = onUpdateUpDownAction,
+              onUpdateOkAction = onUpdateOkAction,
+              onUpdateOsdTimeout = onUpdateOsdTimeout,
+              onRefreshPlaylist = onRefreshPlaylist,
+              onOpenDebugLog = onOpenDebugLog,
+              modifier = Modifier.weight(0.72f).fillMaxHeight(),
+            )
+          }
+        }
+      }
+
+      // Individual Channel URL Edit Modal
+      val targetChannel = editingChannel
+      if (targetChannel != null) {
+        EditChannelLinkDialog(
+          channel = targetChannel,
+          onSave = { newUrl ->
+            if (onUpdateChannelUrl(targetChannel.id, newUrl)) {
+              editingChannel = null
+            }
+          },
+          onDismiss = { editingChannel = null },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SettingsContentContainer(
+  activeTab: SettingsTab,
+  state: MubasherUiState,
+  onSelectLanguage: (AppLanguage) -> Unit,
+  onUpdateActivePlaylistUrl: (String) -> Boolean,
+  onAddCustomPlaylist: (String, String) -> Boolean,
+  onSwitchPlaylist: (String) -> Unit,
+  onDeletePlaylist: (String) -> Unit,
+  onEditChannel: (Channel) -> Unit,
+  onResetToDefault: () -> Unit,
+  onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
+  onUpdateOkAction: (OkButtonAction) -> Unit,
+  onUpdateOsdTimeout: (Int) -> Unit,
+  onRefreshPlaylist: () -> Unit,
+  onOpenDebugLog: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(20.dp))
+        .background(BroadcastSurfaceGlass)
+        .border(1.dp, BroadcastBorder, RoundedCornerShape(20.dp))
+        .padding(18.dp)
+        .verticalScroll(rememberScrollState()),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    when (activeTab) {
+      SettingsTab.LANGUAGE -> {
+        LanguageSettingsSection(
+          selectedLanguage = state.language,
+          onSelectLanguage = onSelectLanguage,
+        )
+      }
+
+      SettingsTab.PLAYLISTS -> {
+        PlaylistsSettingsSection(
+          state = state,
+          onUpdateActivePlaylistUrl = onUpdateActivePlaylistUrl,
+          onAddCustomPlaylist = onAddCustomPlaylist,
+          onSwitchPlaylist = onSwitchPlaylist,
+          onDeletePlaylist = onDeletePlaylist,
+          onEditChannel = onEditChannel,
+          onResetToDefault = onResetToDefault,
+        )
+      }
+
+      SettingsTab.REMOTE -> {
+        RemoteSettingsSection(
+          state = state,
+          onUpdateUpDownAction = onUpdateUpDownAction,
+          onUpdateOkAction = onUpdateOkAction,
+          onUpdateOsdTimeout = onUpdateOsdTimeout,
+        )
+      }
+
+      SettingsTab.DIAGNOSTICS -> {
+        DiagnosticsSettingsSection(
+          onRefreshPlaylist = onRefreshPlaylist,
+          onOpenDebugLog = onOpenDebugLog,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun LanguageSettingsSection(
+  selectedLanguage: AppLanguage,
+  onSelectLanguage: (AppLanguage) -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  Text(
+    text = strings.languageSectionTitle,
+    style = MaterialTheme.typography.titleLarge,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.languageSectionDesc,
+    style = MaterialTheme.typography.bodyMedium,
+    color = BroadcastTextSecondary,
+  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    AppLanguage.entries.forEach { lang ->
+      SelectableOptionRow(
+        title = lang.nativeLabel,
+        subtitle =
+          when (lang) {
+            AppLanguage.ENGLISH -> "LTR • Default"
+            AppLanguage.ARABIC -> "RTL • واجهة عربية"
+            AppLanguage.FRENCH -> "LTR • Interface française"
+          },
+        selected = lang == selectedLanguage,
+        onClick = { onSelectLanguage(lang) },
+        testTag = "lang_option_${lang.code}",
+      )
+    }
+  }
+}
+
+@Composable
+private fun PlaylistsSettingsSection(
+  state: MubasherUiState,
+  onUpdateActivePlaylistUrl: (String) -> Boolean,
+  onAddCustomPlaylist: (String, String) -> Boolean,
+  onSwitchPlaylist: (String) -> Unit,
+  onDeletePlaylist: (String) -> Unit,
+  onEditChannel: (Channel) -> Unit,
+  onResetToDefault: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
+  var activeUrlText by remember(state.activePlaylistUrl) {
+    mutableStateOf(state.activePlaylistUrl)
+  }
+  var customNameText by remember { mutableStateOf("") }
+  var customUrlText by remember { mutableStateOf("") }
+
+  // 1. Active Playlist URL Editor
+  Text(
+    text = strings.activePlaylistUrlLabel,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  OutlinedTextField(
+    value = activeUrlText,
+    onValueChange = { activeUrlText = it },
+    placeholder = { Text(strings.activePlaylistUrlHint) },
+    singleLine = true,
+    colors = textFieldColors(),
+    modifier = Modifier.fillMaxWidth().testTag("active_playlist_url_input"),
+  )
+  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Button(
+      onClick = { onUpdateActivePlaylistUrl(activeUrlText) },
+      colors = ButtonDefaults.buttonColors(containerColor = BroadcastCrimson),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("save_active_url_button"),
+    ) {
+      Text(strings.updateUrlButton, color = Color.White)
+    }
+
+    OutlinedButton(
+      onClick = onResetToDefault,
+      border = BorderStroke(1.dp, BroadcastOrange),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("reset_default_playlist_button"),
+    ) {
+      Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = BroadcastOrange, modifier = Modifier.size(18.dp))
+      Spacer(modifier = Modifier.size(6.dp))
+      Text(strings.resetToDefaultButton, color = BroadcastOrange)
+    }
+  }
+  Text(
+    text = strings.resetToDefaultDesc,
+    style = MaterialTheme.typography.labelSmall,
+    color = BroadcastTextSecondary,
+  )
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  // 2. Saved Playlists List
+  Text(
+    text = strings.customPlaylistsHeader,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    state.playlistSources.forEach { source ->
+      val isActive = source.id == state.activePlaylistId
+      var itemFocused by remember { mutableStateOf(false) }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Surface(
+          onClick = { onSwitchPlaylist(source.id) },
+          shape = RoundedCornerShape(12.dp),
+          color =
+            when {
+              itemFocused -> BroadcastCardFocused
+              isActive -> BroadcastCrimson.copy(alpha = 0.16f)
+              else -> BroadcastSurfaceElevated
+            },
+          border =
+            BorderStroke(
+              width = if (itemFocused || isActive) 1.5.dp else 1.dp,
+              color = if (itemFocused) BroadcastOrange else if (isActive) BroadcastCrimson else BroadcastBorder,
+            ),
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .onFocusChanged { itemFocused = it.isFocused }
+              .testTag("settings_playlist_${source.id}"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = source.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = BroadcastTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = source.url,
+                style = MaterialTheme.typography.labelSmall,
+                color = BroadcastTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (isActive) {
+              Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BroadcastEmerald, modifier = Modifier.size(20.dp))
+            }
+          }
+        }
+        if (!source.isDefault) {
+          var deleteFocused by remember { mutableStateOf(false) }
+          Surface(
+            onClick = { onDeletePlaylist(source.id) },
+            shape = RoundedCornerShape(10.dp),
+            color = if (deleteFocused) BroadcastCardFocused else BroadcastSurface,
+            border = BorderStroke(1.dp, if (deleteFocused) BroadcastOrange else BroadcastBorder),
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .size(48.dp)
+                .onFocusChanged { deleteFocused = it.isFocused }
+                .testTag("delete_playlist_${source.id}"),
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              Icon(Icons.Rounded.Delete, contentDescription = strings.actionDelete, tint = BroadcastCrimson, modifier = Modifier.size(18.dp))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  // 3. Add Custom M3U Playlist
+  Text(
+    text = strings.addPlaylistTitle,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  OutlinedTextField(
+    value = customNameText,
+    onValueChange = { customNameText = it },
+    placeholder = { Text(strings.playlistNameHint) },
+    singleLine = true,
+    colors = textFieldColors(),
+    modifier = Modifier.fillMaxWidth().testTag("custom_playlist_name_input"),
+  )
+  OutlinedTextField(
+    value = customUrlText,
+    onValueChange = { customUrlText = it },
+    placeholder = { Text(strings.playlistUrlHint) },
+    singleLine = true,
+    colors = textFieldColors(),
+    modifier = Modifier.fillMaxWidth().testTag("custom_playlist_url_input"),
+  )
+  Button(
+    onClick = {
+      if (onAddCustomPlaylist(customNameText, customUrlText)) {
+        customNameText = ""
+        customUrlText = ""
+      }
+    },
+    colors = ButtonDefaults.buttonColors(containerColor = BroadcastOrange),
+    modifier = Modifier.minimumInteractiveComponentSize().testTag("add_custom_playlist_button"),
+  ) {
+    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+    Spacer(modifier = Modifier.size(6.dp))
+    Text(strings.addPlaylistButton, color = Color.White)
+  }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  // 4. Edit Individual Channel Links
+  Text(
+    text = strings.editChannelsTitle,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    state.channels.forEach { ch ->
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(BroadcastSurfaceElevated.copy(alpha = 0.7f))
+            .border(1.dp, BroadcastBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        ChannelLogoBadge(
+          logoUrl = ch.logoUrl,
+          channelName = ch.displayName(language),
+          size = 34.dp,
+          isCircular = true,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = ch.displayName(language),
+            style = MaterialTheme.typography.bodyLarge,
+            color = BroadcastTextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = ch.streamUrl,
+            style = MaterialTheme.typography.labelSmall,
+            color = BroadcastTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Surface(
+          onClick = { onEditChannel(ch) },
+          shape = RoundedCornerShape(10.dp),
+          color = BroadcastSurface,
+          border = BorderStroke(1.dp, BroadcastBorder),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_channel_${ch.id}"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(Icons.Rounded.Edit, contentDescription = strings.actionEdit, tint = BroadcastOrange, modifier = Modifier.size(16.dp))
+            Text(strings.actionEdit, style = MaterialTheme.typography.labelSmall, color = BroadcastTextPrimary)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun RemoteSettingsSection(
+  state: MubasherUiState,
+  onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
+  onUpdateOkAction: (OkButtonAction) -> Unit,
+  onUpdateOsdTimeout: (Int) -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val prefs = state.remotePreferences
+
+  Text(
+    text = strings.remoteUpDownLabel,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SelectableOptionRow(
+      title = strings.remoteUpDownPrevNext,
+      selected = prefs.upDownAction == DpadUpDownAction.PREV_NEXT,
+      onClick = { onUpdateUpDownAction(DpadUpDownAction.PREV_NEXT) },
+      testTag = "remote_updown_prev_next",
+    )
+    SelectableOptionRow(
+      title = strings.remoteUpDownNextPrev,
+      selected = prefs.upDownAction == DpadUpDownAction.NEXT_PREV,
+      onClick = { onUpdateUpDownAction(DpadUpDownAction.NEXT_PREV) },
+      testTag = "remote_updown_next_prev",
+    )
+    SelectableOptionRow(
+      title = strings.remoteUpDownChannelList,
+      selected = prefs.upDownAction == DpadUpDownAction.OPEN_CHANNEL_LIST,
+      onClick = { onUpdateUpDownAction(DpadUpDownAction.OPEN_CHANNEL_LIST) },
+      testTag = "remote_updown_channel_list",
+    )
+  }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  Text(
+    text = strings.remoteOkLabel,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SelectableOptionRow(
+      title = strings.remoteOkInfoBar,
+      selected = prefs.okAction == OkButtonAction.SHOW_INFO_BAR,
+      onClick = { onUpdateOkAction(OkButtonAction.SHOW_INFO_BAR) },
+      testTag = "remote_ok_infobar",
+    )
+    SelectableOptionRow(
+      title = strings.remoteOkChannelList,
+      selected = prefs.okAction == OkButtonAction.OPEN_CHANNEL_LIST,
+      onClick = { onUpdateOkAction(OkButtonAction.OPEN_CHANNEL_LIST) },
+      testTag = "remote_ok_channel_list",
+    )
+  }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  Text(
+    text = strings.remoteTimeoutLabel,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    listOf(4, 7, 10, 15).forEach { seconds ->
+      val isSelected = prefs.osdTimeoutSeconds == seconds
+      var isFocused by remember { mutableStateOf(false) }
+      Surface(
+        onClick = { onUpdateOsdTimeout(seconds) },
+        shape = RoundedCornerShape(12.dp),
+        color =
+          when {
+            isFocused -> BroadcastCardFocused
+            isSelected -> BroadcastCrimson.copy(alpha = 0.25f)
+            else -> BroadcastSurfaceElevated
+          },
+        border =
+          BorderStroke(
+            width = if (isFocused || isSelected) 1.5.dp else 1.dp,
+            color = if (isFocused) BroadcastOrange else if (isSelected) BroadcastCrimson else BroadcastBorder,
+          ),
+        modifier =
+          Modifier
+            .minimumInteractiveComponentSize()
+            .onFocusChanged { isFocused = it.isFocused }
+            .testTag("timeout_${seconds}s"),
+      ) {
+        Text(
+          text = "$seconds ${strings.secondsUnit}",
+          style = MaterialTheme.typography.labelMedium,
+          color = Color.White,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun DiagnosticsSettingsSection(
+  onRefreshPlaylist: () -> Unit,
+  onOpenDebugLog: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+
+  Text(
+    text = strings.diagnosticsTitle,
+    style = MaterialTheme.typography.titleLarge,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.diagnosticsDesc,
+    style = MaterialTheme.typography.bodyMedium,
+    color = BroadcastTextSecondary,
+  )
+
+  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Button(
+      onClick = onRefreshPlaylist,
+      colors = ButtonDefaults.buttonColors(containerColor = BroadcastCrimson),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("diagnostics_refresh_button"),
+    ) {
+      Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+      Spacer(modifier = Modifier.size(6.dp))
+      Text(strings.refreshNowButton, color = Color.White)
+    }
+
+    OutlinedButton(
+      onClick = onOpenDebugLog,
+      border = BorderStroke(1.dp, BroadcastOrange),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("diagnostics_console_button"),
+    ) {
+      Icon(Icons.Rounded.BugReport, contentDescription = null, tint = BroadcastOrange, modifier = Modifier.size(18.dp))
+      Spacer(modifier = Modifier.size(6.dp))
+      Text(strings.openDebugConsoleButton, color = BroadcastOrange)
+    }
+  }
+}
+
+@Composable
+private fun EditChannelLinkDialog(
+  channel: Channel,
+  onSave: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
+  var urlText by remember(channel.id) { mutableStateOf(channel.streamUrl) }
+
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(Color.Black.copy(alpha = 0.7f))
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          onClick = onDismiss,
+        )
+        .padding(24.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .widthIn(max = 520.dp)
+          .clip(RoundedCornerShape(20.dp))
+          .background(Color(0xF70B101C))
+          .border(1.5.dp, Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange)), RoundedCornerShape(20.dp))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+          )
+          .padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text(
+        text = "${strings.editChannelUrlDialogTitle}: ${channel.displayName(language)}",
+        style = MaterialTheme.typography.titleMedium,
+        color = BroadcastTextPrimary,
+        fontWeight = FontWeight.Bold,
+      )
+      OutlinedTextField(
+        value = urlText,
+        onValueChange = { urlText = it },
+        placeholder = { Text(strings.streamUrlHint) },
+        singleLine = true,
+        colors = textFieldColors(),
+        modifier = Modifier.fillMaxWidth().testTag("edit_channel_url_input"),
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+      ) {
+        OutlinedButton(
+          onClick = onDismiss,
+          modifier = Modifier.minimumInteractiveComponentSize(),
+        ) {
+          Text(strings.actionCancel, color = BroadcastTextSecondary)
+        }
+        Button(
+          onClick = { onSave(urlText) },
+          colors = ButtonDefaults.buttonColors(containerColor = BroadcastCrimson),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("save_channel_url_button"),
+        ) {
+          Text(strings.actionSave, color = Color.White)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SettingsSidebarItem(
+  label: String,
+  icon: ImageVector,
+  selected: Boolean,
+  focusRequester: FocusRequester? = null,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(14.dp),
+    color =
+      when {
+        isFocused -> BroadcastCardFocused
+        selected -> BroadcastCrimson.copy(alpha = 0.22f)
+        else -> BroadcastSurfaceElevated.copy(alpha = 0.6f)
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused || selected) 1.5.dp else 1.dp,
+        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+      ),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .onFocusChanged { isFocused = it.isFocused }
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = if (isFocused || selected) BroadcastOrange else BroadcastTextSecondary,
+        modifier = Modifier.size(20.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.titleMedium,
+        color = if (isFocused || selected) Color.White else BroadcastTextPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
+private fun SettingsTabChip(
+  label: String,
+  icon: ImageVector,
+  selected: Boolean,
+  focusRequester: FocusRequester? = null,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(12.dp),
+    color =
+      when {
+        isFocused -> BroadcastCardFocused
+        selected -> BroadcastCrimson.copy(alpha = 0.26f)
+        else -> BroadcastSurfaceElevated
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused || selected) 1.5.dp else 1.dp,
+        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+      ),
+    modifier =
+      modifier
+        .minimumInteractiveComponentSize()
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .onFocusChanged { isFocused = it.isFocused },
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Icon(icon, contentDescription = null, tint = if (selected) BroadcastOrange else BroadcastTextSecondary, modifier = Modifier.size(18.dp))
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = BroadcastTextPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
+private fun SelectableOptionRow(
+  title: String,
+  subtitle: String? = null,
+  selected: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(14.dp),
+    color =
+      when {
+        isFocused -> BroadcastCardFocused
+        selected -> BroadcastCrimson.copy(alpha = 0.20f)
+        else -> BroadcastSurfaceElevated.copy(alpha = 0.72f)
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused || selected) 1.5.dp else 1.dp,
+        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+      ),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .onFocusChanged { isFocused = it.isFocused }
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.bodyLarge,
+          color = Color.White,
+          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+        if (!subtitle.isNullOrBlank()) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = BroadcastTextSecondary,
+          )
+        }
+      }
+      if (selected) {
+        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BroadcastEmerald, modifier = Modifier.size(20.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun textFieldColors() =
+  OutlinedTextFieldDefaults.colors(
+    focusedTextColor = BroadcastTextPrimary,
+    unfocusedTextColor = BroadcastTextPrimary,
+    focusedBorderColor = BroadcastOrange,
+    unfocusedBorderColor = BroadcastBorder,
+    focusedContainerColor = BroadcastSurface,
+    unfocusedContainerColor = BroadcastSurface,
+    cursorColor = BroadcastOrange,
+  )

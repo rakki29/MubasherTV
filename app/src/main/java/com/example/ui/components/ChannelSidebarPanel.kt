@@ -17,30 +17,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -66,17 +61,19 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.example.R
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
+import com.example.model.PlaylistSource
+import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBorder
@@ -85,7 +82,6 @@ import com.example.ui.theme.BroadcastCrimson
 import com.example.ui.theme.BroadcastCrimsonBright
 import com.example.ui.theme.BroadcastEmerald
 import com.example.ui.theme.BroadcastOrange
-import com.example.ui.theme.BroadcastSurface
 import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
@@ -94,220 +90,129 @@ import com.example.ui.theme.BroadcastTextSecondary
 @Composable
 fun ChannelSidebarPanel(
   visible: Boolean,
+  drawerVisible: Boolean,
   state: MubasherUiState,
   listState: LazyListState,
   activeChannelFocusRequester: FocusRequester,
-  bottomBarFocusRequester: FocusRequester,
+  drawerFocusRequester: FocusRequester,
   programTitleProvider: (Channel) -> String,
   onSelectChannelId: (String) -> Unit,
-  onSelectFilter: (Boolean) -> Unit,
-  onRefreshPlaylist: () -> Unit,
+  onSecondDpadLeft: () -> Unit,
+  onStepBackToChannels: () -> Unit,
   onCloseSidebar: () -> Unit,
+  onSelectPlaylist: (String) -> Unit,
+  onSelectCategory: (String) -> Unit,
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
   val displayedChannels = state.sidebarChannels
-  val allTabFocusRequester = remember { FocusRequester() }
-  val favTabFocusRequester = remember { FocusRequester() }
-  val refreshFocusRequester = remember { FocusRequester() }
-  val closeFocusRequester = remember { FocusRequester() }
 
-  AnimatedVisibility(
-    visible = visible,
-    enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
-    exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
-    modifier = modifier.fillMaxHeight(),
-  ) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-      Column(
-        modifier =
-          Modifier
-            .widthIn(min = 310.dp, max = 385.dp)
-            .fillMaxHeight()
-            .background(
-              Brush.horizontalGradient(
-                colors =
-                  listOf(
-                    Color(0xF5070A12),
-                    BroadcastSurfaceGlass.copy(alpha = 0.94f),
-                  )
-              )
-            )
-            .border(1.dp, BroadcastBorder)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 14.dp, vertical = 14.dp)
-            .focusGroup()
-            .testTag("channel_sidebar_panel"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+  // Anchor physically on the LEFT side of the screen regardless of RTL/LTR locale,
+  // while restoring the user's selected language LayoutDirection inside rows/cards.
+  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Row(
+      modifier = modifier.fillMaxHeight(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      // Secondary Playlist & Category Drawer (slides in behind/beside channel list on 2nd DPAD_LEFT)
+      AnimatedVisibility(
+        visible = visible && drawerVisible,
+        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+        modifier = Modifier.fillMaxHeight(),
       ) {
-        // Sidebar Header
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Box(
-              modifier =
-                Modifier
-                  .size(36.dp)
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange))),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.LiveTv,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-            Column {
-              Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                color = BroadcastTextPrimary,
-                fontWeight = FontWeight.Bold,
-              )
-              Text(
-                text = stringResource(R.string.channels_count_label, displayedChannels.size),
-                style = MaterialTheme.typography.labelSmall,
-                color = BroadcastTextSecondary,
-              )
-            }
-          }
+        CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
+          PlaylistCategoryDrawer(
+            playlists = state.playlistSources,
+            activePlaylistId = state.activePlaylistId,
+            categories = state.availableCategories,
+            selectedCategory = state.selectedCategory,
+            drawerFocusRequester = drawerFocusRequester,
+            channelListFocusRequester = activeChannelFocusRequester,
+            onSelectPlaylist = onSelectPlaylist,
+            onSelectCategory = onSelectCategory,
+            onStepBackToChannels = onStepBackToChannels,
+            onUserInteraction = onUserInteraction,
+          )
+        }
+      }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SidebarIconChip(
-              testTag = "sidebar_refresh_button",
-              focusRequester = refreshFocusRequester,
-              leftFocusRequester = favTabFocusRequester,
-              rightFocusRequester = closeFocusRequester,
-              downFocusRequester = activeChannelFocusRequester,
-              onClick = {
-                onUserInteraction()
-                onRefreshPlaylist()
-              },
-              onFocused = onUserInteraction,
-            ) {
-              if (state.isRefreshingPlaylist) {
-                CircularProgressIndicator(
-                  modifier = Modifier.size(16.dp),
-                  strokeWidth = 2.dp,
-                  color = BroadcastOrange,
+      // Clean Primary Vertical Channel List (1st DPAD_LEFT)
+      // Strictly clean: ONLY Channel Logo, Channel Name, and Current Program underneath.
+      AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+        modifier = Modifier.fillMaxHeight(),
+      ) {
+        CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
+          Column(
+            modifier =
+              Modifier
+                .widthIn(min = 290.dp, max = 355.dp)
+                .fillMaxHeight()
+                .background(
+                  Brush.verticalGradient(
+                    colors =
+                      listOf(
+                        Color(0xF2070A12),
+                        BroadcastSurfaceGlass.copy(alpha = 0.94f),
+                      )
+                  )
                 )
-              } else {
-                Icon(
-                  imageVector = Icons.Rounded.Refresh,
-                  contentDescription = stringResource(R.string.cd_refresh_playlist),
-                  tint = BroadcastTextPrimary,
-                  modifier = Modifier.size(18.dp),
+                .border(1.dp, BroadcastBorder.copy(alpha = 0.7f))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 12.dp, vertical = 14.dp)
+                .focusGroup()
+                .testTag("channel_sidebar_panel"),
+          ) {
+            val activeId = state.currentChannel?.id
+            if (displayedChannels.isEmpty()) {
+              Box(
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = strings.favoritesCategory,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = BroadcastTextSecondary,
                 )
               }
-            }
-
-            SidebarIconChip(
-              testTag = "sidebar_close_button",
-              focusRequester = closeFocusRequester,
-              leftFocusRequester = refreshFocusRequester,
-              rightFocusRequester = bottomBarFocusRequester,
-              downFocusRequester = activeChannelFocusRequester,
-              onClick = onCloseSidebar,
-              onFocused = onUserInteraction,
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.action_close),
-                tint = BroadcastTextPrimary,
-                modifier = Modifier.size(18.dp),
-              )
-            }
-          }
-        }
-
-        // All / Favorites Filter Row
-        Row(
-          modifier = Modifier.fillMaxWidth().focusGroup(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          FilterTabButton(
-            label = stringResource(R.string.filter_all_channels),
-            selected = !state.showFavoritesOnly,
-            testTag = "filter_all_tab",
-            focusRequester = allTabFocusRequester,
-            rightFocusRequester = favTabFocusRequester,
-            downFocusRequester = activeChannelFocusRequester,
-            onClick = {
-              onUserInteraction()
-              onSelectFilter(false)
-            },
-            onFocused = onUserInteraction,
-            modifier = Modifier.weight(1f),
-          )
-          FilterTabButton(
-            label = stringResource(R.string.filter_favorite_channels),
-            selected = state.showFavoritesOnly,
-            testTag = "filter_favorites_tab",
-            focusRequester = favTabFocusRequester,
-            leftFocusRequester = allTabFocusRequester,
-            rightFocusRequester = refreshFocusRequester,
-            downFocusRequester = activeChannelFocusRequester,
-            onClick = {
-              onUserInteraction()
-              onSelectFilter(true)
-            },
-            onFocused = onUserInteraction,
-            modifier = Modifier.weight(1f),
-          )
-        }
-
-        // Vertical Channel List
-        if (displayedChannels.isEmpty()) {
-          Box(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = stringResource(R.string.empty_favorites_hint),
-              style = MaterialTheme.typography.bodyMedium,
-              color = BroadcastTextSecondary,
-              textAlign = TextAlign.Center,
-            )
-          }
-        } else {
-          val activeId = state.currentChannel?.id
-          LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-          ) {
-            itemsIndexed(
-              items = displayedChannels,
-              key = { _, ch -> ch.id },
-            ) { index, channel ->
-              val isSelected = channel.id == activeId
-              val isFavorite = channel.id in state.favoriteIds
-              SidebarChannelRow(
-                channel = channel,
-                programTitle = programTitleProvider(channel),
-                isSelected = isSelected,
-                isFavorite = isFavorite,
-                isFirstItem = index == 0,
-                focusRequester =
-                  if (isSelected || (activeId == null && index == 0)) activeChannelFocusRequester
-                  else null,
-                upFocusRequester = if (index == 0) allTabFocusRequester else null,
-                rightFocusRequester = bottomBarFocusRequester,
-                onClick = {
-                  onUserInteraction()
-                  onSelectChannelId(channel.id)
-                },
-                onFocused = onUserInteraction,
-              )
+            } else {
+              LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
+              ) {
+                itemsIndexed(
+                  items = displayedChannels,
+                  key = { _, ch -> ch.id },
+                ) { index, channel ->
+                  val isSelected = channel.id == activeId
+                  val isAnchor = isSelected || (activeId == null && index == 0)
+                  CleanNexTvChannelRow(
+                    channelName = channel.displayName(language),
+                    logoUrl = channel.logoUrl,
+                    programTitle = programTitleProvider(channel),
+                    isSelected = isSelected,
+                    focusRequester = if (isAnchor) activeChannelFocusRequester else null,
+                    onClick = {
+                      onUserInteraction()
+                      onSelectChannelId(channel.id)
+                    },
+                    onSecondLeft = {
+                      onUserInteraction()
+                      onSecondDpadLeft()
+                    },
+                    onCloseRight = onCloseSidebar,
+                    onFocused = onUserInteraction,
+                    testTag = "sidebar_channel_${channel.id}",
+                  )
+                }
+              }
             }
           }
         }
@@ -317,34 +222,34 @@ fun ChannelSidebarPanel(
 }
 
 @Composable
-private fun SidebarChannelRow(
-  channel: Channel,
+private fun CleanNexTvChannelRow(
+  channelName: String,
+  logoUrl: String,
   programTitle: String,
   isSelected: Boolean,
-  isFavorite: Boolean,
-  isFirstItem: Boolean,
   focusRequester: FocusRequester?,
-  upFocusRequester: FocusRequester?,
-  rightFocusRequester: FocusRequester,
   onClick: () -> Unit,
+  onSecondLeft: () -> Unit,
+  onCloseRight: () -> Unit,
   onFocused: () -> Unit,
+  testTag: String,
 ) {
   var isFocused by remember { mutableStateOf(false) }
-  val scale by animateFloatAsState(if (isFocused) 1.02f else 1.0f, label = "sidebar_row_scale")
+  val scale by animateFloatAsState(if (isFocused) 1.03f else 1.0f, label = "clean_row_scale")
   val isHighlighted = isFocused || isSelected
 
   val borderBrush =
     when {
       isFocused -> Brush.linearGradient(listOf(BroadcastCrimsonBright, BroadcastOrange))
       isSelected -> Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange))
-      else -> Brush.linearGradient(listOf(BroadcastBorder.copy(alpha = 0.5f), BroadcastBorder.copy(alpha = 0.5f)))
+      else -> Brush.linearGradient(listOf(BroadcastBorder.copy(alpha = 0.4f), BroadcastBorder.copy(alpha = 0.4f)))
     }
 
   val containerColor =
     when {
       isFocused -> BroadcastCardFocused
       isSelected -> BroadcastCrimson.copy(alpha = 0.18f)
-      else -> BroadcastSurfaceElevated.copy(alpha = 0.60f)
+      else -> BroadcastSurfaceElevated.copy(alpha = 0.52f)
     }
 
   Row(
@@ -357,13 +262,26 @@ private fun SidebarChannelRow(
           scaleY = scale
         }
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-        .focusProperties {
-          if (isFirstItem && upFocusRequester != null) up = upFocusRequester
-          right = rightFocusRequester
-        }
         .onFocusChanged {
           isFocused = it.isFocused
           if (it.isFocused) onFocused()
+        }
+        .onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown) {
+            when (event.key) {
+              Key.DirectionLeft -> {
+                onSecondLeft()
+                true
+              }
+              Key.DirectionRight -> {
+                onCloseRight()
+                true
+              }
+              else -> false
+            }
+          } else {
+            false
+          }
         }
         .onKeyEvent { event ->
           if (
@@ -381,43 +299,22 @@ private fun SidebarChannelRow(
         .background(containerColor)
         .border(if (isHighlighted) 2.dp else 1.dp, borderBrush, RoundedCornerShape(14.dp))
         .clickable(onClick = onClick)
-        .padding(horizontal = 10.dp, vertical = 9.dp)
-        .testTag("sidebar_channel_${channel.id}"),
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+        .testTag(testTag),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    // Channel Number
-    Box(
-      modifier =
-        Modifier
-          .clip(RoundedCornerShape(8.dp))
-          .background(
-            if (isHighlighted) Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange))
-            else Brush.linearGradient(listOf(BroadcastSurface, BroadcastSurface))
-          )
-          .padding(horizontal = 7.dp, vertical = 4.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      Text(
-        text = channel.number.toString().padStart(2, '0'),
-        style = MaterialTheme.typography.labelMedium,
-        color = if (isHighlighted) Color.White else BroadcastTextSecondary,
-      )
-    }
-
-    // Channel Logo
     ChannelLogoBadge(
-      logoUrl = channel.logoUrl,
-      channelName = channel.nameAr.ifBlank { channel.nameEn },
-      size = 44.dp,
+      logoUrl = logoUrl,
+      channelName = channelName,
+      size = 46.dp,
       isCircular = true,
       isHighlighted = isHighlighted,
     )
 
-    // Channel Name & Program Name beneath it
     Column(modifier = Modifier.weight(1f)) {
       Text(
-        text = channel.nameAr.ifBlank { channel.nameEn },
+        text = channelName,
         style = MaterialTheme.typography.titleMedium,
         color = BroadcastTextPrimary,
         fontWeight = FontWeight.Bold,
@@ -432,64 +329,153 @@ private fun SidebarChannelRow(
         overflow = TextOverflow.Ellipsis,
       )
     }
-
-    if (isFavorite) {
-      Icon(
-        imageVector = Icons.Rounded.Star,
-        contentDescription = null,
-        tint = BroadcastAmber,
-        modifier = Modifier.size(16.dp),
-      )
-    } else {
-      Box(
-        modifier =
-          Modifier
-            .size(8.dp)
-            .clip(CircleShape)
-            .background(if (isSelected) BroadcastEmerald else BroadcastBorder)
-      )
-    }
   }
 }
 
 @Composable
-private fun FilterTabButton(
+private fun PlaylistCategoryDrawer(
+  playlists: List<PlaylistSource>,
+  activePlaylistId: String,
+  categories: List<String>,
+  selectedCategory: String,
+  drawerFocusRequester: FocusRequester,
+  channelListFocusRequester: FocusRequester,
+  onSelectPlaylist: (String) -> Unit,
+  onSelectCategory: (String) -> Unit,
+  onStepBackToChannels: () -> Unit,
+  onUserInteraction: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+
+  Column(
+    modifier =
+      Modifier
+        .widthIn(min = 240.dp, max = 285.dp)
+        .fillMaxHeight()
+        .background(Color(0xF705080F))
+        .border(1.dp, BroadcastBorder)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = 12.dp, vertical = 16.dp)
+        .verticalScroll(rememberScrollState())
+        .focusGroup()
+        .testTag("playlist_category_drawer"),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = strings.customPlaylistsHeader,
+      style = MaterialTheme.typography.labelMedium,
+      color = BroadcastOrange,
+      fontWeight = FontWeight.Bold,
+      modifier = Modifier.padding(horizontal = 6.dp),
+    )
+
+    playlists.forEach { source ->
+      val isActive = source.id == activePlaylistId
+      DrawerItemRow(
+        label = source.name,
+        isSelected = isActive,
+        icon = Icons.Rounded.PlaylistPlay,
+        focusRequester = if (isActive) drawerFocusRequester else null,
+        channelListFocusRequester = channelListFocusRequester,
+        onStepRight = onStepBackToChannels,
+        onClick = {
+          onUserInteraction()
+          onSelectPlaylist(source.id)
+        },
+        onFocused = onUserInteraction,
+        testTag = "drawer_playlist_${source.id}",
+      )
+    }
+
+    HorizontalDivider(
+      color = BroadcastBorder.copy(alpha = 0.6f),
+      modifier = Modifier.padding(vertical = 6.dp),
+    )
+
+    Text(
+      text = strings.categoriesHeader,
+      style = MaterialTheme.typography.labelMedium,
+      color = BroadcastTextSecondary,
+      fontWeight = FontWeight.Bold,
+      modifier = Modifier.padding(horizontal = 6.dp),
+    )
+
+    categories.forEach { category ->
+      val isSelected = category == selectedCategory
+      val label =
+        when (category) {
+          CategoryKeys.ALL -> strings.allChannelsCategory
+          CategoryKeys.FAVORITES -> strings.favoritesCategory
+          else -> category
+        }
+      DrawerItemRow(
+        label = label,
+        isSelected = isSelected,
+        icon = if (category == CategoryKeys.FAVORITES) Icons.Rounded.Star else null,
+        iconTint = if (category == CategoryKeys.FAVORITES) BroadcastAmber else BroadcastEmerald,
+        focusRequester = null,
+        channelListFocusRequester = channelListFocusRequester,
+        onStepRight = onStepBackToChannels,
+        onClick = {
+          onUserInteraction()
+          onSelectCategory(category)
+        },
+        onFocused = onUserInteraction,
+        testTag = "drawer_category_$category",
+      )
+    }
+
+    Text(
+      text = strings.drawerHint,
+      style = MaterialTheme.typography.labelSmall,
+      color = BroadcastTextSecondary.copy(alpha = 0.75f),
+      modifier = Modifier.padding(top = 8.dp, start = 6.dp, end = 6.dp),
+    )
+  }
+}
+
+@Composable
+private fun DrawerItemRow(
   label: String,
-  selected: Boolean,
-  testTag: String,
-  focusRequester: FocusRequester,
-  leftFocusRequester: FocusRequester? = null,
-  rightFocusRequester: FocusRequester? = null,
-  downFocusRequester: FocusRequester,
+  isSelected: Boolean,
+  icon: androidx.compose.ui.graphics.vector.ImageVector?,
+  iconTint: Color = BroadcastOrange,
+  focusRequester: FocusRequester?,
+  channelListFocusRequester: FocusRequester,
+  onStepRight: () -> Unit,
   onClick: () -> Unit,
   onFocused: () -> Unit,
-  modifier: Modifier = Modifier,
+  testTag: String,
 ) {
   var isFocused by remember { mutableStateOf(false) }
 
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(10.dp),
+    shape = RoundedCornerShape(12.dp),
     color =
       when {
         isFocused -> BroadcastCardFocused
-        selected -> BroadcastCrimson.copy(alpha = 0.25f)
-        else -> BroadcastSurfaceElevated.copy(alpha = 0.7f)
+        isSelected -> BroadcastCrimson.copy(alpha = 0.22f)
+        else -> BroadcastSurfaceElevated.copy(alpha = 0.65f)
       },
     border =
       BorderStroke(
-        width = if (isFocused || selected) 1.5.dp else 1.dp,
-        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+        width = if (isFocused || isSelected) 1.5.dp else 1.dp,
+        color = if (isFocused) BroadcastOrange else if (isSelected) BroadcastCrimson else BroadcastBorder,
       ),
     modifier =
-      modifier
+      Modifier
+        .fillMaxWidth()
         .minimumInteractiveComponentSize()
-        .height(42.dp)
-        .focusRequester(focusRequester)
-        .focusProperties {
-          if (leftFocusRequester != null) left = leftFocusRequester
-          if (rightFocusRequester != null) right = rightFocusRequester
-          down = downFocusRequester
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .focusProperties { right = channelListFocusRequester }
+        .onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+            onStepRight()
+            true
+          } else {
+            false
+          }
         }
         .onFocusChanged {
           isFocused = it.isFocused
@@ -497,52 +483,36 @@ private fun FilterTabButton(
         }
         .testTag(testTag),
   ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (icon != null) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = if (isSelected) iconTint else BroadcastTextSecondary,
+          modifier = Modifier.size(18.dp),
+        )
+      }
       Text(
         text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (isFocused || selected) Color.White else BroadcastTextSecondary,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isFocused || isSelected) Color.White else BroadcastTextPrimary,
+        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
       )
-    }
-  }
-}
-
-@Composable
-private fun SidebarIconChip(
-  testTag: String,
-  focusRequester: FocusRequester,
-  leftFocusRequester: FocusRequester?,
-  rightFocusRequester: FocusRequester?,
-  downFocusRequester: FocusRequester,
-  onClick: () -> Unit,
-  onFocused: () -> Unit,
-  content: @Composable () -> Unit,
-) {
-  var isFocused by remember { mutableStateOf(false) }
-
-  Surface(
-    onClick = onClick,
-    shape = RoundedCornerShape(10.dp),
-    color = if (isFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
-    border = BorderStroke(if (isFocused) 2.dp else 1.dp, if (isFocused) BroadcastOrange else BroadcastBorder),
-    modifier =
-      Modifier
-        .minimumInteractiveComponentSize()
-        .size(40.dp)
-        .focusRequester(focusRequester)
-        .focusProperties {
-          if (leftFocusRequester != null) left = leftFocusRequester
-          if (rightFocusRequester != null) right = rightFocusRequester
-          down = downFocusRequester
-        }
-        .onFocusChanged {
-          isFocused = it.isFocused
-          if (it.isFocused) onFocused()
-        }
-        .testTag(testTag),
-  ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-      content()
+      if (isSelected) {
+        Icon(
+          imageVector = Icons.Rounded.Check,
+          contentDescription = null,
+          tint = BroadcastEmerald,
+          modifier = Modifier.size(16.dp),
+        )
+      }
     }
   }
 }

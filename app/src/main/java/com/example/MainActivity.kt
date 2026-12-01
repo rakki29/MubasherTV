@@ -15,6 +15,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.model.DpadUpDownAction
+import com.example.model.OkButtonAction
 import com.example.ui.MubasherPlayerScreen
 import com.example.ui.MubasherViewModel
 import com.example.ui.OsdDialog
@@ -57,15 +59,50 @@ class MainActivity : ComponentActivity() {
           enabled =
             !uiState.isDebugLogVisible &&
               uiState.activeDialog == OsdDialog.NONE &&
-              uiState.isSidebarVisible
+              uiState.isSettingsVisible
         ) {
-          viewModel.hideSidebar()
+          viewModel.closeSettingsScreen()
         }
 
         BackHandler(
           enabled =
             !uiState.isDebugLogVisible &&
               uiState.activeDialog == OsdDialog.NONE &&
+              !uiState.isSettingsVisible &&
+              uiState.isEpgScreenVisible
+        ) {
+          viewModel.closeEpgScreen()
+        }
+
+        BackHandler(
+          enabled =
+            !uiState.isDebugLogVisible &&
+              uiState.activeDialog == OsdDialog.NONE &&
+              !uiState.isSettingsVisible &&
+              !uiState.isEpgScreenVisible &&
+              uiState.isPlaylistDrawerVisible
+        ) {
+          viewModel.focusChannelSidebarFromDrawer()
+        }
+
+        BackHandler(
+          enabled =
+            !uiState.isDebugLogVisible &&
+              uiState.activeDialog == OsdDialog.NONE &&
+              !uiState.isSettingsVisible &&
+              !uiState.isEpgScreenVisible &&
+              !uiState.isPlaylistDrawerVisible &&
+              uiState.isSidebarVisible
+        ) {
+          viewModel.hideSidebarAndDrawer()
+        }
+
+        BackHandler(
+          enabled =
+            !uiState.isDebugLogVisible &&
+              uiState.activeDialog == OsdDialog.NONE &&
+              !uiState.isSettingsVisible &&
+              !uiState.isEpgScreenVisible &&
               !uiState.isSidebarVisible &&
               uiState.isBottomBarVisible
         ) {
@@ -123,13 +160,36 @@ class MainActivity : ComponentActivity() {
           return true
         }
 
-        if (state.isDebugLogVisible || state.activeDialog != OsdDialog.NONE) {
+        if (state.isDebugLogVisible ||
+          state.activeDialog != OsdDialog.NONE ||
+          state.isSettingsVisible ||
+          state.isEpgScreenVisible
+        ) {
           return super.dispatchKeyEvent(event)
         }
 
         val isBottomActionsFocused =
           state.isBottomBarVisible && state.focusRequestTarget == OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE
 
+        // While Sidebar or Playlist Drawer is open, let Compose focus system handle D-Pad
+        if (state.isSidebarVisible) {
+          viewModel.resetOsdTimers()
+          return super.dispatchKeyEvent(event)
+        }
+
+        // While Bottom InfoBar quick actions are actively focused, DPAD_UP dismisses focus
+        // while Left/Right/OK navigate and click the quick action buttons naturally.
+        if (isBottomActionsFocused) {
+          viewModel.resetOsdTimers()
+          if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            viewModel.hideBottomBar()
+            return true
+          }
+          return super.dispatchKeyEvent(event)
+        }
+
+        // Fullscreen playback remote navigation
+        val remotePrefs = state.remotePreferences
         when (event.keyCode) {
           KeyEvent.KEYCODE_CHANNEL_UP -> {
             viewModel.nextChannel()
@@ -145,45 +205,37 @@ class MainActivity : ComponentActivity() {
             viewModel.togglePlayPause()
             return true
           }
-          KeyEvent.KEYCODE_DPAD_CENTER,
-          KeyEvent.KEYCODE_ENTER -> {
-            if (!state.isSidebarVisible && !isBottomActionsFocused) {
-              viewModel.openSidebar()
-              return true
-            }
-            viewModel.resetOsdTimers()
-          }
-          KeyEvent.KEYCODE_DPAD_UP -> {
-            if (!state.isSidebarVisible) {
-              if (isBottomActionsFocused) {
-                viewModel.openSidebar()
-              } else {
-                viewModel.previousChannel()
-              }
-              return true
-            }
-            viewModel.resetOsdTimers()
-          }
-          KeyEvent.KEYCODE_DPAD_DOWN -> {
-            if (!state.isSidebarVisible && !isBottomActionsFocused) {
-              viewModel.nextChannel()
-              return true
-            }
-            viewModel.resetOsdTimers()
-          }
           KeyEvent.KEYCODE_DPAD_LEFT -> {
-            if (!state.isSidebarVisible && !isBottomActionsFocused) {
-              viewModel.openSidebar()
-              return true
-            }
-            viewModel.resetOsdTimers()
+            viewModel.openChannelSidebar()
+            return true
           }
           KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            if (!state.isSidebarVisible && !isBottomActionsFocused) {
-              viewModel.openBottomBar(focusActions = true)
-              return true
+            viewModel.openEpgScreen()
+            return true
+          }
+          KeyEvent.KEYCODE_DPAD_CENTER,
+          KeyEvent.KEYCODE_ENTER -> {
+            when (remotePrefs.okAction) {
+              OkButtonAction.SHOW_INFO_BAR -> viewModel.openBottomBar(focusActions = true)
+              OkButtonAction.OPEN_CHANNEL_LIST -> viewModel.openChannelSidebar()
             }
-            viewModel.resetOsdTimers()
+            return true
+          }
+          KeyEvent.KEYCODE_DPAD_UP -> {
+            when (remotePrefs.upDownAction) {
+              DpadUpDownAction.PREV_NEXT -> viewModel.previousChannel()
+              DpadUpDownAction.NEXT_PREV -> viewModel.nextChannel()
+              DpadUpDownAction.OPEN_CHANNEL_LIST -> viewModel.openChannelSidebar()
+            }
+            return true
+          }
+          KeyEvent.KEYCODE_DPAD_DOWN -> {
+            when (remotePrefs.upDownAction) {
+              DpadUpDownAction.PREV_NEXT -> viewModel.nextChannel()
+              DpadUpDownAction.NEXT_PREV -> viewModel.previousChannel()
+              DpadUpDownAction.OPEN_CHANNEL_LIST -> viewModel.openChannelSidebar()
+            }
+            return true
           }
         }
       }

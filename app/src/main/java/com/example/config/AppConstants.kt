@@ -2,30 +2,37 @@ package com.example.config
 
 object AppConstants {
   /**
-   * Points directly to the auto-updated `playlist.json` in GitHub.
+   * Built-in default M3U playlist URL for Mubasher TV.
    */
-  const val RAW_GITHUB_PLAYLIST_URL =
-    "https://raw.githubusercontent.com/rakkikhalid-eng/MubasherTV/main/playlist.json"
+  const val DEFAULT_PLAYLIST_URL =
+    "https://gist.githubusercontent.com/rakki29/48dc78847aac15c0d07a38749b38c259/raw/newslive.m3u"
+
+  const val DEFAULT_PLAYLIST_ID = "default_builtin_playlist"
 
   /**
    * Optional XMLTV EPG feed URL for live Current & Next programme metadata.
-   * Leave blank if not using an external XMLTV feed; playlist.json `epg_url` overrides this when non-empty.
    */
   const val OPTIONAL_XMLTV_EPG_URL = ""
 
   const val PREFS_NAME = "mubasher_tv_prefs"
-  const val KEY_CACHED_PLAYLIST_JSON = "cached_playlist_json"
-  const val KEY_CACHED_PLAYLIST_TIME = "cached_playlist_time"
+  const val KEY_APP_LANGUAGE = "app_language"
+  const val KEY_ACTIVE_PLAYLIST_ID = "active_playlist_id"
+  const val KEY_DEFAULT_PLAYLIST_URL_OVERRIDE = "default_playlist_url_override"
+  const val KEY_CUSTOM_PLAYLISTS_JSON = "custom_playlists_json"
+  const val KEY_CHANNEL_OVERRIDES_JSON = "channel_overrides_json"
+  const val KEY_CACHED_PLAYLIST_RAW = "cached_playlist_raw_"
   const val KEY_CACHED_EPG_XML = "cached_epg_xml"
-  const val KEY_CUSTOM_PLAYLIST_URL = "custom_playlist_url"
   const val KEY_FAVORITE_CHANNEL_IDS = "favorite_channel_ids"
   const val KEY_LAST_CHANNEL_ID = "last_channel_id"
+  const val KEY_DPAD_UPDOWN_MODE = "dpad_updown_mode"
+  const val KEY_OK_BUTTON_ACTION = "ok_button_action"
+  const val KEY_OSD_TIMEOUT_SECONDS = "osd_timeout_seconds"
 
   const val STREAM_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-  const val BOTTOM_BAR_AUTO_HIDE_MS = 7000L
-  const val SIDEBAR_AUTO_HIDE_MS = 12000L
+  const val DEFAULT_OSD_TIMEOUT_SECONDS = 7
+  const val SIDEBAR_AUTO_HIDE_MS = 14000L
   const val RECONNECT_MAX_ATTEMPTS = 4
   const val RECONNECT_BASE_DELAY_MS = 2000L
 }

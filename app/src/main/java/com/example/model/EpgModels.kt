@@ -16,4 +16,5 @@ data class EpgProgram(
 data class ChannelEpg(
   val current: EpgProgram? = null,
   val next: EpgProgram? = null,
+  val upcoming: List<EpgProgram> = emptyList(),
 )

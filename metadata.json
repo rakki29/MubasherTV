@@ -1,6 +1,6 @@
 {
   "name": "Mubasher TV",
-  "description": "Arabic Live News Android & Android TV application playing YouTube live HLS streams natively with Jetpack Media3 ExoPlayer.",
+  "description": "Arabic Live News IPTV Android & Android TV application featuring a NexTV-inspired OSD, M3U playlists, EPG guide, multilingual localization (English, Arabic, French), and native Media3 ExoPlayer HLS playback.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

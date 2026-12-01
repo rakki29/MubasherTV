@@ -1,5 +1,7 @@
 package com.example.model
 
+import com.example.i18n.AppLanguage
+
 data class Channel(
   val number: Int,
   val id: String,
@@ -16,7 +18,21 @@ data class Channel(
 ) {
   val hasPlayableStream: Boolean
     get() = streamUrl.isNotBlank() || backupStreamUrl.isNotBlank()
+
+  fun displayName(language: AppLanguage): String =
+    when (language) {
+      AppLanguage.ARABIC -> nameAr.ifBlank { nameEn }
+      AppLanguage.ENGLISH,
+      AppLanguage.FRENCH -> nameEn.ifBlank { nameAr }
+    }
 }
+
+data class PlaylistSource(
+  val id: String,
+  val name: String,
+  val url: String,
+  val isDefault: Boolean = false,
+)
 
 data class PlaylistData(
   val updatedAt: String,
@@ -42,4 +58,31 @@ data class StreamTelemetry(
   val bitrateLabel: String = "Auto",
   val frameRateLabel: String = "--",
   val bufferStateLabel: String = "Ready",
+)
+
+enum class DpadUpDownAction(val key: String) {
+  PREV_NEXT("prev_next"),
+  NEXT_PREV("next_prev"),
+  OPEN_CHANNEL_LIST("open_channel_list");
+
+  companion object {
+    fun fromKey(raw: String?): DpadUpDownAction =
+      entries.firstOrNull { it.key == raw } ?: PREV_NEXT
+  }
+}
+
+enum class OkButtonAction(val key: String) {
+  SHOW_INFO_BAR("show_info_bar"),
+  OPEN_CHANNEL_LIST("open_channel_list");
+
+  companion object {
+    fun fromKey(raw: String?): OkButtonAction =
+      entries.firstOrNull { it.key == raw } ?: SHOW_INFO_BAR
+  }
+}
+
+data class RemotePreferences(
+  val upDownAction: DpadUpDownAction = DpadUpDownAction.PREV_NEXT,
+  val okAction: OkButtonAction = OkButtonAction.SHOW_INFO_BAR,
+  val osdTimeoutSeconds: Int = 7,
 )

@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -57,13 +58,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.example.R
+import com.example.i18n.AppStringsProvider
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocalAppStrings
 import com.example.player.PlaybackStatus
 import com.example.ui.components.BottomInfoBar
 import com.example.ui.components.ChannelLogoBadge
 import com.example.ui.components.ChannelSidebarPanel
 import com.example.ui.components.DebugLogOverlay
+import com.example.ui.components.EpgScreenOverlay
 import com.example.ui.components.PlayerDialogsOverlay
+import com.example.ui.components.SettingsScreenOverlay
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCrimson
@@ -81,8 +86,11 @@ fun MubasherPlayerScreen(
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val strings = AppStringsProvider.forLanguage(state.language)
+
   val sidebarListState = rememberLazyListState()
   val sidebarActiveFocusRequester = remember { FocusRequester() }
+  val drawerFocusRequester = remember { FocusRequester() }
   val bottomActionFocusRequesters = remember { List(7) { FocusRequester() } }
 
   DisposableEffect(Unit) {
@@ -91,215 +99,268 @@ fun MubasherPlayerScreen(
     }
   }
 
-  LaunchedEffect(state.isSidebarVisible, state.isBottomBarVisible, state.focusRequestId) {
+  LaunchedEffect(state.focusRequestId) {
     try {
-      if (state.isSidebarVisible &&
-        state.focusRequestTarget == OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL &&
-        state.sidebarChannels.isNotEmpty()
-      ) {
-        val activeId = state.currentChannel?.id
-        val idx =
-          state.sidebarChannels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
-        sidebarListState.scrollToItem(idx)
-        delay(80L)
-        sidebarActiveFocusRequester.requestFocus()
-      } else if (state.isBottomBarVisible &&
-        state.focusRequestTarget == OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE
-      ) {
-        delay(80L)
-        bottomActionFocusRequesters[0].requestFocus()
+      when (state.focusRequestTarget) {
+        OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL -> {
+          if (state.isSidebarVisible && state.sidebarChannels.isNotEmpty()) {
+            val activeId = state.currentChannel?.id
+            val idx =
+              state.sidebarChannels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
+            sidebarListState.scrollToItem(idx)
+            delay(80L)
+            sidebarActiveFocusRequester.requestFocus()
+          }
+        }
+        OsdFocusTarget.PLAYLIST_DRAWER_ACTIVE -> {
+          if (state.isSidebarVisible && state.isPlaylistDrawerVisible) {
+            delay(80L)
+            drawerFocusRequester.requestFocus()
+          }
+        }
+        OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE -> {
+          if (state.isBottomBarVisible) {
+            delay(80L)
+            bottomActionFocusRequesters[0].requestFocus()
+          }
+        }
+        else -> Unit
       }
     } catch (t: Throwable) {
       AppLogger.logError("MubasherPlayerScreen focus request", t)
     }
   }
 
-  BoxWithConstraints(
-    modifier =
-      modifier
-        .fillMaxSize()
-        .background(BroadcastBackground)
-        .focusable(!state.isSidebarVisible && !state.isDebugLogVisible && state.activeDialog == OsdDialog.NONE)
-        .clickable(
-          interactionSource = remember { MutableInteractionSource() },
-          indication = null,
-          onClick = { viewModel.toggleScreenOsd() },
-        )
-        .testTag("player_root_container"),
+  CompositionLocalProvider(
+    LocalAppLanguage provides state.language,
+    LocalAppStrings provides strings,
+    LocalLayoutDirection provides state.language.layoutDirection,
   ) {
-    val isCompactWidth = maxWidth < 680.dp
-
-    // 1. Native Media3 HLS Video Surface
-    if (state.playbackStatus !is PlaybackStatus.Idle) {
-      AndroidView(
-        factory = { context ->
-          try {
-            PlayerView(context).apply {
-              useController = false
-              keepScreenOn = true
-              isFocusable = false
-              isFocusableInTouchMode = false
-              setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-              layoutParams =
-                ViewGroup.LayoutParams(
-                  ViewGroup.LayoutParams.MATCH_PARENT,
-                  ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-              player = viewModel.playerManager.getOrCreatePlayer()
-            }
-          } catch (t: Throwable) {
-            AppLogger.logError("PlayerView creation", t)
-            View(context)
-          }
-        },
-        update = { view ->
-          try {
-            if (view is PlayerView) {
-              if (view.player == null) {
-                view.player = viewModel.playerManager.getOrCreatePlayer()
-              }
-              view.resizeMode =
-                if (state.isZoomFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                else AspectRatioFrameLayout.RESIZE_MODE_FIT
-            }
-          } catch (t: Throwable) {
-            AppLogger.logError("PlayerView update", t)
-          }
-        },
-        modifier = Modifier.fillMaxSize().testTag("media3_player_view"),
-      )
-    }
-
-    // 2. Buffering / Reconnecting / Error Center Status
-    PlaybackStatusLayer(
-      state = state,
-      onRetry = { viewModel.retryCurrentChannel() },
-      onNextChannel = { viewModel.nextChannel() },
-      modifier = Modifier.align(Alignment.Center),
-    )
-
-    // 3. Subtle Live Corner Badge when OSDs are hidden
-    if (!state.isSidebarVisible &&
-      !state.isBottomBarVisible &&
-      !state.isDebugLogVisible &&
-      state.activeDialog == OsdDialog.NONE &&
-      state.playbackStatus is PlaybackStatus.Playing
-    ) {
-      val activeChannel = state.currentChannel
-      if (activeChannel != null) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier =
-            Modifier
-              .align(Alignment.TopEnd)
-              .windowInsetsPadding(WindowInsets.safeDrawing)
-              .padding(16.dp)
-              .clip(RoundedCornerShape(50))
-              .background(Color.Black.copy(alpha = 0.55f))
-              .border(1.dp, BroadcastBorder.copy(alpha = 0.6f), RoundedCornerShape(50))
-              .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-          Text(
-            text = activeChannel.nameAr.ifBlank { activeChannel.nameEn },
-            style = MaterialTheme.typography.labelMedium,
-            color = BroadcastTextPrimary,
+    BoxWithConstraints(
+      modifier =
+        modifier
+          .fillMaxSize()
+          .background(BroadcastBackground)
+          .focusable(
+            !state.isSidebarVisible &&
+              !state.isEpgScreenVisible &&
+              !state.isSettingsVisible &&
+              !state.isDebugLogVisible &&
+              state.activeDialog == OsdDialog.NONE
           )
-        }
-      }
-    }
-
-    // 4. Bottom Info Bar (OSD Overlay)
-    val currentEpg = state.currentChannel?.let { viewModel.resolvedEpg(it) }
-    val bottomBarVisible =
-      state.isBottomBarVisible && !(isCompactWidth && state.isSidebarVisible)
-
-    BottomInfoBar(
-      visible = bottomBarVisible,
-      channel = state.currentChannel,
-      epg = currentEpg,
-      telemetry = state.telemetry,
-      isPlaying = state.isPlaying,
-      isFavorite = state.isCurrentFavorite,
-      isZoomFill = state.isZoomFill,
-      actionFocusRequesters = bottomActionFocusRequesters,
-      upFocusRequester = if (state.isSidebarVisible) sidebarActiveFocusRequester else null,
-      onTogglePlayPause = { viewModel.togglePlayPause() },
-      onOpenAudio = { viewModel.openDialog(OsdDialog.AUDIO) },
-      onOpenSubtitles = { viewModel.openDialog(OsdDialog.SUBTITLES) },
-      onOpenStreamInfo = { viewModel.openDialog(OsdDialog.STREAM_INFO) },
-      onToggleFavorite = { viewModel.toggleFavoriteCurrent() },
-      onOpenSidebar = { viewModel.openSidebar() },
-      onToggleAspect = { viewModel.toggleAspectRatio() },
-      onUserInteraction = { viewModel.resetOsdTimers() },
-      modifier =
-        Modifier
-          .align(Alignment.BottomCenter)
-          .padding(start = if (state.isSidebarVisible && !isCompactWidth) 365.dp else 0.dp),
-    )
-
-    // 5. Left Sidebar Channel List (Zapping OSD)
-    ChannelSidebarPanel(
-      visible = state.isSidebarVisible,
-      state = state,
-      listState = sidebarListState,
-      activeChannelFocusRequester = sidebarActiveFocusRequester,
-      bottomBarFocusRequester = bottomActionFocusRequesters[0],
-      programTitleProvider = { ch ->
-        viewModel.resolvedEpg(ch).current?.title
-          ?: ch.programTitle.ifBlank { ch.nameEn }
-      },
-      onSelectChannelId = { chId -> viewModel.selectChannelById(chId) },
-      onSelectFilter = { favOnly -> viewModel.setShowFavoritesOnly(favOnly) },
-      onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
-      onCloseSidebar = { viewModel.hideSidebar() },
-      onUserInteraction = { viewModel.resetOsdTimers() },
-      modifier = Modifier.align(Alignment.CenterStart),
-    )
-
-    // 6. Audio / Subtitles / Stream Info Modal Dialogs
-    PlayerDialogsOverlay(
-      activeDialog = state.activeDialog,
-      channel = state.currentChannel,
-      epg = currentEpg,
-      telemetry = state.telemetry,
-      audioTracks = state.audioTracks,
-      subtitleTracks = state.subtitleTracks,
-      onSelectAudio = { viewModel.selectAudioTrack(it) },
-      onSelectSubtitle = { viewModel.selectSubtitleTrack(it) },
-      onDismiss = { viewModel.closeDialog() },
-    )
-
-    // 7. Toggleable Debug Log Console
-    DebugLogOverlay(
-      visible = state.isDebugLogVisible,
-      onClose = { viewModel.hideDebugLog() },
-    )
-
-    // Hidden top-left corner hotspot on mobile to toggle Debug Log Console
-    Box(
-      modifier =
-        Modifier
-          .align(Alignment.TopStart)
-          .windowInsetsPadding(WindowInsets.safeDrawing)
-          .padding(8.dp)
-          .size(48.dp)
-          .clip(RoundedCornerShape(12.dp))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
-            onClick = { viewModel.toggleDebugLog() },
+            onClick = { viewModel.toggleScreenOsdOnTap() },
           )
-          .testTag("debug_log_corner_toggle"),
-      contentAlignment = Alignment.Center,
+          .testTag("player_root_container"),
     ) {
-      if (state.isDebugLogVisible) {
-        Icon(
-          imageVector = Icons.Rounded.BugReport,
-          contentDescription = "Toggle Debug Log",
-          tint = BroadcastOrange,
-          modifier = Modifier.size(20.dp),
+      val isCompactWidth = maxWidth < 680.dp
+
+      // 1. Native Media3 HLS Video Surface
+      if (state.playbackStatus !is PlaybackStatus.Idle) {
+        AndroidView(
+          factory = { context ->
+            try {
+              PlayerView(context).apply {
+                useController = false
+                keepScreenOn = true
+                isFocusable = false
+                isFocusableInTouchMode = false
+                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                layoutParams =
+                  ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                  )
+                player = viewModel.playerManager.getOrCreatePlayer()
+              }
+            } catch (t: Throwable) {
+              AppLogger.logError("PlayerView creation", t)
+              View(context)
+            }
+          },
+          update = { view ->
+            try {
+              if (view is PlayerView) {
+                if (view.player == null) {
+                  view.player = viewModel.playerManager.getOrCreatePlayer()
+                }
+                view.resizeMode =
+                  if (state.isZoomFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                  else AspectRatioFrameLayout.RESIZE_MODE_FIT
+              }
+            } catch (t: Throwable) {
+              AppLogger.logError("PlayerView update", t)
+            }
+          },
+          modifier = Modifier.fillMaxSize().testTag("media3_player_view"),
         )
+      }
+
+      // 2. Buffering / Reconnecting / Error Center Status
+      PlaybackStatusLayer(
+        state = state,
+        onRetry = { viewModel.retryCurrentChannel() },
+        onNextChannel = { viewModel.nextChannel() },
+        modifier = Modifier.align(Alignment.Center),
+      )
+
+      // 3. Subtle Live Corner Badge when OSDs are hidden
+      if (!state.isSidebarVisible &&
+        !state.isBottomBarVisible &&
+        !state.isEpgScreenVisible &&
+        !state.isSettingsVisible &&
+        !state.isDebugLogVisible &&
+        state.activeDialog == OsdDialog.NONE &&
+        state.playbackStatus is PlaybackStatus.Playing
+      ) {
+        val activeChannel = state.currentChannel
+        if (activeChannel != null) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier =
+              Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(16.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.Black.copy(alpha = 0.55f))
+                .border(1.dp, BroadcastBorder.copy(alpha = 0.6f), RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+          ) {
+            Text(
+              text = activeChannel.displayName(state.language),
+              style = MaterialTheme.typography.labelMedium,
+              color = BroadcastTextPrimary,
+            )
+          }
+        }
+      }
+
+      // 4. Bottom InfoBar (appears on OK / channel switch, auto-hides after configured timeout)
+      val currentEpg = state.currentChannel?.let { viewModel.resolvedEpg(it) }
+      val bottomBarVisible =
+        state.isBottomBarVisible &&
+          !state.isEpgScreenVisible &&
+          !state.isSettingsVisible &&
+          !(isCompactWidth && state.isSidebarVisible)
+
+      BottomInfoBar(
+        visible = bottomBarVisible,
+        channel = state.currentChannel,
+        epg = currentEpg,
+        telemetry = state.telemetry,
+        isPlaying = state.isPlaying,
+        isFavorite = state.isCurrentFavorite,
+        actionFocusRequesters = bottomActionFocusRequesters,
+        onTogglePlayPause = { viewModel.togglePlayPause() },
+        onOpenAudio = { viewModel.openDialog(OsdDialog.AUDIO) },
+        onOpenSubtitles = { viewModel.openDialog(OsdDialog.SUBTITLES) },
+        onOpenStreamInfo = { viewModel.openDialog(OsdDialog.STREAM_INFO) },
+        onToggleFavorite = { viewModel.toggleFavoriteCurrent() },
+        onOpenEpg = { viewModel.openEpgScreen() },
+        onOpenSettings = { viewModel.openSettingsScreen() },
+        onUserInteraction = { viewModel.resetOsdTimers() },
+        modifier = Modifier.align(Alignment.BottomCenter),
+      )
+
+      // 5. Left Sidebar Channel List (1st DPAD_LEFT) + Secondary Playlist/Category Drawer (2nd DPAD_LEFT)
+      ChannelSidebarPanel(
+        visible = state.isSidebarVisible && !state.isEpgScreenVisible && !state.isSettingsVisible,
+        drawerVisible = state.isPlaylistDrawerVisible,
+        state = state,
+        listState = sidebarListState,
+        activeChannelFocusRequester = sidebarActiveFocusRequester,
+        drawerFocusRequester = drawerFocusRequester,
+        programTitleProvider = { ch ->
+          viewModel.resolvedEpg(ch).current?.title
+            ?: ch.programTitle.ifBlank { strings.defaultCurrentProgram }
+        },
+        onSelectChannelId = { chId -> viewModel.selectChannelById(chId, closeMenus = true) },
+        onSecondDpadLeft = { viewModel.openPlaylistDrawer() },
+        onStepBackToChannels = { viewModel.focusChannelSidebarFromDrawer() },
+        onCloseSidebar = { viewModel.hideSidebarAndDrawer() },
+        onSelectPlaylist = { playlistId -> viewModel.switchPlaylist(playlistId) },
+        onSelectCategory = { cat -> viewModel.selectCategory(cat) },
+        onUserInteraction = { viewModel.resetOsdTimers() },
+        modifier = Modifier.align(Alignment.CenterStart),
+      )
+
+      // 6. Dedicated EPG Screen (DPAD_RIGHT during fullscreen playback)
+      EpgScreenOverlay(
+        visible = state.isEpgScreenVisible,
+        channels = state.channels,
+        activeChannelIndex = state.currentIndex,
+        epgProvider = { ch -> viewModel.resolvedEpg(ch) },
+        onWatchChannel = { idx -> viewModel.selectChannel(idx, closeMenus = true) },
+        onClose = { viewModel.closeEpgScreen() },
+      )
+
+      // 7. Comprehensive Settings Menu (Accessed via InfoBar Settings button)
+      SettingsScreenOverlay(
+        visible = state.isSettingsVisible,
+        state = state,
+        onSelectLanguage = { lang -> viewModel.setLanguage(lang) },
+        onUpdateActivePlaylistUrl = { url -> viewModel.updateActivePlaylistUrl(url) },
+        onAddCustomPlaylist = { name, url -> viewModel.addCustomPlaylist(name, url) },
+        onSwitchPlaylist = { id -> viewModel.switchPlaylist(id) },
+        onDeletePlaylist = { id -> viewModel.removeCustomPlaylist(id) },
+        onUpdateChannelUrl = { chId, url -> viewModel.updateChannelStreamUrl(chId, url) },
+        onResetToDefault = { viewModel.resetToDefaultPlaylist() },
+        onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
+        onUpdateOkAction = { action -> viewModel.updateOkAction(action) },
+        onUpdateOsdTimeout = { sec -> viewModel.updateOsdTimeout(sec) },
+        onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
+        onOpenDebugLog = { viewModel.toggleDebugLog() },
+        onClose = { viewModel.closeSettingsScreen() },
+      )
+
+      // 8. Audio / Subtitles / Stream Info Modal Dialogs
+      PlayerDialogsOverlay(
+        activeDialog = state.activeDialog,
+        channel = state.currentChannel,
+        epg = currentEpg,
+        telemetry = state.telemetry,
+        audioTracks = state.audioTracks,
+        subtitleTracks = state.subtitleTracks,
+        onSelectAudio = { viewModel.selectAudioTrack(it) },
+        onSelectSubtitle = { viewModel.selectSubtitleTrack(it) },
+        onDismiss = { viewModel.closeDialog() },
+      )
+
+      // 9. Toggleable Debug Log Console
+      DebugLogOverlay(
+        visible = state.isDebugLogVisible,
+        onClose = { viewModel.hideDebugLog() },
+      )
+
+      // Hidden top-left corner hotspot on mobile to toggle Debug Log Console
+      Box(
+        modifier =
+          Modifier
+            .align(Alignment.TopStart)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(8.dp)
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              onClick = { viewModel.toggleDebugLog() },
+            )
+            .testTag("debug_log_corner_toggle"),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (state.isDebugLogVisible) {
+          Icon(
+            imageVector = Icons.Rounded.BugReport,
+            contentDescription = "Toggle Debug Log",
+            tint = BroadcastOrange,
+            modifier = Modifier.size(20.dp),
+          )
+        }
       }
     }
   }
@@ -312,11 +373,13 @@ private fun PlaybackStatusLayer(
   onNextChannel: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val strings = LocalAppStrings.current
   val channel = state.currentChannel
+
   when (val status = state.playbackStatus) {
     is PlaybackStatus.Buffering -> {
       StatusPill(
-        text = stringResource(R.string.status_buffering),
+        text = strings.bufferingText,
         testTag = "buffering_indicator",
         modifier = modifier,
       )
@@ -324,7 +387,7 @@ private fun PlaybackStatusLayer(
 
     is PlaybackStatus.Reconnecting -> {
       StatusPill(
-        text = stringResource(R.string.status_reconnecting, status.attempt, status.maxAttempts),
+        text = strings.reconnectingText(status.attempt, status.maxAttempts),
         testTag = "reconnecting_indicator",
         accentColor = BroadcastOrange,
         modifier = modifier,
@@ -332,7 +395,12 @@ private fun PlaybackStatusLayer(
     }
 
     is PlaybackStatus.Error -> {
-      if (!state.isSidebarVisible && !state.isDebugLogVisible && state.activeDialog == OsdDialog.NONE) {
+      if (!state.isSidebarVisible &&
+        !state.isEpgScreenVisible &&
+        !state.isSettingsVisible &&
+        !state.isDebugLogVisible &&
+        state.activeDialog == OsdDialog.NONE
+      ) {
         Column(
           modifier =
             modifier
@@ -353,13 +421,13 @@ private fun PlaybackStatusLayer(
           if (channel != null) {
             ChannelLogoBadge(
               logoUrl = channel.logoUrl,
-              channelName = channel.nameAr.ifBlank { channel.nameEn },
+              channelName = channel.displayName(state.language),
               size = 60.dp,
               isCircular = true,
               isHighlighted = true,
             )
             Text(
-              text = "${channel.nameAr} • ${channel.nameEn}",
+              text = channel.displayName(state.language),
               style = MaterialTheme.typography.titleLarge,
               color = BroadcastTextPrimary,
               textAlign = TextAlign.Center,
@@ -374,13 +442,13 @@ private fun PlaybackStatusLayer(
           }
 
           Text(
-            text = stringResource(R.string.status_error_title),
+            text = strings.errorTitle,
             style = MaterialTheme.typography.titleMedium,
             color = BroadcastOrange,
             textAlign = TextAlign.Center,
           )
           Text(
-            text = status.message.ifBlank { stringResource(R.string.status_error_subtitle) },
+            text = status.message.ifBlank { strings.errorSubtitle },
             style = MaterialTheme.typography.bodyMedium,
             color = BroadcastTextSecondary,
             textAlign = TextAlign.Center,
@@ -399,7 +467,7 @@ private fun PlaybackStatusLayer(
             ) {
               Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
               Text(
-                text = stringResource(R.string.action_retry),
+                text = strings.actionRetry,
                 modifier = Modifier.padding(start = 6.dp),
               )
             }
@@ -415,7 +483,7 @@ private fun PlaybackStatusLayer(
                 modifier = Modifier.size(18.dp),
               )
               Text(
-                text = stringResource(R.string.action_next_channel),
+                text = strings.actionNextChannel,
                 color = BroadcastTextPrimary,
                 modifier = Modifier.padding(start = 4.dp),
               )

@@ -1,42 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mubasher TV</string>
-    <string name="app_tagline">البث الإخباري المباشر</string>
-    <string name="live_badge">مباشر • LIVE</string>
-    <string name="channels_count_label">%1$d قنوات</string>
-    <string name="filter_all_channels">الكل</string>
-    <string name="filter_favorite_channels">المفضلة</string>
-    <string name="epg_now_label">يعرض الآن</string>
-    <string name="epg_next_label">التالي:</string>
-    <string name="epg_default_current">البث الإخباري المباشر على مدار الساعة</string>
-    <string name="epg_default_current_desc">تغطية إخبارية حية، نشرات عاجلة، وتحليلات سياسية واقتصادية مباشرة من غرفة الأخبار.</string>
-    <string name="epg_default_next">النشرة الإخبارية القادمة</string>
-    <string name="epg_default_next_desc">متابعة لأبرز الملفات الإقليمية والدولية وتقارير المراسلين الميدانيين.</string>
-
-    <string name="status_buffering">جاري تحميل البث المباشر…</string>
-    <string name="status_reconnecting">انقطع البث، جاري إعادة الاتصال (%1$d/%2$d)…</string>
-    <string name="status_error_title">تعذر تشغيل القناة</string>
-    <string name="status_error_subtitle">قد يكون البث متوقفاً مؤقتاً من المصدر. اضغط إعادة المحاولة أو انتقل لقناة أخرى.</string>
-
-    <string name="action_retry">إعادة المحاولة</string>
-    <string name="action_next_channel">القناة التالية</string>
-    <string name="action_play">تشغيل</string>
-    <string name="action_pause">إيقاف</string>
-    <string name="action_audio">الصوت</string>
-    <string name="action_subtitles">الترجمة</string>
-    <string name="action_info">معلومات</string>
-    <string name="action_favorite">المفضلة</string>
-    <string name="action_channels">القنوات</string>
-    <string name="action_aspect">المقاس</string>
-    <string name="action_close">إغلاق</string>
-
-    <string name="dialog_audio_title">اختيار مسار الصوت</string>
-    <string name="dialog_subtitles_title">الترجمة والنصوص (CC)</string>
-    <string name="dialog_stream_info_title">معلومات البث والبرنامج</string>
-    <string name="dialog_no_audio_tracks">مسار صوتي افتراضي واحد متاح لهذا البث</string>
-    <string name="dialog_no_subtitle_tracks">لا تتوفر مسارات ترجمة مدمجة في هذا البث</string>
-    <string name="empty_favorites_hint">لم تقم بإضافة قنوات إلى المفضلة بعد.\nاضغط زر النجمة في شريط المعلومات لإضافة القناة الحالية.</string>
-
-    <string name="cd_channel_logo">شعار قناة %1$s</string>
-    <string name="cd_refresh_playlist">تحديث قائمة القنوات</string>
+    <string name="app_tagline">Live News Broadcast</string>
+    <string name="live_badge">LIVE</string>
+    <string name="status_buffering">Loading live stream…</string>
+    <string name="status_reconnecting">Stream interrupted, reconnecting (%1$d/%2$d)…</string>
+    <string name="status_error_title">Unable to play channel</string>
+    <string name="status_error_subtitle">The stream may be temporarily unavailable. Retry or switch channels.</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_next_channel">Next Channel</string>
+    <string name="cd_channel_logo">%1$s logo</string>
 </resources>

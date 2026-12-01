@@ -4,15 +4,22 @@ import android.content.Context
 import android.util.Xml
 import com.example.R
 import com.example.config.AppConstants
+import com.example.i18n.AppLanguage
+import com.example.i18n.AppStringsProvider
 import com.example.model.Channel
 import com.example.model.ChannelEpg
+import com.example.model.DpadUpDownAction
 import com.example.model.EpgProgram
+import com.example.model.OkButtonAction
 import com.example.model.PlaylistData
+import com.example.model.PlaylistSource
+import com.example.model.RemotePreferences
 import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
@@ -20,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class PlaylistRepository(private val context: Context) {
@@ -31,29 +39,74 @@ class PlaylistRepository(private val context: Context) {
   private val httpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .connectTimeout(12, TimeUnit.SECONDS)
-      .readTimeout(15, TimeUnit.SECONDS)
+      .readTimeout(18, TimeUnit.SECONDS)
       .followRedirects(true)
+      .followSslRedirects(true)
       .build()
   }
 
-  fun getActivePlaylistUrl(): String {
-    return try {
-      val custom = prefs.getString(AppConstants.KEY_CUSTOM_PLAYLIST_URL, null)?.trim()
-      if (!custom.isNullOrEmpty()) custom else AppConstants.RAW_GITHUB_PLAYLIST_URL
+  // --- Language Preferences ---
+
+  fun getLanguage(): AppLanguage =
+    try {
+      AppLanguage.fromCode(prefs.getString(AppConstants.KEY_APP_LANGUAGE, AppLanguage.ENGLISH.code))
     } catch (t: Throwable) {
-      AppLogger.logError("getActivePlaylistUrl", t)
-      AppConstants.RAW_GITHUB_PLAYLIST_URL
+      AppLogger.logError("getLanguage", t)
+      AppLanguage.ENGLISH
+    }
+
+  fun saveLanguage(language: AppLanguage) {
+    try {
+      prefs.edit().putString(AppConstants.KEY_APP_LANGUAGE, language.code).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveLanguage", t)
     }
   }
 
-  fun getFavoriteChannelIds(): Set<String> {
-    return try {
+  // --- Remote Control Preferences ---
+
+  fun getRemotePreferences(): RemotePreferences =
+    try {
+      RemotePreferences(
+        upDownAction =
+          DpadUpDownAction.fromKey(
+            prefs.getString(AppConstants.KEY_DPAD_UPDOWN_MODE, DpadUpDownAction.PREV_NEXT.key)
+          ),
+        okAction =
+          OkButtonAction.fromKey(
+            prefs.getString(AppConstants.KEY_OK_BUTTON_ACTION, OkButtonAction.SHOW_INFO_BAR.key)
+          ),
+        osdTimeoutSeconds =
+          prefs.getInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, AppConstants.DEFAULT_OSD_TIMEOUT_SECONDS)
+            .coerceIn(3, 30),
+      )
+    } catch (t: Throwable) {
+      AppLogger.logError("getRemotePreferences", t)
+      RemotePreferences()
+    }
+
+  fun saveRemotePreferences(remotePrefs: RemotePreferences) {
+    try {
+      prefs
+        .edit()
+        .putString(AppConstants.KEY_DPAD_UPDOWN_MODE, remotePrefs.upDownAction.key)
+        .putString(AppConstants.KEY_OK_BUTTON_ACTION, remotePrefs.okAction.key)
+        .putInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, remotePrefs.osdTimeoutSeconds)
+        .apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveRemotePreferences", t)
+    }
+  }
+
+  // --- Favorites & Last Channel ---
+
+  fun getFavoriteChannelIds(): Set<String> =
+    try {
       prefs.getStringSet(AppConstants.KEY_FAVORITE_CHANNEL_IDS, emptySet())?.toSet() ?: emptySet()
     } catch (t: Throwable) {
       AppLogger.logError("getFavoriteChannelIds", t)
       emptySet()
     }
-  }
 
   fun saveFavoriteChannelIds(ids: Set<String>) {
     try {
@@ -63,14 +116,13 @@ class PlaylistRepository(private val context: Context) {
     }
   }
 
-  fun getLastChannelId(): String? {
-    return try {
+  fun getLastChannelId(): String? =
+    try {
       prefs.getString(AppConstants.KEY_LAST_CHANNEL_ID, null)?.takeIf { it.isNotBlank() }
     } catch (t: Throwable) {
       AppLogger.logError("getLastChannelId", t)
       null
     }
-  }
 
   fun saveLastChannelId(channelId: String) {
     try {
@@ -80,16 +132,202 @@ class PlaylistRepository(private val context: Context) {
     }
   }
 
-  suspend fun loadCachedOrBundledPlaylist(): PlaylistData =
+  // --- Playlist Sources (Built-in Gist + Custom M3U) ---
+
+  fun getDefaultPlaylistSource(language: AppLanguage = getLanguage()): PlaylistSource {
+    val overrideUrl =
+      try {
+        prefs.getString(AppConstants.KEY_DEFAULT_PLAYLIST_URL_OVERRIDE, null)?.trim()
+      } catch (_: Throwable) {
+        null
+      }
+    val effectiveUrl =
+      if (!overrideUrl.isNullOrBlank()) overrideUrl else AppConstants.DEFAULT_PLAYLIST_URL
+    return PlaylistSource(
+      id = AppConstants.DEFAULT_PLAYLIST_ID,
+      name = AppStringsProvider.forLanguage(language).defaultPlaylistName,
+      url = effectiveUrl,
+      isDefault = true,
+    )
+  }
+
+  fun getCustomPlaylists(): List<PlaylistSource> {
+    return try {
+      val raw = prefs.getString(AppConstants.KEY_CUSTOM_PLAYLISTS_JSON, null) ?: return emptyList()
+      val arr = JSONArray(raw)
+      val list = mutableListOf<PlaylistSource>()
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val id = obj.optString("id", "").trim()
+        val name = obj.optString("name", "").trim()
+        val url = obj.optString("url", "").trim()
+        if (id.isNotEmpty() && name.isNotEmpty() && url.isNotEmpty()) {
+          list.add(PlaylistSource(id = id, name = name, url = url, isDefault = false))
+        }
+      }
+      list
+    } catch (t: Throwable) {
+      AppLogger.logError("getCustomPlaylists", t)
+      emptyList()
+    }
+  }
+
+  fun getAllPlaylistSources(language: AppLanguage = getLanguage()): List<PlaylistSource> =
+    listOf(getDefaultPlaylistSource(language)) + getCustomPlaylists()
+
+  fun getActivePlaylistId(): String =
+    try {
+      prefs.getString(AppConstants.KEY_ACTIVE_PLAYLIST_ID, AppConstants.DEFAULT_PLAYLIST_ID)
+        ?: AppConstants.DEFAULT_PLAYLIST_ID
+    } catch (_: Throwable) {
+      AppConstants.DEFAULT_PLAYLIST_ID
+    }
+
+  fun getActivePlaylistSource(language: AppLanguage = getLanguage()): PlaylistSource {
+    val activeId = getActivePlaylistId()
+    val all = getAllPlaylistSources(language)
+    return all.firstOrNull { it.id == activeId } ?: all.first()
+  }
+
+  fun setActivePlaylistId(playlistId: String) {
+    try {
+      prefs.edit().putString(AppConstants.KEY_ACTIVE_PLAYLIST_ID, playlistId).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("setActivePlaylistId", t)
+    }
+  }
+
+  fun addCustomPlaylist(name: String, url: String): PlaylistSource {
+    val source =
+      PlaylistSource(
+        id = "custom_${UUID.randomUUID().toString().take(8)}",
+        name = name.trim(),
+        url = url.trim(),
+        isDefault = false,
+      )
+    val updated = getCustomPlaylists() + source
+    saveCustomPlaylists(updated)
+    setActivePlaylistId(source.id)
+    return source
+  }
+
+  fun removeCustomPlaylist(playlistId: String) {
+    val updated = getCustomPlaylists().filterNot { it.id == playlistId }
+    saveCustomPlaylists(updated)
+    if (getActivePlaylistId() == playlistId) {
+      setActivePlaylistId(AppConstants.DEFAULT_PLAYLIST_ID)
+    }
+    try {
+      prefs.edit().remove("${AppConstants.KEY_CACHED_PLAYLIST_RAW}$playlistId").apply()
+    } catch (_: Throwable) {
+    }
+  }
+
+  fun updateActivePlaylistUrl(newUrl: String) {
+    val cleanUrl = newUrl.trim()
+    val activeId = getActivePlaylistId()
+    if (activeId == AppConstants.DEFAULT_PLAYLIST_ID) {
+      prefs.edit().putString(AppConstants.KEY_DEFAULT_PLAYLIST_URL_OVERRIDE, cleanUrl).apply()
+    } else {
+      val updated =
+        getCustomPlaylists().map {
+          if (it.id == activeId) it.copy(url = cleanUrl) else it
+        }
+      saveCustomPlaylists(updated)
+    }
+    try {
+      prefs.edit().remove("${AppConstants.KEY_CACHED_PLAYLIST_RAW}$activeId").apply()
+    } catch (_: Throwable) {
+    }
+  }
+
+  fun resetToDefaultPlaylist() {
+    try {
+      prefs
+        .edit()
+        .putString(AppConstants.KEY_ACTIVE_PLAYLIST_ID, AppConstants.DEFAULT_PLAYLIST_ID)
+        .remove(AppConstants.KEY_DEFAULT_PLAYLIST_URL_OVERRIDE)
+        .remove(AppConstants.KEY_CHANNEL_OVERRIDES_JSON)
+        .remove("${AppConstants.KEY_CACHED_PLAYLIST_RAW}${AppConstants.DEFAULT_PLAYLIST_ID}")
+        .apply()
+      AppLogger.log("Reset playlist & channel links to built-in default Gist.")
+    } catch (t: Throwable) {
+      AppLogger.logError("resetToDefaultPlaylist", t)
+    }
+  }
+
+  private fun saveCustomPlaylists(list: List<PlaylistSource>) {
+    try {
+      val arr = JSONArray()
+      list.forEach { item ->
+        arr.put(
+          JSONObject().apply {
+            put("id", item.id)
+            put("name", item.name)
+            put("url", item.url)
+          }
+        )
+      }
+      prefs.edit().putString(AppConstants.KEY_CUSTOM_PLAYLISTS_JSON, arr.toString()).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveCustomPlaylists", t)
+    }
+  }
+
+  // --- Individual Channel Link Overrides ---
+
+  fun getChannelOverrides(): Map<String, String> {
+    return try {
+      val raw = prefs.getString(AppConstants.KEY_CHANNEL_OVERRIDES_JSON, null) ?: return emptyMap()
+      val obj = JSONObject(raw)
+      val map = mutableMapOf<String, String>()
+      obj.keys().forEach { key ->
+        val value = obj.optString(key, "").trim()
+        if (value.isNotEmpty()) map[key] = value
+      }
+      map
+    } catch (t: Throwable) {
+      AppLogger.logError("getChannelOverrides", t)
+      emptyMap()
+    }
+  }
+
+  fun saveChannelOverride(channelId: String, newStreamUrl: String) {
+    try {
+      val map = getChannelOverrides().toMutableMap()
+      val clean = newStreamUrl.trim()
+      if (clean.isEmpty()) map.remove(channelId) else map[channelId] = clean
+      val obj = JSONObject()
+      map.forEach { (k, v) -> obj.put(k, v) }
+      prefs.edit().putString(AppConstants.KEY_CHANNEL_OVERRIDES_JSON, obj.toString()).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveChannelOverride", t)
+    }
+  }
+
+  private fun applyChannelOverrides(data: PlaylistData): PlaylistData {
+    val overrides = getChannelOverrides()
+    if (overrides.isEmpty()) return data
+    return data.copy(
+      channels =
+        data.channels.map { ch ->
+          val overrideUrl = overrides[ch.id]
+          if (!overrideUrl.isNullOrBlank()) ch.copy(streamUrl = overrideUrl) else ch
+        }
+    )
+  }
+
+  // --- Loading & Parsing ---
+
+  suspend fun loadCachedOrBundledPlaylist(playlistId: String = getActivePlaylistId()): PlaylistData =
     withContext(Dispatchers.IO) {
       try {
-        val cachedJson = prefs.getString(AppConstants.KEY_CACHED_PLAYLIST_JSON, null)
-        if (!cachedJson.isNullOrBlank()) {
-          val parsed = parsePlaylistJson(cachedJson)
-          // Only trust cache if channels actually contain direct playable HLS URLs
-          if (parsed.channels.isNotEmpty() && parsed.channels.all { it.hasPlayableStream }) {
-            AppLogger.log("Loaded ${parsed.channels.size} direct channels from cache")
-            return@withContext parsed
+        val cachedRaw = prefs.getString("${AppConstants.KEY_CACHED_PLAYLIST_RAW}$playlistId", null)
+        if (!cachedRaw.isNullOrBlank()) {
+          val parsed = parsePlaylistContent(cachedRaw)
+          if (parsed.channels.isNotEmpty()) {
+            AppLogger.log("Loaded ${parsed.channels.size} channels from cache ($playlistId)")
+            return@withContext applyChannelOverrides(parsed)
           }
         }
       } catch (t: Throwable) {
@@ -101,26 +339,24 @@ class PlaylistRepository(private val context: Context) {
           context.resources.openRawResource(R.raw.default_playlist).bufferedReader().use {
             it.readText()
           }
-        val bundled = parsePlaylistJson(bundledJson)
-        AppLogger.log("Loaded ${bundled.channels.size} direct HLS channels from default_playlist.json")
-        bundled
+        val bundled = parsePlaylistContent(bundledJson)
+        AppLogger.log("Loaded ${bundled.channels.size} fallback channels from default_playlist.json")
+        applyChannelOverrides(bundled)
       } catch (t: Throwable) {
         AppLogger.logError("loadBundledPlaylist", t)
         PlaylistData(updatedAt = "", epgUrl = "", channels = emptyList())
       }
     }
 
-  suspend fun fetchRemotePlaylist(): Result<PlaylistData> =
+  suspend fun fetchPlaylist(source: PlaylistSource = getActivePlaylistSource()): Result<PlaylistData> =
     withContext(Dispatchers.IO) {
-      val targetUrl = getActivePlaylistUrl()
-      if (targetUrl.contains("YOUR_GITHUB_USER")) {
-        return@withContext Result.failure(
-          IllegalStateException("RAW_GITHUB_PLAYLIST_URL is still using placeholder slug")
-        )
+      val targetUrl = source.url.trim()
+      if (targetUrl.isEmpty()) {
+        return@withContext Result.failure(IllegalArgumentException("Playlist URL is empty"))
       }
 
       try {
-        AppLogger.log("Syncing playlist: $targetUrl")
+        AppLogger.log("Fetching playlist '${source.name}' -> $targetUrl")
         val request =
           Request.Builder()
             .url(targetUrl)
@@ -141,24 +377,23 @@ class PlaylistRepository(private val context: Context) {
             return@withContext Result.failure(IllegalStateException(msg))
           }
 
-          val parsed = parsePlaylistJson(body)
-          if (parsed.channels.isEmpty() || parsed.channels.none { it.hasPlayableStream }) {
-            val msg = "Remote playlist had no playable direct streams"
+          val parsed = parsePlaylistContent(body)
+          if (parsed.channels.isEmpty()) {
+            val msg = "Playlist parsed 0 channels"
             AppLogger.log(msg)
             return@withContext Result.failure(IllegalStateException(msg))
           }
 
           prefs
             .edit()
-            .putString(AppConstants.KEY_CACHED_PLAYLIST_JSON, body)
-            .putLong(AppConstants.KEY_CACHED_PLAYLIST_TIME, System.currentTimeMillis())
+            .putString("${AppConstants.KEY_CACHED_PLAYLIST_RAW}${source.id}", body)
             .apply()
 
-          AppLogger.log("Remote playlist synced (${parsed.channels.size} channels)")
-          Result.success(parsed)
+          AppLogger.log("Synced '${source.name}' (${parsed.channels.size} channels)")
+          Result.success(applyChannelOverrides(parsed))
         }
       } catch (t: Throwable) {
-        AppLogger.logError("fetchRemotePlaylist", t)
+        AppLogger.logError("fetchPlaylist(${source.name})", t)
         Result.failure(t)
       }
     }
@@ -203,39 +438,202 @@ class PlaylistRepository(private val context: Context) {
       }
     }
 
-  fun buildHourlyFallbackEpg(channel: Channel, nowMillis: Long = System.currentTimeMillis()): ChannelEpg {
+  fun buildHourlyScheduleEpg(
+    channel: Channel,
+    language: AppLanguage,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): ChannelEpg {
+    val strings = AppStringsProvider.forLanguage(language)
     val cal = Calendar.getInstance().apply {
       timeInMillis = nowMillis
       set(Calendar.MINUTE, 0)
       set(Calendar.SECOND, 0)
       set(Calendar.MILLISECOND, 0)
     }
-    val startMillis = cal.timeInMillis
-    val endMillis = startMillis + 60L * 60L * 1000L
-    val nextEndMillis = endMillis + 60L * 60L * 1000L
+    val baseStart = cal.timeInMillis
+    val hourMs = 60L * 60L * 1000L
 
     val currentTitle =
-      channel.programTitle.ifBlank {
-        context.getString(R.string.epg_default_current)
-      }
+      channel.programTitle.ifBlank { strings.defaultCurrentProgram }
+    val epgKey = channel.epgId.ifBlank { channel.id }
+
+    val currentProgram =
+      EpgProgram(
+        channelId = epgKey,
+        title = currentTitle,
+        description = strings.defaultCurrentDesc,
+        startMillis = baseStart,
+        endMillis = baseStart + hourMs,
+      )
+
+    val nextProgram =
+      EpgProgram(
+        channelId = epgKey,
+        title = strings.defaultNextProgram,
+        description = strings.defaultNextDesc,
+        startMillis = baseStart + hourMs,
+        endMillis = baseStart + (2 * hourMs),
+      )
+
+    val upcomingList =
+      listOf(
+        currentProgram,
+        nextProgram,
+        EpgProgram(
+          channelId = epgKey,
+          title = strings.defaultUpcomingProgram,
+          description = strings.defaultCurrentDesc,
+          startMillis = baseStart + (2 * hourMs),
+          endMillis = baseStart + (3 * hourMs),
+        ),
+        EpgProgram(
+          channelId = epgKey,
+          title = "${channel.displayName(language)} • ${strings.defaultNextProgram}",
+          description = strings.defaultNextDesc,
+          startMillis = baseStart + (3 * hourMs),
+          endMillis = baseStart + (4 * hourMs),
+        ),
+      )
 
     return ChannelEpg(
-      current =
-        EpgProgram(
-          channelId = channel.epgId.ifBlank { channel.id },
-          title = currentTitle,
-          description = context.getString(R.string.epg_default_current_desc),
-          startMillis = startMillis,
-          endMillis = endMillis,
-        ),
-      next =
-        EpgProgram(
-          channelId = channel.epgId.ifBlank { channel.id },
-          title = context.getString(R.string.epg_default_next),
-          description = context.getString(R.string.epg_default_next_desc),
-          startMillis = endMillis,
-          endMillis = nextEndMillis,
-        ),
+      current = currentProgram,
+      next = nextProgram,
+      upcoming = upcomingList,
+    )
+  }
+
+  internal fun parsePlaylistContent(rawContent: String): PlaylistData {
+    val trimmed = rawContent.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+    return if (trimmed.startsWith("{")) {
+      parsePlaylistJson(trimmed)
+    } else {
+      parseM3uPlaylist(trimmed)
+    }
+  }
+
+  internal fun parseM3uPlaylist(m3uContent: String): PlaylistData {
+    val channels = mutableListOf<Channel>()
+    var epgUrl = ""
+
+    var pendingId = ""
+    var pendingName = ""
+    var pendingLogo = ""
+    var pendingGroup = "News"
+    var hasPendingExtInf = false
+
+    val attrRegex = Regex("""([\w-]+)="([^"]*)"""")
+
+    m3uContent.lineSequence().forEach { rawLine ->
+      val line = rawLine.trim()
+      if (line.isEmpty()) return@forEach
+
+      when {
+        line.startsWith("#EXTM3U", ignoreCase = true) -> {
+          attrRegex.findAll(line).forEach { match ->
+            val key = match.groupValues[1].lowercase(Locale.US)
+            val value = match.groupValues[2].trim()
+            if ((key == "url-tvg" || key == "x-tvg-url") && value.isNotEmpty()) {
+              epgUrl = value
+            }
+          }
+        }
+
+        line.startsWith("#EXTINF", ignoreCase = true) -> {
+          hasPendingExtInf = true
+          pendingId = ""
+          pendingLogo = ""
+          pendingGroup = "News"
+          pendingName = ""
+
+          val headerPart = line.substringBeforeLast(",", line)
+          val commaPart = line.substringAfterLast(",", "").trim()
+          var tvgName = ""
+
+          attrRegex.findAll(headerPart).forEach { match ->
+            val key = match.groupValues[1].lowercase(Locale.US)
+            val value = match.groupValues[2].trim()
+            when (key) {
+              "tvg-id" -> pendingId = value
+              "tvg-name" -> tvgName = value
+              "tvg-logo" -> pendingLogo = value
+              "group-title" -> if (value.isNotEmpty()) pendingGroup = value
+            }
+          }
+          pendingName = commaPart.ifBlank { tvgName }.ifBlank { "Channel ${channels.size + 1}" }
+        }
+
+        line.startsWith("#") -> {
+          // Skip other M3U metadata tags (#EXTVLCOPT, #KODIPROP, #EXTGRP, comments)
+        }
+
+        line.startsWith("http://", ignoreCase = true) ||
+          line.startsWith("https://", ignoreCase = true) ||
+          line.startsWith("rtmp://", ignoreCase = true) -> {
+          val index = channels.size + 1
+          val displayTitle =
+            if (hasPendingExtInf && pendingName.isNotBlank()) pendingName
+            else "Channel $index"
+
+          val derivedId =
+            pendingId.ifBlank {
+              displayTitle.lowercase(Locale.US)
+                .replace(Regex("[^a-z0-9]+"), "_")
+                .trim('_')
+                .ifBlank { "ch_$index" }
+            } + "_$index"
+
+          // Extract clean Arabic / English names if formatted as "NameAr (NameEn)" or single string
+          val arMatch = Regex("""[\u0600-\u06FF]""").containsMatchIn(displayTitle)
+          val nameEn: String
+          val nameAr: String
+          if (displayTitle.contains("(") && displayTitle.contains(")")) {
+            val beforeParen = displayTitle.substringBefore("(").trim()
+            val insideParen = displayTitle.substringAfter("(").substringBeforeLast(")").trim()
+            if (Regex("""[\u0600-\u06FF]""").containsMatchIn(beforeParen)) {
+              nameAr = beforeParen
+              nameEn = insideParen.ifBlank { beforeParen }
+            } else {
+              nameEn = beforeParen
+              nameAr = insideParen.ifBlank { beforeParen }
+            }
+          } else if (arMatch) {
+            nameAr = displayTitle
+            nameEn = pendingId.substringBefore(".").ifBlank { displayTitle }
+          } else {
+            nameEn = displayTitle
+            nameAr = displayTitle
+          }
+
+          channels.add(
+            Channel(
+              number = index,
+              id = derivedId,
+              nameAr = nameAr,
+              nameEn = nameEn,
+              logoUrl = pendingLogo,
+              streamUrl = line,
+              backupStreamUrl = "",
+              programTitle = "",
+              epgId = pendingId.ifBlank { derivedId },
+              category = pendingGroup.ifBlank { "News" },
+              country = "",
+              status = "online",
+            )
+          )
+
+          hasPendingExtInf = false
+          pendingId = ""
+          pendingName = ""
+          pendingLogo = ""
+          pendingGroup = "News"
+        }
+      }
+    }
+
+    return PlaylistData(
+      updatedAt = SimpleDateFormat("HH:mm", Locale.US).format(System.currentTimeMillis()),
+      epgUrl = epgUrl,
+      channels = channels,
     )
   }
 
@@ -344,7 +742,8 @@ class PlaylistRepository(private val context: Context) {
       val sorted = list.sortedBy { it.startMillis }
       val current = sorted.firstOrNull { now in it.startMillis..it.endMillis }
       val next = sorted.firstOrNull { it.startMillis > now }
-      ChannelEpg(current = current, next = next)
+      val upcoming = sorted.filter { it.endMillis >= now }.take(8)
+      ChannelEpg(current = current, next = next, upcoming = upcoming)
     }
   }
 

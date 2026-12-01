@@ -326,19 +326,27 @@ class MubasherPlayerManager(
       _status.value = PlaybackStatus.Buffering
       _telemetry.value = StreamTelemetry(streamUrl = streamUrl, bufferStateLabel = "Connecting...")
 
-      val mediaItem =
+      val isExplicitHls =
+        streamUrl.contains(".m3u8", ignoreCase = true) ||
+          streamUrl.contains("m3u8", ignoreCase = true)
+
+      val mediaItemBuilder =
         MediaItem.Builder()
           .setUri(streamUrl)
-          .setMimeType(MimeTypes.APPLICATION_M3U8)
           .setLiveConfiguration(
             MediaItem.LiveConfiguration.Builder()
               .setTargetOffsetMs(3_500L)
               .build()
           )
-          .build()
 
-      val source = hlsMediaSourceFactory.createMediaSource(mediaItem)
-      activePlayer.setMediaSource(source)
+      if (isExplicitHls) {
+        mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        val source = hlsMediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+        activePlayer.setMediaSource(source)
+      } else {
+        activePlayer.setMediaItem(mediaItemBuilder.build())
+      }
+
       activePlayer.prepare()
       activePlayer.playWhenReady = true
       activePlayer.play()

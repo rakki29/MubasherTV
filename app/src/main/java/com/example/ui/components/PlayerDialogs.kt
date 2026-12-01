@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,11 +46,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.MediaTrackOption
@@ -81,6 +80,8 @@ fun PlayerDialogsOverlay(
 ) {
   if (activeDialog == OsdDialog.NONE) return
 
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
   val primaryFocusRequester = remember { FocusRequester() }
 
   LaunchedEffect(activeDialog) {
@@ -122,16 +123,16 @@ fun PlayerDialogsOverlay(
           .testTag("player_osd_dialog"),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      val (titleRes, icon) =
+      val (titleText, icon) =
         when (activeDialog) {
-          OsdDialog.AUDIO -> R.string.dialog_audio_title to Icons.Rounded.Audiotrack
-          OsdDialog.SUBTITLES -> R.string.dialog_subtitles_title to Icons.Rounded.Subtitles
-          OsdDialog.STREAM_INFO -> R.string.dialog_stream_info_title to Icons.Rounded.Info
-          OsdDialog.NONE -> R.string.dialog_stream_info_title to Icons.Rounded.Info
+          OsdDialog.AUDIO -> strings.dialogAudioTitle to Icons.Rounded.Audiotrack
+          OsdDialog.SUBTITLES -> strings.dialogSubtitlesTitle to Icons.Rounded.Subtitles
+          OsdDialog.STREAM_INFO -> strings.dialogStreamInfoTitle to Icons.Rounded.Info
+          OsdDialog.NONE -> strings.dialogStreamInfoTitle to Icons.Rounded.Info
         }
 
       DialogHeader(
-        title = stringResource(titleRes),
+        title = titleText,
         icon = icon,
         closeFocusRequester =
           if (activeDialog == OsdDialog.STREAM_INFO) primaryFocusRequester else null,
@@ -144,7 +145,7 @@ fun PlayerDialogsOverlay(
         OsdDialog.AUDIO -> {
           if (audioTracks.isEmpty()) {
             Text(
-              text = stringResource(R.string.dialog_no_audio_tracks),
+              text = strings.dialogNoAudio,
               style = MaterialTheme.typography.bodyMedium,
               color = BroadcastTextSecondary,
               modifier = Modifier.padding(vertical = 12.dp),
@@ -172,7 +173,7 @@ fun PlayerDialogsOverlay(
         OsdDialog.SUBTITLES -> {
           if (subtitleTracks.size <= 1) {
             Text(
-              text = stringResource(R.string.dialog_no_subtitle_tracks),
+              text = strings.dialogNoSubtitles,
               style = MaterialTheme.typography.bodyMedium,
               color = BroadcastTextSecondary,
               modifier = Modifier.padding(vertical = 8.dp),
@@ -183,8 +184,11 @@ fun PlayerDialogsOverlay(
             modifier = Modifier.verticalScroll(rememberScrollState()),
           ) {
             subtitleTracks.forEachIndexed { idx, track ->
+              val localizedTrack =
+                if (track.isDisabledOption) track.copy(label = strings.subtitleOffOption)
+                else track
               TrackOptionRow(
-                option = track,
+                option = localizedTrack,
                 focusRequester = if (idx == 0) primaryFocusRequester else null,
                 onClick = { onSelectSubtitle(track) },
               )
@@ -198,10 +202,10 @@ fun PlayerDialogsOverlay(
             modifier = Modifier.verticalScroll(rememberScrollState()),
           ) {
             if (channel != null) {
-              InfoKeyValue("القناة", "${channel.nameAr} (${channel.nameEn})")
+              InfoKeyValue(strings.infoChannel, channel.displayName(language))
             }
             epg?.current?.let { cur ->
-              InfoKeyValue("البرنامج الحالي", cur.title)
+              InfoKeyValue(strings.infoCurrentProg, cur.title)
               if (cur.description.isNotBlank()) {
                 Text(
                   text = cur.description,
@@ -211,16 +215,16 @@ fun PlayerDialogsOverlay(
               }
             }
             epg?.next?.let { nxt ->
-              InfoKeyValue("البرنامج التالي", nxt.title)
+              InfoKeyValue(strings.infoNextProg, nxt.title)
             }
             HorizontalDivider(color = BroadcastBorder.copy(alpha = 0.6f))
-            InfoKeyValue("الدقة (Resolution)", telemetry.resolutionLabel, valueColor = BroadcastEmerald)
-            InfoKeyValue("الترميز (Video / Audio)", "${telemetry.videoCodec} • ${telemetry.audioCodec}")
-            InfoKeyValue("معدل البت (Bitrate)", telemetry.bitrateLabel)
-            InfoKeyValue("معدل الإطارات", telemetry.frameRateLabel)
-            InfoKeyValue("حالة التخزين المؤقت", telemetry.bufferStateLabel)
+            InfoKeyValue(strings.infoResolution, telemetry.resolutionLabel, valueColor = BroadcastEmerald)
+            InfoKeyValue(strings.infoCodecs, "${telemetry.videoCodec} • ${telemetry.audioCodec}")
+            InfoKeyValue(strings.infoBitrate, telemetry.bitrateLabel)
+            InfoKeyValue(strings.infoFramerate, telemetry.frameRateLabel)
+            InfoKeyValue(strings.infoBuffer, telemetry.bufferStateLabel)
             if (telemetry.streamUrl.isNotBlank()) {
-              InfoKeyValue("مصدر البث", telemetry.streamUrl)
+              InfoKeyValue(strings.infoSource, telemetry.streamUrl)
             }
           }
         }
@@ -238,6 +242,7 @@ private fun DialogHeader(
   closeFocusRequester: FocusRequester?,
   onClose: () -> Unit,
 ) {
+  val strings = LocalAppStrings.current
   var closeFocused by remember { mutableStateOf(false) }
 
   Row(
@@ -279,7 +284,7 @@ private fun DialogHeader(
       Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
         Icon(
           imageVector = Icons.Rounded.Close,
-          contentDescription = stringResource(R.string.action_close),
+          contentDescription = strings.actionClose,
           tint = BroadcastTextPrimary,
           modifier = Modifier.size(20.dp),
         )
@@ -347,6 +352,7 @@ private fun DialogActionCloseButton(
   focusRequester: FocusRequester,
   onClick: () -> Unit,
 ) {
+  val strings = LocalAppStrings.current
   var isFocused by remember { mutableStateOf(false) }
   Surface(
     onClick = onClick,
@@ -363,7 +369,7 @@ private fun DialogActionCloseButton(
   ) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
       Text(
-        text = stringResource(R.string.action_close),
+        text = strings.actionClose,
         style = MaterialTheme.typography.labelMedium,
         color = Color.White,
       )

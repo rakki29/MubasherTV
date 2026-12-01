@@ -22,14 +22,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
-import com.example.R
+import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.BroadcastCrimson
 import com.example.ui.theme.BroadcastOrange
 import com.example.ui.theme.BroadcastSurface
@@ -43,6 +42,7 @@ fun ChannelLogoBadge(
   isHighlighted: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
+  val strings = LocalAppStrings.current
   val shape = if (isCircular) CircleShape else RoundedCornerShape(12.dp)
   val borderBrush =
     if (isHighlighted) {
@@ -68,7 +68,7 @@ fun ChannelLogoBadge(
             .data(logoUrl)
             .crossfade(true)
             .build(),
-        contentDescription = stringResource(R.string.cd_channel_logo, channelName),
+        contentDescription = "${strings.appName} - $channelName",
         contentScale = ContentScale.Fit,
         modifier = Modifier.fillMaxSize().clip(shape),
         loading = {
@@ -95,7 +95,7 @@ private fun BrandedLogoFallback(
   channelName: String,
   size: Dp,
 ) {
-  val shortLabel = channelName.trim().take(2)
+  val shortLabel = channelName.trim().take(2).uppercase()
   Box(
     modifier =
       Modifier
