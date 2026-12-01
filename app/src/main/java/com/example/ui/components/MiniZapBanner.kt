@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,10 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Channel
-import com.example.model.ChannelEpg
-import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCrimson
-import com.example.ui.theme.BroadcastSurface
+import com.example.ui.theme.BroadcastOrange
+import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
 
@@ -46,7 +46,7 @@ import com.example.ui.theme.BroadcastTextSecondary
 fun MiniZapBanner(
   visible: Boolean,
   channel: Channel?,
-  epg: ChannelEpg?,
+  programTitle: String,
   modifier: Modifier = Modifier,
 ) {
   AnimatedVisibility(
@@ -67,11 +67,15 @@ fun MiniZapBanner(
         Row(
           modifier =
             Modifier
-              .widthIn(max = 620.dp)
+              .widthIn(max = 640.dp)
               .fillMaxWidth()
               .clip(RoundedCornerShape(18.dp))
-              .background(BroadcastSurface.copy(alpha = 0.92f))
-              .border(1.dp, BroadcastBorder, RoundedCornerShape(18.dp))
+              .background(BroadcastSurfaceGlass)
+              .border(
+                1.5.dp,
+                Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange)),
+                RoundedCornerShape(18.dp),
+              )
               .padding(horizontal = 18.dp, vertical = 14.dp)
               .testTag("mini_zap_banner"),
           verticalAlignment = Alignment.CenterVertically,
@@ -81,7 +85,7 @@ fun MiniZapBanner(
             modifier =
               Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .background(BroadcastCrimson)
+                .background(Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange)))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
           ) {
@@ -97,6 +101,8 @@ fun MiniZapBanner(
             logoUrl = channel.logoUrl,
             channelName = channel.nameAr.ifBlank { channel.nameEn },
             size = 48.dp,
+            isCircular = true,
+            isHighlighted = true,
           )
 
           Column(modifier = Modifier.weight(1f)) {
@@ -115,7 +121,7 @@ fun MiniZapBanner(
                 modifier =
                   Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(BroadcastCrimson.copy(alpha = 0.2f))
+                    .background(BroadcastCrimson.copy(alpha = 0.25f))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
               ) {
                 Box(
@@ -135,7 +141,7 @@ fun MiniZapBanner(
             }
 
             Text(
-              text = epg?.current?.title ?: stringResource(R.string.epg_default_current),
+              text = programTitle,
               style = MaterialTheme.typography.bodyMedium,
               color = BroadcastTextSecondary,
               maxLines = 1,

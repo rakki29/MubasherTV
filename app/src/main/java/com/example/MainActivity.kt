@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.MubasherPlayerScreen
 import com.example.ui.MubasherViewModel
+import com.example.ui.OverlayFocusTarget
 import com.example.ui.theme.MubasherTvTheme
 
 class MainActivity : ComponentActivity() {
@@ -70,10 +71,15 @@ class MainActivity : ComponentActivity() {
           viewModel.playerManager.togglePlayPause()
           return true
         }
+        KeyEvent.KEYCODE_MENU,
+        KeyEvent.KEYCODE_INFO -> {
+          viewModel.toggleOverlay()
+          return true
+        }
         KeyEvent.KEYCODE_DPAD_CENTER,
         KeyEvent.KEYCODE_ENTER -> {
           if (!overlayVisible) {
-            viewModel.showOverlay()
+            viewModel.showOverlay(OverlayFocusTarget.CHANNEL_LIST)
             return true
           } else {
             viewModel.resetOverlayAutoHide()
@@ -81,7 +87,17 @@ class MainActivity : ComponentActivity() {
         }
         KeyEvent.KEYCODE_DPAD_UP -> {
           if (!overlayVisible) {
-            viewModel.previousChannel()
+            // Pressing DPAD_UP opens and focuses Current Program details in the Info Panel
+            viewModel.openInfoCurrentProgram()
+            return true
+          } else {
+            viewModel.resetOverlayAutoHide()
+          }
+        }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+          if (!overlayVisible) {
+            // Pressing DPAD_RIGHT opens and focuses Next Program details in the Info Panel
+            viewModel.openInfoNextProgram()
             return true
           } else {
             viewModel.resetOverlayAutoHide()
@@ -95,10 +111,13 @@ class MainActivity : ComponentActivity() {
             viewModel.resetOverlayAutoHide()
           }
         }
-        KeyEvent.KEYCODE_MENU,
-        KeyEvent.KEYCODE_INFO -> {
-          viewModel.toggleOverlay()
-          return true
+        KeyEvent.KEYCODE_DPAD_LEFT -> {
+          if (!overlayVisible) {
+            viewModel.showOverlay(OverlayFocusTarget.CHANNEL_LIST)
+            return true
+          } else {
+            viewModel.resetOverlayAutoHide()
+          }
         }
       }
     }

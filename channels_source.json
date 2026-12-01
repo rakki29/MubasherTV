@@ -6,7 +6,7 @@
       "id": "UCfiwzLy-8yKzIbsmZTzxDgw",
       "name_ar": "الجزيرة",
       "name_en": "Al Jazeera Arabic",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/en/thumb/f/f2/Aljazeera_eng.svg/512px-Aljazeera_eng.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/ar/thumb/7/71/Aljazeera.svg/240px-Aljazeera.svg.png",
       "epg_id": "AlJazeera.qa",
       "category": "News",
       "country": "QA"
@@ -16,7 +16,7 @@
       "id": "UCahPXunKdWdCEaKqoJarHkA",
       "name_ar": "العربية",
       "name_en": "Al Arabiya",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Al-Arabiya_new_logo.svg/512px-Al-Arabiya_new_logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Al-Arabiya_new_logo.svg/250px-Al-Arabiya_new_logo.svg.png",
       "epg_id": "AlArabiya.ae",
       "category": "News",
       "country": "SA"
@@ -26,7 +26,7 @@
       "id": "UCrj5BTPBhBhTTPAJtPyl5og",
       "name_ar": "الحدث",
       "name_en": "Al Hadath",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/26/Al-Hadath_Logo.svg/512px-Al-Hadath_Logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Al_Hadath_TV_logo_2023.svg/250px-Al_Hadath_TV_logo_2023.svg.png",
       "epg_id": "AlHadath.ae",
       "category": "News",
       "country": "SA"
@@ -36,7 +36,7 @@
       "id": "UCIJXOvggjKtCagMfxvcCzAA",
       "name_ar": "سكاي نيوز عربية",
       "name_en": "Sky News Arabia",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/75/Sky_News_Arabia_logo.svg/512px-Sky_News_Arabia_logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/en/thumb/f/fd/Sky_News_Arabia_2022_logo.svg/320px-Sky_News_Arabia_2022_logo.svg.png",
       "epg_id": "SkyNewsArabia.ae",
       "category": "News",
       "country": "AE"
@@ -46,7 +46,7 @@
       "id": "UCdTyuXgmJkG_O8_75eqej-w",
       "name_ar": "فرانس 24",
       "name_en": "France 24 Arabic",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/26/FRANCE_24_logo.svg/512px-FRANCE_24_logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png",
       "epg_id": "France24Arabic.fr",
       "category": "News",
       "country": "FR"
@@ -56,7 +56,7 @@
       "id": "UCelk6aHijZq-GJBBB9YpReA",
       "name_ar": "بي بي سي عربي",
       "name_en": "BBC News Arabic",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/34/BBC_News_Arabic_2022.svg/512px-BBC_News_Arabic_2022.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/BBC_News_2022_%28Alt%29.svg/250px-BBC_News_2022_%28Alt%29.svg.png",
       "epg_id": "BBCNewsArabic.uk",
       "category": "News",
       "country": "UK"
@@ -66,7 +66,7 @@
       "id": "UCRjWg9ttUWLRo7sTtIENbFA",
       "name_ar": "الشرق للأخبار",
       "name_en": "Asharq News",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/45/Asharq_News_logo.svg/512px-Asharq_News_logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/en/thumb/1/12/Asharq_News_Logo.svg/250px-Asharq_News_Logo.svg.png",
       "epg_id": "AsharqNews.ae",
       "category": "News",
       "country": "AE"
@@ -76,7 +76,7 @@
       "id": "UC65i3Fyq91uUkIS0iJ1dxhQ",
       "name_ar": "التلفزيون العربي",
       "name_en": "Al Araby TV",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/Alaraby_TV_logo.svg/512px-Alaraby_TV_logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/Alaraby_TV_logo.svg/250px-Alaraby_TV_logo.svg.png",
       "epg_id": "AlArabyTV.qa",
       "category": "News",
       "country": "QA"
@@ -86,7 +86,7 @@
       "id": "UCH4UNKBHSNwstan99YDoCVg",
       "name_ar": "قناة الغد",
       "name_en": "Al Ghad TV",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Al_Ghad_TV_logo.svg/512px-Al_Ghad_TV_logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5f/AlGhad_TV.svg/250px-AlGhad_TV.svg.png",
       "epg_id": "AlGhadTV.eg",
       "category": "News",
       "country": "EG"
@@ -96,7 +96,7 @@
       "id": "UC95f_8t7tX10sH92p4_bY6g",
       "name_ar": "الميادين",
       "name_en": "Al Mayadeen",
-      "logo_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9e/Al_Mayadeen_logo.svg/512px-Al_Mayadeen_logo.svg.png",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/ar/thumb/3/39/%D9%82%D9%86%D8%A7%D8%A9_%D8%A7%D9%84%D9%85%D9%8A%D8%A7%D8%AF%D9%8A%D9%86.svg/250px-%D9%82%D9%86%D8%A7%D8%A9_%D8%A7%D9%84%D9%85%D9%8A%D8%A7%D8%AF%D9%8A%D9%86.svg.png",
       "epg_id": "AlMayadeen.lb",
       "category": "News",
       "country": "LB"

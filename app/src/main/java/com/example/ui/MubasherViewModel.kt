@@ -17,15 +17,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class ProgramFocusTab {
+  CURRENT,
+  NEXT,
+}
+
 data class MubasherUiState(
   val channels: List<Channel> = emptyList(),
   val currentIndex: Int = 0,
   val epgMap: Map<String, ChannelEpg> = emptyMap(),
+  val extractedTitles: Map<String, String> = emptyMap(),
   val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
   val isOverlayVisible: Boolean = false,
   val isZapBannerVisible: Boolean = false,
   val isRefreshingPlaylist: Boolean = false,
   val isZoomFill: Boolean = false,
+  val focusedProgramTab: ProgramFocusTab = ProgramFocusTab.CURRENT,
+  val focusTargetRequestId: Int = 0,
+  val focusRequestTarget: OverlayFocusTarget = OverlayFocusTarget.CHANNEL_LIST,
   val lastUpdatedLabel: String = "",
   val statusBannerMessage: String? = null,
 ) {
@@ -34,6 +43,20 @@ data class MubasherUiState(
 
   val currentChannelEpg: ChannelEpg?
     get() = currentChannel?.let { epgMap[it.epgId] ?: epgMap[it.id] }
+
+  fun resolvedProgramTitle(channel: Channel): String {
+    val epgTitle = (epgMap[channel.epgId] ?: epgMap[channel.id])?.current?.title
+    return epgTitle
+      ?: extractedTitles[channel.id]
+      ?: "البث الإخباري المباشر • ${channel.nameEn}"
+  }
+}
+
+enum class OverlayFocusTarget {
+  CHANNEL_LIST,
+  CURRENT_PROGRAM,
+  NEXT_PROGRAM,
+  TOP_BAR,
 }
 
 class MubasherViewModel(application: Application) : AndroidViewModel(application) {
@@ -44,6 +67,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     MubasherPlayerManager(
       context = application,
       scope = viewModelScope,
+      onStreamMetadataExtracted = { channelId, title, avatarUrl ->
+        handleExtractedMetadata(channelId, title, avatarUrl)
+      },
       onExhaustedRetries = { refreshPlaylist(silent = true) },
     )
 
@@ -66,23 +92,55 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  private fun handleExtractedMetadata(
+    channelId: String,
+    title: String?,
+    avatarUrl: String?,
+  ) {
+    _uiState.update { state ->
+      val updatedTitles =
+        if (!title.isNullOrBlank()) state.extractedTitles + (channelId to title)
+        else state.extractedTitles
+
+      val updatedChannels =
+        if (!avatarUrl.isNullOrBlank()) {
+          state.channels.map { ch ->
+            if (ch.id == channelId) ch.copy(logoUrl = avatarUrl, status = "online")
+            else ch
+          }
+        } else {
+          state.channels.map { ch ->
+            if (ch.id == channelId) ch.copy(status = "online") else ch
+          }
+        }
+
+      state.copy(
+        channels = updatedChannels,
+        extractedTitles = updatedTitles,
+      )
+    }
+  }
+
   private fun bootstrapChannels() {
     viewModelScope.launch {
-      // 1. Instant startup from SharedPreferences or bundled fallback JSON
       val cached = repository.loadCachedOrBundledPlaylist()
       if (cached.channels.isNotEmpty()) {
+        val enriched =
+          cached.channels.map { ch ->
+            val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
+            if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
+          }
         _uiState.update {
           it.copy(
-            channels = cached.channels,
+            channels = enriched,
             currentIndex = 0,
             lastUpdatedLabel = cached.updatedAt,
           )
         }
-        // Auto-play first channel immediately on launch
-        playerManager.playChannel(cached.channels[0])
+        // Auto-play first channel immediately on launch using on-device extraction
+        playerManager.playChannel(enriched[0])
       }
 
-      // 2. Refresh latest playlist.json & optional XMLTV EPG in background
       refreshPlaylist(silent = true)
     }
   }
@@ -96,24 +154,20 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           val previousId = _uiState.value.currentChannel?.id
           val newIndex =
             remote.channels.indexOfFirst { it.id == previousId }.takeIf { it >= 0 } ?: 0
-          val targetChannel = remote.channels.getOrNull(newIndex)
+          val enriched =
+            remote.channels.map { ch ->
+              val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
+              if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
+            }
 
           _uiState.update {
             it.copy(
-              channels = remote.channels,
+              channels = enriched,
               currentIndex = newIndex,
               lastUpdatedLabel = remote.updatedAt,
               isRefreshingPlaylist = false,
               statusBannerMessage = if (silent) null else "تم تحديث قائمة القنوات",
             )
-          }
-
-          if (targetChannel != null &&
-            (_uiState.value.playbackStatus is PlaybackStatus.Offline ||
-              _uiState.value.playbackStatus is PlaybackStatus.Error ||
-              targetChannel.streamUrl != _uiState.value.currentChannel?.streamUrl)
-          ) {
-            playerManager.playChannel(targetChannel)
           }
 
           val epg = repository.fetchEpg(remote.epgUrl)
@@ -128,7 +182,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               isRefreshingPlaylist = false,
               epgMap = if (epg.isNotEmpty()) epg else it.epgMap,
               statusBannerMessage =
-                if (silent) null else "تعذر تحديث القائمة — يتم استخدام النسخة المحفوظة",
+                if (silent) null else "يتم استخدام القائمة المحلية والاستخراج المباشر",
             )
           }
         }
@@ -170,12 +224,38 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun toggleOverlay() {
-    if (_uiState.value.isOverlayVisible) hideOverlay() else showOverlay()
+    if (_uiState.value.isOverlayVisible) hideOverlay() else showOverlay(OverlayFocusTarget.CHANNEL_LIST)
   }
 
-  fun showOverlay() {
+  fun showOverlay(target: OverlayFocusTarget = OverlayFocusTarget.CHANNEL_LIST) {
     zapBannerAutoHideJob?.cancel()
-    _uiState.update { it.copy(isOverlayVisible = true, isZapBannerVisible = false) }
+    _uiState.update {
+      it.copy(
+        isOverlayVisible = true,
+        isZapBannerVisible = false,
+        focusRequestTarget = target,
+        focusTargetRequestId = it.focusTargetRequestId + 1,
+        focusedProgramTab =
+          when (target) {
+            OverlayFocusTarget.NEXT_PROGRAM -> ProgramFocusTab.NEXT
+            OverlayFocusTarget.CURRENT_PROGRAM -> ProgramFocusTab.CURRENT
+            else -> it.focusedProgramTab
+          },
+      )
+    }
+    resetOverlayAutoHide()
+  }
+
+  fun openInfoCurrentProgram() {
+    showOverlay(OverlayFocusTarget.CURRENT_PROGRAM)
+  }
+
+  fun openInfoNextProgram() {
+    showOverlay(OverlayFocusTarget.NEXT_PROGRAM)
+  }
+
+  fun setFocusedProgramTab(tab: ProgramFocusTab) {
+    _uiState.update { it.copy(focusedProgramTab = tab) }
     resetOverlayAutoHide()
   }
 

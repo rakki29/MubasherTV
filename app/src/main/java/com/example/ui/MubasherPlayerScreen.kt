@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,7 +59,8 @@ import com.example.ui.components.MiniZapBanner
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCrimson
-import com.example.ui.theme.BroadcastSurface
+import com.example.ui.theme.BroadcastOrange
+import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
 
@@ -81,7 +83,7 @@ fun MubasherPlayerScreen(
       modifier
         .fillMaxSize()
         .background(BroadcastBackground)
-        .focusable()
+        .focusable(!state.isOverlayVisible)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
@@ -95,6 +97,8 @@ fun MubasherPlayerScreen(
         PlayerView(context).apply {
           useController = false
           keepScreenOn = true
+          isFocusable = false
+          isFocusableInTouchMode = false
           setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
           layoutParams =
             ViewGroup.LayoutParams(
@@ -112,44 +116,50 @@ fun MubasherPlayerScreen(
       modifier = Modifier.fillMaxSize().testTag("media3_player_view"),
     )
 
-    // Buffering / Reconnecting / Offline Status Indicator (only shown when not actively playing)
+    // Extracting / Buffering / Reconnecting / Offline Status Indicator
     PlaybackStatusLayer(
       state = state,
       onRetry = { viewModel.retryCurrentChannel() },
       onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
-      onOpenChannelList = { viewModel.showOverlay() },
+      onOpenChannelList = { viewModel.showOverlay(OverlayFocusTarget.CHANNEL_LIST) },
       modifier = Modifier.align(Alignment.Center),
     )
 
-    // Subtle remote/tap hint when overlay is closed and stream is playing
+    // Subtle live corner badge when overlay is closed and stream is playing
     if (!state.isOverlayVisible && !state.isZapBannerVisible && state.playbackStatus is PlaybackStatus.Playing) {
-      Box(
-        modifier =
-          Modifier
-            .align(Alignment.TopEnd)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(16.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.45f))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-      ) {
-        Text(
-          text = state.currentChannel?.nameAr ?: stringResource(R.string.app_name),
-          style = MaterialTheme.typography.labelMedium,
-          color = BroadcastTextPrimary.copy(alpha = 0.85f),
-        )
+      val activeChannel = state.currentChannel
+      if (activeChannel != null) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier =
+            Modifier
+              .align(Alignment.TopEnd)
+              .windowInsetsPadding(WindowInsets.safeDrawing)
+              .padding(16.dp)
+              .clip(RoundedCornerShape(50))
+              .background(Color.Black.copy(alpha = 0.55f))
+              .border(1.dp, BroadcastBorder.copy(alpha = 0.6f), RoundedCornerShape(50))
+              .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+          Text(
+            text = activeChannel.nameAr.ifBlank { activeChannel.nameEn },
+            style = MaterialTheme.typography.labelMedium,
+            color = BroadcastTextPrimary,
+          )
+        }
       }
     }
 
-    // Mini channel zap banner on DPAD_UP / DPAD_DOWN / CHANNEL_UP / CHANNEL_DOWN
+    // Mini channel zap banner
     MiniZapBanner(
       visible = state.isZapBannerVisible && !state.isOverlayVisible,
       channel = state.currentChannel,
-      epg = state.currentChannelEpg,
+      programTitle = state.currentChannel?.let { state.resolvedProgramTitle(it) }.orEmpty(),
       modifier = Modifier.align(Alignment.BottomCenter),
     )
 
-    // Main Dark Broadcast Overlay (Channel Rail + Quick Actions + EPG Bar)
+    // Main NexTV Dark Broadcast Overlay
     BroadcastOverlay(
       state = state,
       onSelectChannel = { index -> viewModel.selectChannel(index) },
@@ -157,6 +167,7 @@ fun MubasherPlayerScreen(
       onNextChannel = { viewModel.nextChannel() },
       onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
       onToggleAspect = { viewModel.toggleAspectRatio() },
+      onSelectProgramTab = { tab -> viewModel.setFocusedProgramTab(tab) },
       onCloseOverlay = { viewModel.hideOverlay() },
       onUserInteraction = { viewModel.resetOverlayAutoHide() },
     )
@@ -173,54 +184,29 @@ private fun PlaybackStatusLayer(
 ) {
   val channel = state.currentChannel
   when (val status = state.playbackStatus) {
+    is PlaybackStatus.Extracting -> {
+      StatusPill(
+        text = stringResource(R.string.status_extracting),
+        testTag = "extracting_indicator",
+        modifier = modifier,
+      )
+    }
+
     is PlaybackStatus.Buffering -> {
-      Row(
-        modifier =
-          modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(BroadcastSurface.copy(alpha = 0.88f))
-            .border(1.dp, BroadcastBorder, RoundedCornerShape(16.dp))
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-            .testTag("buffering_indicator"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(22.dp),
-          strokeWidth = 2.5.dp,
-          color = BroadcastCrimson,
-        )
-        Text(
-          text = stringResource(R.string.status_buffering),
-          style = MaterialTheme.typography.bodyLarge,
-          color = BroadcastTextPrimary,
-        )
-      }
+      StatusPill(
+        text = stringResource(R.string.status_buffering),
+        testTag = "buffering_indicator",
+        modifier = modifier,
+      )
     }
 
     is PlaybackStatus.Reconnecting -> {
-      Row(
-        modifier =
-          modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(BroadcastSurface.copy(alpha = 0.90f))
-            .border(1.dp, BroadcastCrimson.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-            .testTag("reconnecting_indicator"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(22.dp),
-          strokeWidth = 2.5.dp,
-          color = BroadcastCrimson,
-        )
-        Text(
-          text = stringResource(R.string.status_reconnecting, status.attempt, status.maxAttempts),
-          style = MaterialTheme.typography.bodyLarge,
-          color = BroadcastTextPrimary,
-        )
-      }
+      StatusPill(
+        text = stringResource(R.string.status_reconnecting, status.attempt, status.maxAttempts),
+        testTag = "reconnecting_indicator",
+        accentColor = BroadcastOrange,
+        modifier = modifier,
+      )
     }
 
     is PlaybackStatus.Offline,
@@ -230,10 +216,14 @@ private fun PlaybackStatusLayer(
           modifier =
             modifier
               .padding(24.dp)
-              .widthIn(max = 460.dp)
+              .widthIn(max = 480.dp)
               .clip(RoundedCornerShape(24.dp))
-              .background(BroadcastSurface.copy(alpha = 0.94f))
-              .border(1.dp, BroadcastBorder, RoundedCornerShape(24.dp))
+              .background(BroadcastSurfaceGlass)
+              .border(
+                1.5.dp,
+                Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange)),
+                RoundedCornerShape(24.dp),
+              )
               .padding(24.dp)
               .testTag("offline_status_card"),
           horizontalAlignment = Alignment.CenterHorizontally,
@@ -244,6 +234,8 @@ private fun PlaybackStatusLayer(
               logoUrl = channel.logoUrl,
               channelName = channel.nameAr.ifBlank { channel.nameEn },
               size = 64.dp,
+              isCircular = true,
+              isHighlighted = true,
             )
             Text(
               text = "${channel.nameAr} • ${channel.nameEn}",
@@ -263,7 +255,7 @@ private fun PlaybackStatusLayer(
           Text(
             text = stringResource(R.string.status_offline_title),
             style = MaterialTheme.typography.titleMedium,
-            color = BroadcastCrimson,
+            color = BroadcastOrange,
             textAlign = TextAlign.Center,
           )
           Text(
@@ -319,5 +311,36 @@ private fun PlaybackStatusLayer(
 
     is PlaybackStatus.Idle,
     is PlaybackStatus.Playing -> Unit
+  }
+}
+
+@Composable
+private fun StatusPill(
+  text: String,
+  testTag: String,
+  accentColor: Color = BroadcastCrimson,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(16.dp))
+        .background(BroadcastSurfaceGlass)
+        .border(1.dp, accentColor.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+        .padding(horizontal = 20.dp, vertical = 14.dp)
+        .testTag(testTag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    CircularProgressIndicator(
+      modifier = Modifier.size(22.dp),
+      strokeWidth = 2.5.dp,
+      color = accentColor,
+    )
+    Text(
+      text = text,
+      style = MaterialTheme.typography.bodyLarge,
+      color = BroadcastTextPrimary,
+    )
   }
 }

@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit
 
 sealed interface PlaybackStatus {
   data object Idle : PlaybackStatus
+  data object Extracting : PlaybackStatus
   data object Buffering : PlaybackStatus
   data object Playing : PlaybackStatus
   data class Reconnecting(val attempt: Int, val maxAttempts: Int) : PlaybackStatus
@@ -38,14 +39,16 @@ sealed interface PlaybackStatus {
 class MubasherPlayerManager(
   context: Context,
   private val scope: CoroutineScope,
+  private val onStreamMetadataExtracted: (channelId: String, title: String?, avatarUrl: String?) -> Unit,
   private val onExhaustedRetries: () -> Unit,
 ) {
   private val appContext = context.applicationContext
+  val extractor = YouTubeStreamExtractor(appContext)
 
   private val okHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(25, TimeUnit.SECONDS)
       .followRedirects(true)
       .followSslRedirects(true)
       .build()
@@ -72,7 +75,7 @@ class MubasherPlayerManager(
       DefaultLoadControl.Builder()
         .setBufferDurationsMs(
           /* minBufferMs = */ 5_000,
-          /* maxBufferMs = */ 18_000,
+          /* maxBufferMs = */ 20_000,
           /* bufferForPlaybackMs = */ 1_200,
           /* bufferForPlaybackAfterRebufferMs = */ 2_500,
         )
@@ -93,6 +96,7 @@ class MubasherPlayerManager(
   val status: StateFlow<PlaybackStatus> = _status.asStateFlow()
 
   private var currentChannel: Channel? = null
+  private var extractionJob: Job? = null
   private var reconnectJob: Job? = null
   private var reconnectAttempt = 0
 
@@ -101,7 +105,9 @@ class MubasherPlayerManager(
       override fun onPlaybackStateChanged(playbackState: Int) {
         when (playbackState) {
           Player.STATE_BUFFERING -> {
-            if (_status.value !is PlaybackStatus.Reconnecting) {
+            if (_status.value !is PlaybackStatus.Reconnecting &&
+              _status.value !is PlaybackStatus.Extracting
+            ) {
               _status.value = PlaybackStatus.Buffering
             }
           }
@@ -112,7 +118,6 @@ class MubasherPlayerManager(
             }
           }
           Player.STATE_ENDED -> {
-            // Live stream unexpectedly ended — trigger seamless reconnect
             scheduleReconnect("Stream ended unexpectedly")
           }
           Player.STATE_IDLE -> Unit
@@ -127,35 +132,26 @@ class MubasherPlayerManager(
       }
 
       override fun onPlayerError(error: PlaybackException) {
+        currentChannel?.let { extractor.invalidateCache(it.id) }
         scheduleReconnect(error.localizedMessage ?: "Playback interrupted")
       }
     }
 
-  fun playChannel(channel: Channel) {
+  fun playChannel(channel: Channel, forceExtract: Boolean = false) {
+    extractionJob?.cancel()
     reconnectJob?.cancel()
     reconnectAttempt = 0
     currentChannel = channel
 
-    if (!channel.hasPlayableStream) {
-      player.stop()
-      player.clearMediaItems()
-      _status.value = PlaybackStatus.Offline
-      return
-    }
-
-    startStreamInternal(channel.streamUrl)
+    extractAndPlay(channel, forceExtract = forceExtract)
   }
 
   fun retryCurrent() {
     val channel = currentChannel ?: return
+    extractionJob?.cancel()
     reconnectJob?.cancel()
     reconnectAttempt = 0
-    if (!channel.hasPlayableStream) {
-      _status.value = PlaybackStatus.Offline
-      onExhaustedRetries()
-      return
-    }
-    startStreamInternal(channel.streamUrl)
+    extractAndPlay(channel, forceExtract = true)
   }
 
   fun togglePlayPause() {
@@ -168,6 +164,32 @@ class MubasherPlayerManager(
         player.play()
       }
     }
+  }
+
+  private fun extractAndPlay(channel: Channel, forceExtract: Boolean) {
+    _status.value = PlaybackStatus.Extracting
+    player.stop()
+    player.clearMediaItems()
+
+    extractionJob =
+      scope.launch {
+        val extracted = extractor.extractLiveStream(channel, forceRefresh = forceExtract)
+        if (currentChannel?.id != channel.id) return@launch
+
+        extracted
+          .onSuccess { result ->
+            onStreamMetadataExtracted(channel.id, result.streamTitle, result.avatarUrl)
+            startStreamInternal(result.hlsUrl)
+          }
+          .onFailure { err ->
+            // Fall back to playlist stream_url if non-blank (e.g. non-YouTube custom HLS)
+            if (channel.streamUrl.isNotBlank() && !forceExtract) {
+              startStreamInternal(channel.streamUrl)
+            } else {
+              scheduleReconnect(err.localizedMessage ?: "Stream extraction failed")
+            }
+          }
+      }
   }
 
   private fun startStreamInternal(streamUrl: String) {
@@ -192,10 +214,6 @@ class MubasherPlayerManager(
 
   private fun scheduleReconnect(reason: String) {
     val channel = currentChannel ?: return
-    if (!channel.hasPlayableStream) {
-      _status.value = PlaybackStatus.Offline
-      return
-    }
 
     if (reconnectAttempt >= AppConstants.RECONNECT_MAX_ATTEMPTS) {
       _status.value = PlaybackStatus.Error(reason)
@@ -212,13 +230,15 @@ class MubasherPlayerManager(
       scope.launch {
         val backoffMs = AppConstants.RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(4))
         delay(backoffMs)
-        if (currentChannel?.id == channel.id && channel.hasPlayableStream) {
-          startStreamInternal(channel.streamUrl)
+        if (currentChannel?.id == channel.id) {
+          // Force fresh on-device extraction so expired/403 URLs are replaced immediately
+          extractAndPlay(channel, forceExtract = true)
         }
       }
   }
 
   fun release() {
+    extractionJob?.cancel()
     reconnectJob?.cancel()
     player.removeListener(playerListener)
     player.release()
