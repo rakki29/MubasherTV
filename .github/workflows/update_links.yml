@@ -1,0 +1,42 @@
+name: Update Live News Stream Links
+
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-streams:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install yt-dlp
+        run: |
+          python -m pip install --upgrade pip
+          pip install --upgrade yt-dlp
+
+      - name: Extract live HLS stream URLs
+        run: python scripts/update_streams.py
+
+      - name: Commit and push updated playlists
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add playlist.json playlist.m3u
+          if git diff --staged --quiet; then
+            echo "No stream updates detected."
+          else
+            git commit -m "chore(streams): update live HLS playlist [skip ci]"
+            git push
+          fi

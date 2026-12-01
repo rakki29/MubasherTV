@@ -1,0 +1,226 @@
+package com.example.player
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.example.config.AppConstants
+import com.example.model.Channel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+sealed interface PlaybackStatus {
+  data object Idle : PlaybackStatus
+  data object Buffering : PlaybackStatus
+  data object Playing : PlaybackStatus
+  data class Reconnecting(val attempt: Int, val maxAttempts: Int) : PlaybackStatus
+  data class Error(val message: String) : PlaybackStatus
+  data object Offline : PlaybackStatus
+}
+
+@OptIn(UnstableApi::class)
+class MubasherPlayerManager(
+  context: Context,
+  private val scope: CoroutineScope,
+  private val onExhaustedRetries: () -> Unit,
+) {
+  private val appContext = context.applicationContext
+
+  private val okHttpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(15, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .followSslRedirects(true)
+      .build()
+  }
+
+  private val dataSourceFactory by lazy {
+    OkHttpDataSource.Factory(okHttpClient)
+      .setUserAgent(AppConstants.STREAM_USER_AGENT)
+      .setDefaultRequestProperties(
+        mapOf(
+          "Referer" to "https://www.youtube.com/",
+          "Origin" to "https://www.youtube.com",
+        )
+      )
+  }
+
+  private val hlsMediaSourceFactory by lazy {
+    HlsMediaSource.Factory(dataSourceFactory)
+      .setAllowChunklessPreparation(true)
+  }
+
+  val player: ExoPlayer by lazy {
+    val loadControl =
+      DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+          /* minBufferMs = */ 5_000,
+          /* maxBufferMs = */ 18_000,
+          /* bufferForPlaybackMs = */ 1_200,
+          /* bufferForPlaybackAfterRebufferMs = */ 2_500,
+        )
+        .build()
+
+    ExoPlayer.Builder(appContext)
+      .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+      .setLoadControl(loadControl)
+      .setWakeMode(C.WAKE_MODE_NETWORK)
+      .build()
+      .apply {
+        playWhenReady = true
+        addListener(playerListener)
+      }
+  }
+
+  private val _status = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
+  val status: StateFlow<PlaybackStatus> = _status.asStateFlow()
+
+  private var currentChannel: Channel? = null
+  private var reconnectJob: Job? = null
+  private var reconnectAttempt = 0
+
+  private val playerListener =
+    object : Player.Listener {
+      override fun onPlaybackStateChanged(playbackState: Int) {
+        when (playbackState) {
+          Player.STATE_BUFFERING -> {
+            if (_status.value !is PlaybackStatus.Reconnecting) {
+              _status.value = PlaybackStatus.Buffering
+            }
+          }
+          Player.STATE_READY -> {
+            if (player.playWhenReady) {
+              reconnectAttempt = 0
+              _status.value = PlaybackStatus.Playing
+            }
+          }
+          Player.STATE_ENDED -> {
+            // Live stream unexpectedly ended — trigger seamless reconnect
+            scheduleReconnect("Stream ended unexpectedly")
+          }
+          Player.STATE_IDLE -> Unit
+        }
+      }
+
+      override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) {
+          reconnectAttempt = 0
+          _status.value = PlaybackStatus.Playing
+        }
+      }
+
+      override fun onPlayerError(error: PlaybackException) {
+        scheduleReconnect(error.localizedMessage ?: "Playback interrupted")
+      }
+    }
+
+  fun playChannel(channel: Channel) {
+    reconnectJob?.cancel()
+    reconnectAttempt = 0
+    currentChannel = channel
+
+    if (!channel.hasPlayableStream) {
+      player.stop()
+      player.clearMediaItems()
+      _status.value = PlaybackStatus.Offline
+      return
+    }
+
+    startStreamInternal(channel.streamUrl)
+  }
+
+  fun retryCurrent() {
+    val channel = currentChannel ?: return
+    reconnectJob?.cancel()
+    reconnectAttempt = 0
+    if (!channel.hasPlayableStream) {
+      _status.value = PlaybackStatus.Offline
+      onExhaustedRetries()
+      return
+    }
+    startStreamInternal(channel.streamUrl)
+  }
+
+  fun togglePlayPause() {
+    if (player.isPlaying) {
+      player.pause()
+    } else {
+      if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+        retryCurrent()
+      } else {
+        player.play()
+      }
+    }
+  }
+
+  private fun startStreamInternal(streamUrl: String) {
+    _status.value = PlaybackStatus.Buffering
+    val mediaItem =
+      MediaItem.Builder()
+        .setUri(streamUrl)
+        .setMimeType(MimeTypes.APPLICATION_M3U8)
+        .setLiveConfiguration(
+          MediaItem.LiveConfiguration.Builder()
+            .setTargetOffsetMs(4_000L)
+            .build()
+        )
+        .build()
+
+    val source = hlsMediaSourceFactory.createMediaSource(mediaItem)
+    player.setMediaSource(source)
+    player.prepare()
+    player.playWhenReady = true
+    player.play()
+  }
+
+  private fun scheduleReconnect(reason: String) {
+    val channel = currentChannel ?: return
+    if (!channel.hasPlayableStream) {
+      _status.value = PlaybackStatus.Offline
+      return
+    }
+
+    if (reconnectAttempt >= AppConstants.RECONNECT_MAX_ATTEMPTS) {
+      _status.value = PlaybackStatus.Error(reason)
+      onExhaustedRetries()
+      return
+    }
+
+    reconnectAttempt += 1
+    val attempt = reconnectAttempt
+    _status.value = PlaybackStatus.Reconnecting(attempt, AppConstants.RECONNECT_MAX_ATTEMPTS)
+
+    reconnectJob?.cancel()
+    reconnectJob =
+      scope.launch {
+        val backoffMs = AppConstants.RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(4))
+        delay(backoffMs)
+        if (currentChannel?.id == channel.id && channel.hasPlayableStream) {
+          startStreamInternal(channel.streamUrl)
+        }
+      }
+  }
+
+  fun release() {
+    reconnectJob?.cancel()
+    player.removeListener(playerListener)
+    player.release()
+  }
+}

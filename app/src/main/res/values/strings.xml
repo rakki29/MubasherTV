@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mubasher TV</string>
+    <string name="app_tagline">البث الإخباري المباشر</string>
+    <string name="live_badge">مباشر • LIVE</string>
+    <string name="offline_badge">متوقف</string>
+    <string name="epg_now_label">الآن</string>
+    <string name="epg_next_label">التالي</string>
+    <string name="epg_default_current">البث الإخباري المباشر على مدار الساعة</string>
+    <string name="epg_default_next">تغطية إخبارية متواصلة وأهم التحليلات</string>
+    <string name="status_buffering">جاري تحميل البث المباشر…</string>
+    <string name="status_reconnecting">انقطع البث، جاري إعادة الاتصال (%1$d/%2$d)…</string>
+    <string name="status_offline_title">البث غير متاح حالياً</string>
+    <string name="status_offline_subtitle">قد يكون البث متوقفاً مؤقتاً أو انتهت صلاحية الرابط. اضغط إعادة المحاولة أو تحديث القائمة.</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_refresh_playlist">تحديث القائمة</string>
+    <string name="action_next_channel">القناة التالية</string>
+    <string name="action_prev_channel">القناة السابقة</string>
+    <string name="action_toggle_aspect">تغيير مقاس العرض</string>
+    <string name="action_close_overlay">إخفاء القائمة</string>
+    <string name="hint_remote_controls">OK للقائمة • ▲▼ للتنقل بين القنوات</string>
+    <string name="hint_touch_controls">اضغط على الشاشة لعرض القنوات</string>
+    <string name="cd_channel_logo">شعار قناة %1$s</string>
+    <string name="cd_refresh_playlist">تحديث قائمة القنوات</string>
+    <string name="cd_aspect_ratio">تبديل نسبة العرض</string>
+    <string name="cd_close_menu">إغلاق قائمة القنوات</string>
+</resources>

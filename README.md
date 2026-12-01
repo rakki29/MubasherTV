@@ -1,11 +1,15 @@
-<div align="center">
+# Mubasher TV (مباشر تي في)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Arabic Live News application for **Android Mobile & Android TV** built with Kotlin, Jetpack Compose, and Media3 ExoPlayer.
 
-  <h1>Built with AI Studio</h2>
+## Features
+- **Native HLS Playback (Media3 ExoPlayer):** Plays `.m3u8` live streams directly in fullscreen with low-latency buffering and automatic exponential-backoff reconnect.
+- **Android TV & Mobile Ready:** Supports `LEANBACK_LAUNCHER`, TV Banner (`tv_banner.xml`), `DPAD_UP` / `DPAD_DOWN` / `CHANNEL_UP` / `CHANNEL_DOWN` instant channel zapping, and `DPAD_CENTER` / tap overlay toggle.
+- **Cloud Playlist Updater:** `scripts/update_streams.py` resolves live YouTube HLS stream URLs via `yt-dlp` every 2 hours via GitHub Actions (`.github/workflows/update_links.yml`).
+- **Offline Cache & Optional EPG:** Caches `playlist.json` in `SharedPreferences` for instant startup and supports optional XMLTV EPG parsing.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Setup Before Pushing to GitHub
+1. Update `RAW_GITHUB_PLAYLIST_URL` in `app/src/main/java/com/example/config/AppConstants.kt` with your GitHub `username/repo` path.
+2. Push to `main`. GitHub Actions will automatically run:
+   - **Update Live News Stream Links** (or trigger manually under *Actions*) to populate `playlist.json` and `playlist.m3u`.
+   - **Build Mubasher TV Debug APK** to compile and publish `MubasherTV-debug.apk` as a downloadable artifact.
