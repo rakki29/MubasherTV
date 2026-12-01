@@ -41,7 +41,7 @@ class MubasherPlayerManager(
   context: Context,
   private val scope: CoroutineScope,
   private val onStreamMetadataExtracted: (channelId: String, title: String?, avatarUrl: String?) -> Unit,
-  private val onExhaustedRetries: () -> Unit,
+  private val onPlaybackErrorToast: (String) -> Unit,
 ) {
   private val appContext = context.applicationContext
   val extractor = YouTubeStreamExtractor(appContext)
@@ -71,9 +71,12 @@ class MubasherPlayerManager(
       .setAllowChunklessPreparation(true)
   }
 
-  val player: ExoPlayer? by lazy {
-    try {
-      AppLogger.log("Initializing Media3 ExoPlayer...")
+  private var exoPlayerInstance: ExoPlayer? = null
+
+  fun getOrCreatePlayer(): ExoPlayer? {
+    exoPlayerInstance?.let { return it }
+    return try {
+      AppLogger.log("Lazily initializing Media3 ExoPlayer...")
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
@@ -92,6 +95,7 @@ class MubasherPlayerManager(
         .apply {
           playWhenReady = true
           addListener(playerListener)
+          exoPlayerInstance = this
           AppLogger.log("ExoPlayer initialized successfully.")
         }
     } catch (t: Throwable) {
@@ -112,27 +116,31 @@ class MubasherPlayerManager(
   private val playerListener =
     object : Player.Listener {
       override fun onPlaybackStateChanged(playbackState: Int) {
-        when (playbackState) {
-          Player.STATE_BUFFERING -> {
-            AppLogger.log("ExoPlayer state: BUFFERING")
-            if (_status.value !is PlaybackStatus.Reconnecting &&
-              _status.value !is PlaybackStatus.Extracting
-            ) {
-              _status.value = PlaybackStatus.Buffering
+        try {
+          when (playbackState) {
+            Player.STATE_BUFFERING -> {
+              AppLogger.log("ExoPlayer state: BUFFERING")
+              if (_status.value !is PlaybackStatus.Reconnecting &&
+                _status.value !is PlaybackStatus.Extracting
+              ) {
+                _status.value = PlaybackStatus.Buffering
+              }
             }
-          }
-          Player.STATE_READY -> {
-            AppLogger.log("ExoPlayer state: READY")
-            if (player?.playWhenReady == true) {
-              reconnectAttempt = 0
-              _status.value = PlaybackStatus.Playing
+            Player.STATE_READY -> {
+              AppLogger.log("ExoPlayer state: READY")
+              if (exoPlayerInstance?.playWhenReady == true) {
+                reconnectAttempt = 0
+                _status.value = PlaybackStatus.Playing
+              }
             }
+            Player.STATE_ENDED -> {
+              AppLogger.log("ExoPlayer state: ENDED unexpectedly -> reconnecting")
+              scheduleReconnect("Stream ended unexpectedly")
+            }
+            Player.STATE_IDLE -> Unit
           }
-          Player.STATE_ENDED -> {
-            AppLogger.log("ExoPlayer state: ENDED unexpectedly -> reconnecting")
-            scheduleReconnect("Stream ended unexpectedly")
-          }
-          Player.STATE_IDLE -> Unit
+        } catch (t: Throwable) {
+          AppLogger.logError("onPlaybackStateChanged", t)
         }
       }
 
@@ -145,9 +153,13 @@ class MubasherPlayerManager(
       }
 
       override fun onPlayerError(error: PlaybackException) {
-        AppLogger.logError("ExoPlayer Error (${error.errorCodeName})", error)
-        currentChannel?.let { extractor.invalidateCache(it.id) }
-        scheduleReconnect(error.localizedMessage ?: "Playback interrupted")
+        try {
+          AppLogger.logError("ExoPlayer Error (${error.errorCodeName})", error)
+          currentChannel?.let { extractor.invalidateCache(it.id) }
+          scheduleReconnect(error.localizedMessage ?: "Playback interrupted")
+        } catch (t: Throwable) {
+          AppLogger.logError("onPlayerError handler", t)
+        }
       }
     }
 
@@ -178,7 +190,7 @@ class MubasherPlayerManager(
   }
 
   fun togglePlayPause() {
-    val activePlayer = player ?: return
+    val activePlayer = exoPlayerInstance ?: return
     try {
       if (activePlayer.isPlaying) {
         activePlayer.pause()
@@ -198,7 +210,7 @@ class MubasherPlayerManager(
 
   fun pausePlayer() {
     try {
-      player?.pause()
+      exoPlayerInstance?.pause()
     } catch (t: Throwable) {
       AppLogger.logError("pausePlayer", t)
     }
@@ -207,8 +219,8 @@ class MubasherPlayerManager(
   private fun extractAndPlay(channel: Channel, forceExtract: Boolean) {
     _status.value = PlaybackStatus.Extracting
     try {
-      player?.stop()
-      player?.clearMediaItems()
+      exoPlayerInstance?.stop()
+      exoPlayerInstance?.clearMediaItems()
     } catch (t: Throwable) {
       AppLogger.logError("player.stop/clearMediaItems", t)
     }
@@ -225,23 +237,25 @@ class MubasherPlayerManager(
               startStreamInternal(result.hlsUrl)
             }
             .onFailure { err ->
-              AppLogger.log("Extraction failed for ${channel.nameEn}: ${err.message}")
+              val msg = err.localizedMessage ?: "Stream extraction failed"
+              AppLogger.log("Extraction failed for ${channel.nameEn}: $msg")
               if (channel.streamUrl.isNotBlank() && !forceExtract) {
                 AppLogger.log("Trying playlist fallback stream_url for ${channel.nameEn}")
                 startStreamInternal(channel.streamUrl)
               } else {
-                scheduleReconnect(err.localizedMessage ?: "Stream extraction failed")
+                _status.value = PlaybackStatus.Error(msg)
+                onPlaybackErrorToast("تعذر تشغيل ${channel.nameAr}: $msg")
               }
             }
         } catch (t: Throwable) {
           AppLogger.logError("extractAndPlay(${channel.nameEn})", t)
-          scheduleReconnect(t.message ?: "Extraction failure")
+          _status.value = PlaybackStatus.Error(t.message ?: "Extraction failure")
         }
       }
   }
 
   private fun startStreamInternal(streamUrl: String) {
-    val activePlayer = player
+    val activePlayer = getOrCreatePlayer()
     if (activePlayer == null) {
       _status.value = PlaybackStatus.Error("ExoPlayer unavailable")
       return
@@ -277,7 +291,7 @@ class MubasherPlayerManager(
     if (reconnectAttempt >= AppConstants.RECONNECT_MAX_ATTEMPTS) {
       AppLogger.log("Max reconnect attempts reached for ${channel.nameEn}: $reason")
       _status.value = PlaybackStatus.Error(reason)
-      onExhaustedRetries()
+      onPlaybackErrorToast("انقطع البث لقناة ${channel.nameAr}")
       return
     }
 
@@ -305,8 +319,9 @@ class MubasherPlayerManager(
     try {
       extractionJob?.cancel()
       reconnectJob?.cancel()
-      player?.removeListener(playerListener)
-      player?.release()
+      exoPlayerInstance?.removeListener(playerListener)
+      exoPlayerInstance?.release()
+      exoPlayerInstance = null
       AppLogger.log("ExoPlayer released.")
     } catch (t: Throwable) {
       AppLogger.logError("MubasherPlayerManager.release", t)

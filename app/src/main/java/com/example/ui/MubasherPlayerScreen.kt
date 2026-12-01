@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -65,6 +66,7 @@ import com.example.ui.theme.BroadcastOrange
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
+import com.example.util.AppLogger
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -93,30 +95,46 @@ fun MubasherPlayerScreen(
         )
         .testTag("player_root_container"),
   ) {
-    // Fullscreen Native Media3 ExoPlayer Surface
-    AndroidView(
-      factory = { context ->
-        PlayerView(context).apply {
-          useController = false
-          keepScreenOn = true
-          isFocusable = false
-          isFocusableInTouchMode = false
-          setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-          layoutParams =
-            ViewGroup.LayoutParams(
-              ViewGroup.LayoutParams.MATCH_PARENT,
-              ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-          player = viewModel.playerManager.player
-        }
-      },
-      update = { playerView ->
-        playerView.resizeMode =
-          if (state.isZoomFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-          else AspectRatioFrameLayout.RESIZE_MODE_FIT
-      },
-      modifier = Modifier.fillMaxSize().testTag("media3_player_view"),
-    )
+    // Lazily mount Media3 PlayerView only after a channel is selected (never blocks/crashes startup)
+    if (state.playbackStatus !is PlaybackStatus.Idle) {
+      AndroidView(
+        factory = { context ->
+          try {
+            PlayerView(context).apply {
+              useController = false
+              keepScreenOn = true
+              isFocusable = false
+              isFocusableInTouchMode = false
+              setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+              layoutParams =
+                ViewGroup.LayoutParams(
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                  ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+              player = viewModel.playerManager.getOrCreatePlayer()
+            }
+          } catch (t: Throwable) {
+            AppLogger.logError("PlayerView creation", t)
+            View(context)
+          }
+        },
+        update = { view ->
+          try {
+            if (view is PlayerView) {
+              if (view.player == null) {
+                view.player = viewModel.playerManager.getOrCreatePlayer()
+              }
+              view.resizeMode =
+                if (state.isZoomFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+          } catch (t: Throwable) {
+            AppLogger.logError("PlayerView update", t)
+          }
+        },
+        modifier = Modifier.fillMaxSize().testTag("media3_player_view"),
+      )
+    }
 
     // Extracting / Buffering / Reconnecting / Offline Status Indicator
     PlaybackStatusLayer(
@@ -298,7 +316,9 @@ private fun PlaybackStatusLayer(
             textAlign = TextAlign.Center,
           )
           Text(
-            text = stringResource(R.string.status_offline_subtitle),
+            text =
+              if (status is PlaybackStatus.Error) status.message
+              else stringResource(R.string.status_offline_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = BroadcastTextSecondary,
             textAlign = TextAlign.Center,

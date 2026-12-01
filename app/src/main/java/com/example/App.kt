@@ -6,17 +6,13 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.config.AppConstants
-import com.example.player.OkHttpDownloader
 import com.example.util.AppLogger
 import okhttp3.OkHttpClient
-import org.schabi.newpipe.extractor.NewPipe
-import org.schabi.newpipe.extractor.localization.ContentCountry
-import org.schabi.newpipe.extractor.localization.Localization
 import java.util.concurrent.TimeUnit
 
 class App : Application(), ImageLoaderFactory {
 
-  private val sharedOkHttpClient: OkHttpClient by lazy {
+  val sharedOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .connectTimeout(15, TimeUnit.SECONDS)
       .readTimeout(25, TimeUnit.SECONDS)
@@ -38,33 +34,41 @@ class App : Application(), ImageLoaderFactory {
   override fun onCreate() {
     super.onCreate()
     try {
-      AppLogger.log("Initializing NewPipeExtractor (ar/SA)...")
-      NewPipe.init(
-        OkHttpDownloader(sharedOkHttpClient),
-        Localization("ar", "SA"),
-        ContentCountry("SA"),
-      )
-      AppLogger.log("NewPipeExtractor initialized successfully.")
+      AppLogger.log("App.onCreate: offline-first startup initialized.")
+      val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+      Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        AppLogger.logError("UncaughtException on ${thread.name}", throwable)
+        if (thread.name != "main") {
+          // Absorb non-main thread exceptions so background extractor/player errors never kill the UI
+          return@setDefaultUncaughtExceptionHandler
+        }
+        previousHandler?.uncaughtException(thread, throwable)
+      }
     } catch (t: Throwable) {
-      AppLogger.logError("App.onCreate NewPipe.init", t)
+      AppLogger.logError("App.onCreate", t)
     }
   }
 
   override fun newImageLoader(): ImageLoader {
-    return ImageLoader.Builder(this)
-      .okHttpClient(sharedOkHttpClient)
-      .memoryCache {
-        MemoryCache.Builder(this)
-          .maxSizePercent(0.20)
-          .build()
-      }
-      .diskCache {
-        DiskCache.Builder()
-          .directory(cacheDir.resolve("logo_image_cache"))
-          .maxSizeBytes(32L * 1024L * 1024L)
-          .build()
-      }
-      .crossfade(true)
-      .build()
+    return try {
+      ImageLoader.Builder(this)
+        .okHttpClient(sharedOkHttpClient)
+        .memoryCache {
+          MemoryCache.Builder(this)
+            .maxSizePercent(0.20)
+            .build()
+        }
+        .diskCache {
+          DiskCache.Builder()
+            .directory(cacheDir.resolve("logo_image_cache"))
+            .maxSizeBytes(32L * 1024L * 1024L)
+            .build()
+        }
+        .crossfade(true)
+        .build()
+    } catch (t: Throwable) {
+      AppLogger.logError("App.newImageLoader", t)
+      ImageLoader.Builder(this).build()
+    }
   }
 }

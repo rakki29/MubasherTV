@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.config.AppConstants
@@ -10,6 +11,7 @@ import com.example.model.ChannelEpg
 import com.example.player.MubasherPlayerManager
 import com.example.player.PlaybackStatus
 import com.example.util.AppLogger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +31,7 @@ data class MubasherUiState(
   val epgMap: Map<String, ChannelEpg> = emptyMap(),
   val extractedTitles: Map<String, String> = emptyMap(),
   val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
-  val isOverlayVisible: Boolean = false,
+  val isOverlayVisible: Boolean = true,
   val isZapBannerVisible: Boolean = false,
   val isDebugLogVisible: Boolean = false,
   val isRefreshingPlaylist: Boolean = false,
@@ -63,16 +65,19 @@ enum class OverlayFocusTarget {
 
 class MubasherViewModel(application: Application) : AndroidViewModel(application) {
 
-  private val repository = PlaylistRepository(application)
+  private val appContext = application.applicationContext
+  private val repository = PlaylistRepository(appContext)
 
   val playerManager =
     MubasherPlayerManager(
-      context = application,
+      context = appContext,
       scope = viewModelScope,
       onStreamMetadataExtracted = { channelId, title, avatarUrl ->
         handleExtractedMetadata(channelId, title, avatarUrl)
       },
-      onExhaustedRetries = { refreshPlaylist(silent = true) },
+      onPlaybackErrorToast = { message ->
+        showSafeToast(message)
+      },
     )
 
   private val _uiState = MutableStateFlow(MubasherUiState())
@@ -82,14 +87,32 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   private var zapBannerAutoHideJob: Job? = null
 
   init {
-    observePlayerStatus()
-    bootstrapChannels()
+    try {
+      observePlayerStatus()
+      loadLocalChannelsOnly()
+    } catch (t: Throwable) {
+      AppLogger.logError("MubasherViewModel.init", t)
+    }
   }
 
   private fun observePlayerStatus() {
     viewModelScope.launch {
-      playerManager.status.collect { status ->
-        _uiState.update { it.copy(playbackStatus = status) }
+      try {
+        playerManager.status.collect { status ->
+          _uiState.update { it.copy(playbackStatus = status) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerStatus", t)
+      }
+    }
+  }
+
+  private fun showSafeToast(message: String) {
+    viewModelScope.launch(Dispatchers.Main) {
+      try {
+        Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+      } catch (t: Throwable) {
+        AppLogger.logError("showSafeToast", t)
       }
     }
   }
@@ -99,57 +122,60 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     title: String?,
     avatarUrl: String?,
   ) {
-    _uiState.update { state ->
-      val updatedTitles =
-        if (!title.isNullOrBlank()) state.extractedTitles + (channelId to title)
-        else state.extractedTitles
+    try {
+      _uiState.update { state ->
+        val updatedTitles =
+          if (!title.isNullOrBlank()) state.extractedTitles + (channelId to title)
+          else state.extractedTitles
 
-      val updatedChannels =
-        if (!avatarUrl.isNullOrBlank()) {
-          state.channels.map { ch ->
-            if (ch.id == channelId) ch.copy(logoUrl = avatarUrl, status = "online")
-            else ch
+        val updatedChannels =
+          if (!avatarUrl.isNullOrBlank()) {
+            state.channels.map { ch ->
+              if (ch.id == channelId) ch.copy(logoUrl = avatarUrl, status = "online")
+              else ch
+            }
+          } else {
+            state.channels.map { ch ->
+              if (ch.id == channelId) ch.copy(status = "online") else ch
+            }
           }
-        } else {
-          state.channels.map { ch ->
-            if (ch.id == channelId) ch.copy(status = "online") else ch
-          }
-        }
 
-      state.copy(
-        channels = updatedChannels,
-        extractedTitles = updatedTitles,
-      )
+        state.copy(
+          channels = updatedChannels,
+          extractedTitles = updatedTitles,
+        )
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("handleExtractedMetadata", t)
     }
   }
 
-  private fun bootstrapChannels() {
+  /**
+   * Offline-first instant startup: loads local/cached playlist only.
+   * Does NOT perform network requests or NewPipe stream extraction until user action.
+   */
+  private fun loadLocalChannelsOnly() {
     viewModelScope.launch {
       try {
-        AppLogger.log("Bootstrapping Mubasher TV channel list...")
+        AppLogger.log("Offline-first startup: loading local channel list...")
         val cached = repository.loadCachedOrBundledPlaylist()
-        if (cached.channels.isNotEmpty()) {
-          val enriched =
-            cached.channels.map { ch ->
-              val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
-              if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
-            }
-          _uiState.update {
-            it.copy(
-              channels = enriched,
-              currentIndex = 0,
-              lastUpdatedLabel = cached.updatedAt,
-            )
+        val enriched =
+          cached.channels.map { ch ->
+            val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
+            if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
           }
-          AppLogger.log("Auto-playing channel #1: ${enriched[0].nameEn}")
-          playerManager.playChannel(enriched[0])
-        } else {
-          AppLogger.log("WARNING: Loaded playlist has 0 channels")
+        _uiState.update {
+          it.copy(
+            channels = enriched,
+            currentIndex = 0,
+            lastUpdatedLabel = cached.updatedAt,
+            isOverlayVisible = true,
+            statusBannerMessage = "اختر قناة لبدء البث المباشر",
+          )
         }
-
-        refreshPlaylist(silent = true)
+        AppLogger.log("UI ready with ${enriched.size} local channels (lazy stream mode).")
       } catch (t: Throwable) {
-        AppLogger.logError("bootstrapChannels", t)
+        AppLogger.logError("loadLocalChannelsOnly", t)
       }
     }
   }
@@ -203,22 +229,30 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  /**
+   * Manual lazy loading: stream extraction only triggers when the user explicitly selects a channel.
+   */
   fun selectChannel(index: Int) {
-    val channels = _uiState.value.channels
-    if (index !in channels.indices) return
-    val channel = channels[index]
-    AppLogger.log("Switching to channel #${channel.number}: ${channel.nameEn}")
-    _uiState.update {
-      it.copy(
-        currentIndex = index,
-        isZapBannerVisible = !it.isOverlayVisible,
-      )
-    }
-    playerManager.playChannel(channel)
-    if (_uiState.value.isOverlayVisible) {
-      resetOverlayAutoHide()
-    } else {
-      scheduleZapBannerHide()
+    try {
+      val channels = _uiState.value.channels
+      if (index !in channels.indices) return
+      val channel = channels[index]
+      AppLogger.log("User selected channel #${channel.number}: ${channel.nameEn}")
+      _uiState.update {
+        it.copy(
+          currentIndex = index,
+          isZapBannerVisible = !it.isOverlayVisible,
+          statusBannerMessage = null,
+        )
+      }
+      playerManager.playChannel(channel)
+      if (_uiState.value.isOverlayVisible) {
+        resetOverlayAutoHide()
+      } else {
+        scheduleZapBannerHide()
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("selectChannel($index)", t)
     }
   }
 
@@ -296,7 +330,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     overlayAutoHideJob =
       viewModelScope.launch {
         delay(AppConstants.OVERLAY_AUTO_HIDE_MS)
-        _uiState.update { it.copy(isOverlayVisible = false) }
+        if (_uiState.value.playbackStatus is PlaybackStatus.Playing) {
+          _uiState.update { it.copy(isOverlayVisible = false) }
+        }
       }
   }
 
@@ -310,8 +346,15 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun retryCurrentChannel() {
-    playerManager.retryCurrent()
-    if (_uiState.value.isOverlayVisible) resetOverlayAutoHide()
+    try {
+      val current = _uiState.value.currentChannel
+      if (current != null) {
+        playerManager.playChannel(current, forceExtract = true)
+      }
+      if (_uiState.value.isOverlayVisible) resetOverlayAutoHide()
+    } catch (t: Throwable) {
+      AppLogger.logError("retryCurrentChannel", t)
+    }
   }
 
   fun toggleAspectRatio() {

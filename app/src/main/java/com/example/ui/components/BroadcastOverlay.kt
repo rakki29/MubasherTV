@@ -100,6 +100,8 @@ import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
+import com.example.util.AppLogger
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -124,17 +126,20 @@ fun BroadcastOverlay(
   val nextProgramFocusRequester = remember { FocusRequester() }
   val topActionFocusRequesters = remember { List(6) { FocusRequester() } }
 
-  LaunchedEffect(state.isOverlayVisible, state.focusTargetRequestId) {
+  LaunchedEffect(state.isOverlayVisible, state.focusTargetRequestId, state.channels.size) {
     if (state.isOverlayVisible && state.channels.isNotEmpty()) {
-      val safeIndex = state.currentIndex.coerceIn(0, state.channels.lastIndex)
-      listState.scrollToItem(safeIndex)
-      runCatching {
+      try {
+        val safeIndex = state.currentIndex.coerceIn(0, state.channels.lastIndex)
+        listState.scrollToItem(safeIndex)
+        delay(80L)
         when (state.focusRequestTarget) {
           OverlayFocusTarget.CHANNEL_LIST -> activeChannelFocusRequester.requestFocus()
           OverlayFocusTarget.CURRENT_PROGRAM -> currentProgramFocusRequester.requestFocus()
           OverlayFocusTarget.NEXT_PROGRAM -> nextProgramFocusRequester.requestFocus()
           OverlayFocusTarget.TOP_BAR -> topActionFocusRequesters[0].requestFocus()
         }
+      } catch (t: Throwable) {
+        AppLogger.logError("BroadcastOverlay focus request", t)
       }
     }
   }

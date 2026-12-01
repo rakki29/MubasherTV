@@ -6,13 +6,19 @@ import com.example.model.Channel
 import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 data class ExtractedStreamResult(
   val hlsUrl: String,
@@ -22,8 +28,19 @@ data class ExtractedStreamResult(
 
 class YouTubeStreamExtractor(context: Context) {
 
+  private val appContext = context.applicationContext
+
   private val prefs by lazy {
-    context.applicationContext.getSharedPreferences(AppConstants.PREFS_NAME, Context.MODE_PRIVATE)
+    appContext.getSharedPreferences(AppConstants.PREFS_NAME, Context.MODE_PRIVATE)
+  }
+
+  private val httpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(12, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .followSslRedirects(true)
+      .build()
   }
 
   private data class CachedEntry(
@@ -33,12 +50,39 @@ class YouTubeStreamExtractor(context: Context) {
 
   private val memoryCache = ConcurrentHashMap<String, CachedEntry>()
 
+  @Volatile
+  private var isNewPipeInitialized = false
+
+  private val initLock = Any()
+
   companion object {
+    private const val EXTRACTION_TIMEOUT_MS = 20_000L
     private const val CACHE_TTL_MS = 20 * 60 * 1000L // 20 minutes
     private const val PREF_PREFIX_URL = "extracted_hls_url_"
     private const val PREF_PREFIX_TIME = "extracted_hls_time_"
     private const val PREF_PREFIX_TITLE = "extracted_hls_title_"
     private const val PREF_PREFIX_AVATAR = "extracted_avatar_url_"
+  }
+
+  private fun ensureNewPipeInitialized(): Boolean {
+    if (isNewPipeInitialized) return true
+    return synchronized(initLock) {
+      if (isNewPipeInitialized) return@synchronized true
+      try {
+        AppLogger.log("Lazily initializing NewPipeExtractor on IO thread...")
+        NewPipe.init(
+          OkHttpDownloader(httpClient),
+          Localization("ar", "SA"),
+          ContentCountry("SA"),
+        )
+        isNewPipeInitialized = true
+        AppLogger.log("NewPipeExtractor initialized successfully.")
+        true
+      } catch (t: Throwable) {
+        AppLogger.logError("ensureNewPipeInitialized", t)
+        false
+      }
+    }
   }
 
   fun getCachedAvatar(channelId: String): String? =
@@ -79,24 +123,30 @@ class YouTubeStreamExtractor(context: Context) {
           invalidateCache(channel.id)
         }
 
+        if (!ensureNewPipeInitialized()) {
+          return@withContext Result.failure(
+            IllegalStateException("Stream extractor engine failed to initialize")
+          )
+        }
+
         AppLogger.log("Fetching stream for $label (${channel.id})...")
         val liveUrl =
           channel.youtubeLiveUrl.ifBlank {
             "https://www.youtube.com/channel/${channel.id}/live"
           }
 
-        // Primary path: resolve https://www.youtube.com/channel/<ID>/live directly
-        val directResult = extractFromStreamPage(liveUrl, label)
         val extracted =
-          if (directResult != null && directResult.hlsUrl.isNotBlank()) {
-            directResult
-          } else {
-            AppLogger.log("Direct /live returned no HLS for $label; checking Live tab...")
-            extractFromChannelLiveTab(channel.id, label)
-              ?: return@withContext Result.failure(
-                IllegalStateException("No active live HLS stream found for $label")
-              )
-          }
+          withTimeout(EXTRACTION_TIMEOUT_MS) {
+            val directResult = extractFromStreamPage(liveUrl, label)
+            if (directResult != null && directResult.hlsUrl.isNotBlank()) {
+              directResult
+            } else {
+              AppLogger.log("Direct /live returned no HLS for $label; checking Live tab...")
+              extractFromChannelLiveTab(channel.id, label)
+            }
+          } ?: return@withContext Result.failure(
+            IllegalStateException("No active live HLS stream found for $label")
+          )
 
         saveToCache(channel.id, extracted)
         AppLogger.log("NewPipe extracted URL successfully for $label (${extracted.streamTitle ?: "Live"})")
