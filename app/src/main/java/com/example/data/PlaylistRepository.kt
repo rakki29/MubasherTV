@@ -17,6 +17,7 @@ import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -45,14 +46,49 @@ class PlaylistRepository(private val context: Context) {
     }
   }
 
+  fun getFavoriteChannelIds(): Set<String> {
+    return try {
+      prefs.getStringSet(AppConstants.KEY_FAVORITE_CHANNEL_IDS, emptySet())?.toSet() ?: emptySet()
+    } catch (t: Throwable) {
+      AppLogger.logError("getFavoriteChannelIds", t)
+      emptySet()
+    }
+  }
+
+  fun saveFavoriteChannelIds(ids: Set<String>) {
+    try {
+      prefs.edit().putStringSet(AppConstants.KEY_FAVORITE_CHANNEL_IDS, ids.toSet()).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveFavoriteChannelIds", t)
+    }
+  }
+
+  fun getLastChannelId(): String? {
+    return try {
+      prefs.getString(AppConstants.KEY_LAST_CHANNEL_ID, null)?.takeIf { it.isNotBlank() }
+    } catch (t: Throwable) {
+      AppLogger.logError("getLastChannelId", t)
+      null
+    }
+  }
+
+  fun saveLastChannelId(channelId: String) {
+    try {
+      prefs.edit().putString(AppConstants.KEY_LAST_CHANNEL_ID, channelId).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveLastChannelId", t)
+    }
+  }
+
   suspend fun loadCachedOrBundledPlaylist(): PlaylistData =
     withContext(Dispatchers.IO) {
       try {
         val cachedJson = prefs.getString(AppConstants.KEY_CACHED_PLAYLIST_JSON, null)
         if (!cachedJson.isNullOrBlank()) {
           val parsed = parsePlaylistJson(cachedJson)
-          if (parsed.channels.isNotEmpty()) {
-            AppLogger.log("Loaded ${parsed.channels.size} channels from SharedPreferences cache")
+          // Only trust cache if channels actually contain direct playable HLS URLs
+          if (parsed.channels.isNotEmpty() && parsed.channels.all { it.hasPlayableStream }) {
+            AppLogger.log("Loaded ${parsed.channels.size} direct channels from cache")
             return@withContext parsed
           }
         }
@@ -66,7 +102,7 @@ class PlaylistRepository(private val context: Context) {
             it.readText()
           }
         val bundled = parsePlaylistJson(bundledJson)
-        AppLogger.log("Loaded ${bundled.channels.size} channels from bundled default_playlist.json")
+        AppLogger.log("Loaded ${bundled.channels.size} direct HLS channels from default_playlist.json")
         bundled
       } catch (t: Throwable) {
         AppLogger.logError("loadBundledPlaylist", t)
@@ -84,7 +120,7 @@ class PlaylistRepository(private val context: Context) {
       }
 
       try {
-        AppLogger.log("Fetching remote playlist: $targetUrl")
+        AppLogger.log("Syncing playlist: $targetUrl")
         val request =
           Request.Builder()
             .url(targetUrl)
@@ -106,8 +142,8 @@ class PlaylistRepository(private val context: Context) {
           }
 
           val parsed = parsePlaylistJson(body)
-          if (parsed.channels.isEmpty()) {
-            val msg = "Playlist contains 0 channels"
+          if (parsed.channels.isEmpty() || parsed.channels.none { it.hasPlayableStream }) {
+            val msg = "Remote playlist had no playable direct streams"
             AppLogger.log(msg)
             return@withContext Result.failure(IllegalStateException(msg))
           }
@@ -167,6 +203,42 @@ class PlaylistRepository(private val context: Context) {
       }
     }
 
+  fun buildHourlyFallbackEpg(channel: Channel, nowMillis: Long = System.currentTimeMillis()): ChannelEpg {
+    val cal = Calendar.getInstance().apply {
+      timeInMillis = nowMillis
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    val startMillis = cal.timeInMillis
+    val endMillis = startMillis + 60L * 60L * 1000L
+    val nextEndMillis = endMillis + 60L * 60L * 1000L
+
+    val currentTitle =
+      channel.programTitle.ifBlank {
+        context.getString(R.string.epg_default_current)
+      }
+
+    return ChannelEpg(
+      current =
+        EpgProgram(
+          channelId = channel.epgId.ifBlank { channel.id },
+          title = currentTitle,
+          description = context.getString(R.string.epg_default_current_desc),
+          startMillis = startMillis,
+          endMillis = endMillis,
+        ),
+      next =
+        EpgProgram(
+          channelId = channel.epgId.ifBlank { channel.id },
+          title = context.getString(R.string.epg_default_next),
+          description = context.getString(R.string.epg_default_next_desc),
+          startMillis = endMillis,
+          endMillis = nextEndMillis,
+        ),
+    )
+  }
+
   internal fun parsePlaylistJson(jsonString: String): PlaylistData {
     val root = JSONObject(jsonString)
     val updatedAt = root.optString("updated_at", "")
@@ -187,15 +259,12 @@ class PlaylistRepository(private val context: Context) {
             nameEn = obj.optString("name_en", ""),
             logoUrl = obj.optString("logo_url", ""),
             streamUrl = obj.optString("stream_url", "").trim(),
-            youtubeLiveUrl =
-              obj.optString(
-                "youtube_live_url",
-                "https://www.youtube.com/channel/$id/live",
-              ),
+            backupStreamUrl = obj.optString("backup_stream_url", "").trim(),
+            programTitle = obj.optString("program_title", "").trim(),
             epgId = obj.optString("epg_id", id),
             category = obj.optString("category", "News"),
             country = obj.optString("country", ""),
-            status = obj.optString("status", "offline"),
+            status = obj.optString("status", "online"),
           )
         )
       }

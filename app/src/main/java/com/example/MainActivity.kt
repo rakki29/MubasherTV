@@ -17,7 +17,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.MubasherPlayerScreen
 import com.example.ui.MubasherViewModel
-import com.example.ui.OverlayFocusTarget
+import com.example.ui.OsdDialog
+import com.example.ui.OsdFocusTarget
 import com.example.ui.theme.MubasherTvTheme
 import com.example.util.AppLogger
 
@@ -48,8 +49,27 @@ class MainActivity : ComponentActivity() {
           viewModel.hideDebugLog()
         }
 
-        BackHandler(enabled = !uiState.isDebugLogVisible && uiState.isOverlayVisible) {
-          viewModel.hideOverlay()
+        BackHandler(enabled = !uiState.isDebugLogVisible && uiState.activeDialog != OsdDialog.NONE) {
+          viewModel.closeDialog()
+        }
+
+        BackHandler(
+          enabled =
+            !uiState.isDebugLogVisible &&
+              uiState.activeDialog == OsdDialog.NONE &&
+              uiState.isSidebarVisible
+        ) {
+          viewModel.hideSidebar()
+        }
+
+        BackHandler(
+          enabled =
+            !uiState.isDebugLogVisible &&
+              uiState.activeDialog == OsdDialog.NONE &&
+              !uiState.isSidebarVisible &&
+              uiState.isBottomBarVisible
+        ) {
+          viewModel.hideBottomBar()
         }
 
         MubasherPlayerScreen(
@@ -103,11 +123,13 @@ class MainActivity : ComponentActivity() {
           return true
         }
 
-        if (state.isDebugLogVisible) {
+        if (state.isDebugLogVisible || state.activeDialog != OsdDialog.NONE) {
           return super.dispatchKeyEvent(event)
         }
 
-        val overlayVisible = state.isOverlayVisible
+        val isBottomActionsFocused =
+          state.isBottomBarVisible && state.focusRequestTarget == OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE
+
         when (event.keyCode) {
           KeyEvent.KEYCODE_CHANNEL_UP -> {
             viewModel.nextChannel()
@@ -120,49 +142,48 @@ class MainActivity : ComponentActivity() {
           KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
           KeyEvent.KEYCODE_MEDIA_PLAY,
           KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-            viewModel.playerManager.togglePlayPause()
+            viewModel.togglePlayPause()
             return true
           }
           KeyEvent.KEYCODE_DPAD_CENTER,
           KeyEvent.KEYCODE_ENTER -> {
-            if (!overlayVisible) {
-              viewModel.showOverlay(OverlayFocusTarget.CHANNEL_LIST)
+            if (!state.isSidebarVisible && !isBottomActionsFocused) {
+              viewModel.openSidebar()
               return true
-            } else {
-              viewModel.resetOverlayAutoHide()
             }
+            viewModel.resetOsdTimers()
           }
           KeyEvent.KEYCODE_DPAD_UP -> {
-            if (!overlayVisible) {
-              viewModel.openInfoCurrentProgram()
+            if (!state.isSidebarVisible) {
+              if (isBottomActionsFocused) {
+                viewModel.openSidebar()
+              } else {
+                viewModel.previousChannel()
+              }
               return true
-            } else {
-              viewModel.resetOverlayAutoHide()
             }
-          }
-          KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            if (!overlayVisible) {
-              viewModel.openInfoNextProgram()
-              return true
-            } else {
-              viewModel.resetOverlayAutoHide()
-            }
+            viewModel.resetOsdTimers()
           }
           KeyEvent.KEYCODE_DPAD_DOWN -> {
-            if (!overlayVisible) {
+            if (!state.isSidebarVisible && !isBottomActionsFocused) {
               viewModel.nextChannel()
               return true
-            } else {
-              viewModel.resetOverlayAutoHide()
             }
+            viewModel.resetOsdTimers()
           }
           KeyEvent.KEYCODE_DPAD_LEFT -> {
-            if (!overlayVisible) {
-              viewModel.showOverlay(OverlayFocusTarget.CHANNEL_LIST)
+            if (!state.isSidebarVisible && !isBottomActionsFocused) {
+              viewModel.openSidebar()
               return true
-            } else {
-              viewModel.resetOverlayAutoHide()
             }
+            viewModel.resetOsdTimers()
+          }
+          KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            if (!state.isSidebarVisible && !isBottomActionsFocused) {
+              viewModel.openBottomBar(focusActions = true)
+              return true
+            }
+            viewModel.resetOsdTimers()
           }
         }
       }

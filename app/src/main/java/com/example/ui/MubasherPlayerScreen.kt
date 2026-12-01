@@ -10,6 +10,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,12 +22,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SignalWifiOff
-import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,11 +39,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -55,10 +59,11 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.player.PlaybackStatus
-import com.example.ui.components.BroadcastOverlay
+import com.example.ui.components.BottomInfoBar
 import com.example.ui.components.ChannelLogoBadge
+import com.example.ui.components.ChannelSidebarPanel
 import com.example.ui.components.DebugLogOverlay
-import com.example.ui.components.MiniZapBanner
+import com.example.ui.components.PlayerDialogsOverlay
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCrimson
@@ -67,6 +72,7 @@ import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
 import com.example.util.AppLogger
+import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -75,6 +81,9 @@ fun MubasherPlayerScreen(
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val sidebarListState = rememberLazyListState()
+  val sidebarActiveFocusRequester = remember { FocusRequester() }
+  val bottomActionFocusRequesters = remember { List(7) { FocusRequester() } }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -82,20 +91,45 @@ fun MubasherPlayerScreen(
     }
   }
 
-  Box(
+  LaunchedEffect(state.isSidebarVisible, state.isBottomBarVisible, state.focusRequestId) {
+    try {
+      if (state.isSidebarVisible &&
+        state.focusRequestTarget == OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL &&
+        state.sidebarChannels.isNotEmpty()
+      ) {
+        val activeId = state.currentChannel?.id
+        val idx =
+          state.sidebarChannels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
+        sidebarListState.scrollToItem(idx)
+        delay(80L)
+        sidebarActiveFocusRequester.requestFocus()
+      } else if (state.isBottomBarVisible &&
+        state.focusRequestTarget == OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE
+      ) {
+        delay(80L)
+        bottomActionFocusRequesters[0].requestFocus()
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("MubasherPlayerScreen focus request", t)
+    }
+  }
+
+  BoxWithConstraints(
     modifier =
       modifier
         .fillMaxSize()
         .background(BroadcastBackground)
-        .focusable(!state.isOverlayVisible && !state.isDebugLogVisible)
+        .focusable(!state.isSidebarVisible && !state.isDebugLogVisible && state.activeDialog == OsdDialog.NONE)
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
-          onClick = { viewModel.toggleOverlay() },
+          onClick = { viewModel.toggleScreenOsd() },
         )
         .testTag("player_root_container"),
   ) {
-    // Lazily mount Media3 PlayerView only after a channel is selected (never blocks/crashes startup)
+    val isCompactWidth = maxWidth < 680.dp
+
+    // 1. Native Media3 HLS Video Surface
     if (state.playbackStatus !is PlaybackStatus.Idle) {
       AndroidView(
         factory = { context ->
@@ -136,19 +170,19 @@ fun MubasherPlayerScreen(
       )
     }
 
-    // Extracting / Buffering / Reconnecting / Offline Status Indicator
+    // 2. Buffering / Reconnecting / Error Center Status
     PlaybackStatusLayer(
       state = state,
       onRetry = { viewModel.retryCurrentChannel() },
-      onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
-      onOpenChannelList = { viewModel.showOverlay(OverlayFocusTarget.CHANNEL_LIST) },
+      onNextChannel = { viewModel.nextChannel() },
       modifier = Modifier.align(Alignment.Center),
     )
 
-    // Subtle live corner badge when overlay is closed and stream is playing
-    if (!state.isOverlayVisible &&
-      !state.isZapBannerVisible &&
+    // 3. Subtle Live Corner Badge when OSDs are hidden
+    if (!state.isSidebarVisible &&
+      !state.isBottomBarVisible &&
       !state.isDebugLogVisible &&
+      state.activeDialog == OsdDialog.NONE &&
       state.playbackStatus is PlaybackStatus.Playing
     ) {
       val activeChannel = state.currentChannel
@@ -175,34 +209,74 @@ fun MubasherPlayerScreen(
       }
     }
 
-    // Mini channel zap banner
-    MiniZapBanner(
-      visible = state.isZapBannerVisible && !state.isOverlayVisible && !state.isDebugLogVisible,
+    // 4. Bottom Info Bar (OSD Overlay)
+    val currentEpg = state.currentChannel?.let { viewModel.resolvedEpg(it) }
+    val bottomBarVisible =
+      state.isBottomBarVisible && !(isCompactWidth && state.isSidebarVisible)
+
+    BottomInfoBar(
+      visible = bottomBarVisible,
       channel = state.currentChannel,
-      programTitle = state.currentChannel?.let { state.resolvedProgramTitle(it) }.orEmpty(),
-      modifier = Modifier.align(Alignment.BottomCenter),
-    )
-
-    // Main NexTV Dark Broadcast Overlay
-    BroadcastOverlay(
-      state = state,
-      onSelectChannel = { index -> viewModel.selectChannel(index) },
-      onPreviousChannel = { viewModel.previousChannel() },
-      onNextChannel = { viewModel.nextChannel() },
-      onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
+      epg = currentEpg,
+      telemetry = state.telemetry,
+      isPlaying = state.isPlaying,
+      isFavorite = state.isCurrentFavorite,
+      isZoomFill = state.isZoomFill,
+      actionFocusRequesters = bottomActionFocusRequesters,
+      upFocusRequester = if (state.isSidebarVisible) sidebarActiveFocusRequester else null,
+      onTogglePlayPause = { viewModel.togglePlayPause() },
+      onOpenAudio = { viewModel.openDialog(OsdDialog.AUDIO) },
+      onOpenSubtitles = { viewModel.openDialog(OsdDialog.SUBTITLES) },
+      onOpenStreamInfo = { viewModel.openDialog(OsdDialog.STREAM_INFO) },
+      onToggleFavorite = { viewModel.toggleFavoriteCurrent() },
+      onOpenSidebar = { viewModel.openSidebar() },
       onToggleAspect = { viewModel.toggleAspectRatio() },
-      onSelectProgramTab = { tab -> viewModel.setFocusedProgramTab(tab) },
-      onCloseOverlay = { viewModel.hideOverlay() },
-      onUserInteraction = { viewModel.resetOverlayAutoHide() },
+      onUserInteraction = { viewModel.resetOsdTimers() },
+      modifier =
+        Modifier
+          .align(Alignment.BottomCenter)
+          .padding(start = if (state.isSidebarVisible && !isCompactWidth) 365.dp else 0.dp),
     )
 
-    // Semi-transparent floating Debug Log Console Overlay
+    // 5. Left Sidebar Channel List (Zapping OSD)
+    ChannelSidebarPanel(
+      visible = state.isSidebarVisible,
+      state = state,
+      listState = sidebarListState,
+      activeChannelFocusRequester = sidebarActiveFocusRequester,
+      bottomBarFocusRequester = bottomActionFocusRequesters[0],
+      programTitleProvider = { ch ->
+        viewModel.resolvedEpg(ch).current?.title
+          ?: ch.programTitle.ifBlank { ch.nameEn }
+      },
+      onSelectChannelId = { chId -> viewModel.selectChannelById(chId) },
+      onSelectFilter = { favOnly -> viewModel.setShowFavoritesOnly(favOnly) },
+      onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
+      onCloseSidebar = { viewModel.hideSidebar() },
+      onUserInteraction = { viewModel.resetOsdTimers() },
+      modifier = Modifier.align(Alignment.CenterStart),
+    )
+
+    // 6. Audio / Subtitles / Stream Info Modal Dialogs
+    PlayerDialogsOverlay(
+      activeDialog = state.activeDialog,
+      channel = state.currentChannel,
+      epg = currentEpg,
+      telemetry = state.telemetry,
+      audioTracks = state.audioTracks,
+      subtitleTracks = state.subtitleTracks,
+      onSelectAudio = { viewModel.selectAudioTrack(it) },
+      onSelectSubtitle = { viewModel.selectSubtitleTrack(it) },
+      onDismiss = { viewModel.closeDialog() },
+    )
+
+    // 7. Toggleable Debug Log Console
     DebugLogOverlay(
       visible = state.isDebugLogVisible,
       onClose = { viewModel.hideDebugLog() },
     )
 
-    // Hidden corner hotspot on mobile (top-left) to toggle Debug Log Console
+    // Hidden top-left corner hotspot on mobile to toggle Debug Log Console
     Box(
       modifier =
         Modifier
@@ -235,20 +309,11 @@ fun MubasherPlayerScreen(
 private fun PlaybackStatusLayer(
   state: MubasherUiState,
   onRetry: () -> Unit,
-  onRefreshPlaylist: () -> Unit,
-  onOpenChannelList: () -> Unit,
+  onNextChannel: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val channel = state.currentChannel
   when (val status = state.playbackStatus) {
-    is PlaybackStatus.Extracting -> {
-      StatusPill(
-        text = stringResource(R.string.status_extracting),
-        testTag = "extracting_indicator",
-        modifier = modifier,
-      )
-    }
-
     is PlaybackStatus.Buffering -> {
       StatusPill(
         text = stringResource(R.string.status_buffering),
@@ -266,31 +331,30 @@ private fun PlaybackStatusLayer(
       )
     }
 
-    is PlaybackStatus.Offline,
     is PlaybackStatus.Error -> {
-      if (!state.isOverlayVisible && !state.isDebugLogVisible) {
+      if (!state.isSidebarVisible && !state.isDebugLogVisible && state.activeDialog == OsdDialog.NONE) {
         Column(
           modifier =
             modifier
               .padding(24.dp)
-              .widthIn(max = 480.dp)
-              .clip(RoundedCornerShape(24.dp))
+              .widthIn(max = 460.dp)
+              .clip(RoundedCornerShape(22.dp))
               .background(BroadcastSurfaceGlass)
               .border(
                 1.5.dp,
                 Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange)),
-                RoundedCornerShape(24.dp),
+                RoundedCornerShape(22.dp),
               )
-              .padding(24.dp)
-              .testTag("offline_status_card"),
+              .padding(22.dp)
+              .testTag("error_status_card"),
           horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           if (channel != null) {
             ChannelLogoBadge(
               logoUrl = channel.logoUrl,
               channelName = channel.nameAr.ifBlank { channel.nameEn },
-              size = 64.dp,
+              size = 60.dp,
               isCircular = true,
               isHighlighted = true,
             )
@@ -305,20 +369,18 @@ private fun PlaybackStatusLayer(
               imageVector = Icons.Rounded.SignalWifiOff,
               contentDescription = null,
               tint = BroadcastCrimson,
-              modifier = Modifier.size(44.dp),
+              modifier = Modifier.size(40.dp),
             )
           }
 
           Text(
-            text = stringResource(R.string.status_offline_title),
+            text = stringResource(R.string.status_error_title),
             style = MaterialTheme.typography.titleMedium,
             color = BroadcastOrange,
             textAlign = TextAlign.Center,
           )
           Text(
-            text =
-              if (status is PlaybackStatus.Error) status.message
-              else stringResource(R.string.status_offline_subtitle),
+            text = status.message.ifBlank { stringResource(R.string.status_error_subtitle) },
             style = MaterialTheme.typography.bodyMedium,
             color = BroadcastTextSecondary,
             textAlign = TextAlign.Center,
@@ -343,24 +405,19 @@ private fun PlaybackStatusLayer(
             }
 
             OutlinedButton(
-              onClick = onRefreshPlaylist,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("refresh_from_error_button"),
-            ) {
-              Text(
-                text = stringResource(R.string.action_refresh_playlist),
-                color = BroadcastTextPrimary,
-              )
-            }
-
-            OutlinedButton(
-              onClick = onOpenChannelList,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("open_channels_button"),
+              onClick = onNextChannel,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("next_from_error_button"),
             ) {
               Icon(
-                Icons.Rounded.Tv,
+                Icons.Rounded.SkipNext,
                 contentDescription = null,
                 tint = BroadcastTextPrimary,
                 modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = stringResource(R.string.action_next_channel),
+                color = BroadcastTextPrimary,
+                modifier = Modifier.padding(start = 4.dp),
               )
             }
           }

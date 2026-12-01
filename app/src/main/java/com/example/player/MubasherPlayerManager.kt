@@ -7,6 +7,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -15,6 +17,8 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.config.AppConstants
 import com.example.model.Channel
+import com.example.model.MediaTrackOption
+import com.example.model.StreamTelemetry
 import com.example.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -24,32 +28,29 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 sealed interface PlaybackStatus {
   data object Idle : PlaybackStatus
-  data object Extracting : PlaybackStatus
   data object Buffering : PlaybackStatus
   data object Playing : PlaybackStatus
   data class Reconnecting(val attempt: Int, val maxAttempts: Int) : PlaybackStatus
   data class Error(val message: String) : PlaybackStatus
-  data object Offline : PlaybackStatus
 }
 
 @OptIn(UnstableApi::class)
 class MubasherPlayerManager(
   context: Context,
   private val scope: CoroutineScope,
-  private val onStreamMetadataExtracted: (channelId: String, title: String?, avatarUrl: String?) -> Unit,
   private val onPlaybackErrorToast: (String) -> Unit,
 ) {
   private val appContext = context.applicationContext
-  val extractor = YouTubeStreamExtractor(appContext)
 
   private val okHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(25, TimeUnit.SECONDS)
+      .connectTimeout(12, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
       .followRedirects(true)
       .followSslRedirects(true)
       .build()
@@ -60,8 +61,8 @@ class MubasherPlayerManager(
       .setUserAgent(AppConstants.STREAM_USER_AGENT)
       .setDefaultRequestProperties(
         mapOf(
-          "Referer" to "https://www.youtube.com/",
-          "Origin" to "https://www.youtube.com",
+          "Accept" to "application/vnd.apple.mpegurl, application/x-mpegurl, */*",
+          "Accept-Language" to "ar,en-US;q=0.9,en;q=0.8",
         )
       )
   }
@@ -73,17 +74,37 @@ class MubasherPlayerManager(
 
   private var exoPlayerInstance: ExoPlayer? = null
 
+  private val _status = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
+  val status: StateFlow<PlaybackStatus> = _status.asStateFlow()
+
+  private val _isPlaying = MutableStateFlow(false)
+  val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+  private val _audioTracks = MutableStateFlow<List<MediaTrackOption>>(emptyList())
+  val audioTracks: StateFlow<List<MediaTrackOption>> = _audioTracks.asStateFlow()
+
+  private val _subtitleTracks = MutableStateFlow<List<MediaTrackOption>>(emptyList())
+  val subtitleTracks: StateFlow<List<MediaTrackOption>> = _subtitleTracks.asStateFlow()
+
+  private val _telemetry = MutableStateFlow(StreamTelemetry())
+  val telemetry: StateFlow<StreamTelemetry> = _telemetry.asStateFlow()
+
+  private var currentChannel: Channel? = null
+  private var activeUrlIndex = 0
+  private var reconnectJob: Job? = null
+  private var reconnectAttempt = 0
+
   fun getOrCreatePlayer(): ExoPlayer? {
     exoPlayerInstance?.let { return it }
     return try {
-      AppLogger.log("Lazily initializing Media3 ExoPlayer...")
+      AppLogger.log("Initializing Media3 ExoPlayer for direct HLS...")
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
-            /* minBufferMs = */ 5_000,
-            /* maxBufferMs = */ 20_000,
-            /* bufferForPlaybackMs = */ 1_200,
-            /* bufferForPlaybackAfterRebufferMs = */ 2_500,
+            /* minBufferMs = */ 4_000,
+            /* maxBufferMs = */ 18_000,
+            /* bufferForPlaybackMs = */ 1_000,
+            /* bufferForPlaybackAfterRebufferMs = */ 2_000,
           )
           .build()
 
@@ -96,7 +117,7 @@ class MubasherPlayerManager(
           playWhenReady = true
           addListener(playerListener)
           exoPlayerInstance = this
-          AppLogger.log("ExoPlayer initialized successfully.")
+          AppLogger.log("ExoPlayer ready.")
         }
     } catch (t: Throwable) {
       AppLogger.logError("ExoPlayer initialization", t)
@@ -105,39 +126,35 @@ class MubasherPlayerManager(
     }
   }
 
-  private val _status = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
-  val status: StateFlow<PlaybackStatus> = _status.asStateFlow()
-
-  private var currentChannel: Channel? = null
-  private var extractionJob: Job? = null
-  private var reconnectJob: Job? = null
-  private var reconnectAttempt = 0
-
   private val playerListener =
     object : Player.Listener {
       override fun onPlaybackStateChanged(playbackState: Int) {
         try {
           when (playbackState) {
             Player.STATE_BUFFERING -> {
-              AppLogger.log("ExoPlayer state: BUFFERING")
-              if (_status.value !is PlaybackStatus.Reconnecting &&
-                _status.value !is PlaybackStatus.Extracting
-              ) {
+              if (_status.value !is PlaybackStatus.Reconnecting) {
                 _status.value = PlaybackStatus.Buffering
               }
+              updateTelemetryBuffer("Buffering")
             }
             Player.STATE_READY -> {
-              AppLogger.log("ExoPlayer state: READY")
+              reconnectAttempt = 0
               if (exoPlayerInstance?.playWhenReady == true) {
-                reconnectAttempt = 0
                 _status.value = PlaybackStatus.Playing
+                _isPlaying.value = true
+              } else {
+                _isPlaying.value = false
               }
+              refreshTrackAndTelemetryInfo()
             }
             Player.STATE_ENDED -> {
-              AppLogger.log("ExoPlayer state: ENDED unexpectedly -> reconnecting")
-              scheduleReconnect("Stream ended unexpectedly")
+              AppLogger.log("Live stream ended unexpectedly -> reconnecting")
+              _isPlaying.value = false
+              scheduleReconnect("Stream ended")
             }
-            Player.STATE_IDLE -> Unit
+            Player.STATE_IDLE -> {
+              _isPlaying.value = false
+            }
           }
         } catch (t: Throwable) {
           AppLogger.logError("onPlaybackStateChanged", t)
@@ -145,31 +162,68 @@ class MubasherPlayerManager(
       }
 
       override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (isPlaying) {
-          AppLogger.log("ExoPlayer playing live stream.")
-          reconnectAttempt = 0
-          _status.value = PlaybackStatus.Playing
+        try {
+          _isPlaying.value = isPlaying
+          if (isPlaying) {
+            reconnectAttempt = 0
+            _status.value = PlaybackStatus.Playing
+            updateTelemetryBuffer("Playing (Live)")
+          } else if (_status.value is PlaybackStatus.Playing) {
+            updateTelemetryBuffer("Paused")
+          }
+        } catch (t: Throwable) {
+          AppLogger.logError("onIsPlayingChanged", t)
+        }
+      }
+
+      override fun onTracksChanged(tracks: Tracks) {
+        try {
+          parseTracks(tracks)
+          refreshTrackAndTelemetryInfo()
+        } catch (t: Throwable) {
+          AppLogger.logError("onTracksChanged", t)
         }
       }
 
       override fun onPlayerError(error: PlaybackException) {
         try {
           AppLogger.logError("ExoPlayer Error (${error.errorCodeName})", error)
-          currentChannel?.let { extractor.invalidateCache(it.id) }
-          scheduleReconnect(error.localizedMessage ?: "Playback interrupted")
+          _isPlaying.value = false
+
+          // Try backup URL immediately if available and not yet tried
+          val ch = currentChannel
+          if (ch != null && activeUrlIndex == 0 && ch.backupStreamUrl.isNotBlank()) {
+            activeUrlIndex = 1
+            AppLogger.log("Switching to backup HLS URL for ${ch.nameEn}")
+            startStreamInternal(ch.backupStreamUrl)
+            return
+          }
+
+          scheduleReconnect(error.localizedMessage ?: "Stream connection error")
         } catch (t: Throwable) {
           AppLogger.logError("onPlayerError handler", t)
         }
       }
     }
 
-  fun playChannel(channel: Channel, forceExtract: Boolean = false) {
+  fun playChannel(channel: Channel) {
     try {
-      extractionJob?.cancel()
       reconnectJob?.cancel()
       reconnectAttempt = 0
+      activeUrlIndex = 0
       currentChannel = channel
-      extractAndPlay(channel, forceExtract = forceExtract)
+
+      val targetUrl =
+        channel.streamUrl.ifBlank { channel.backupStreamUrl }.trim()
+      if (targetUrl.isEmpty()) {
+        val msg = "لا يوجد رابط بث مباشر متاح لهذه القناة"
+        _status.value = PlaybackStatus.Error(msg)
+        onPlaybackErrorToast(msg)
+        return
+      }
+
+      AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $targetUrl")
+      startStreamInternal(targetUrl)
     } catch (t: Throwable) {
       AppLogger.logError("playChannel(${channel.nameEn})", t)
       _status.value = PlaybackStatus.Error(t.message ?: "Playback error")
@@ -178,29 +232,31 @@ class MubasherPlayerManager(
 
   fun retryCurrent() {
     val channel = currentChannel ?: return
-    try {
-      AppLogger.log("Manual retry triggered for ${channel.nameEn}")
-      extractionJob?.cancel()
-      reconnectJob?.cancel()
-      reconnectAttempt = 0
-      extractAndPlay(channel, forceExtract = true)
-    } catch (t: Throwable) {
-      AppLogger.logError("retryCurrent", t)
-    }
+    playChannel(channel)
   }
 
   fun togglePlayPause() {
-    val activePlayer = exoPlayerInstance ?: return
     try {
-      if (activePlayer.isPlaying) {
+      val activePlayer = exoPlayerInstance
+      if (activePlayer == null) {
+        retryCurrent()
+        return
+      }
+      if (activePlayer.isPlaying || activePlayer.playWhenReady) {
         activePlayer.pause()
-        AppLogger.log("ExoPlayer paused by user")
+        activePlayer.playWhenReady = false
+        _isPlaying.value = false
+        AppLogger.log("Playback paused")
       } else {
-        if (activePlayer.playbackState == Player.STATE_IDLE || activePlayer.playbackState == Player.STATE_ENDED) {
+        if (activePlayer.playbackState == Player.STATE_IDLE ||
+          activePlayer.playbackState == Player.STATE_ENDED
+        ) {
           retryCurrent()
         } else {
+          activePlayer.playWhenReady = true
           activePlayer.play()
-          AppLogger.log("ExoPlayer resumed by user")
+          _isPlaying.value = true
+          AppLogger.log("Playback resumed")
         }
       }
     } catch (t: Throwable) {
@@ -211,47 +267,53 @@ class MubasherPlayerManager(
   fun pausePlayer() {
     try {
       exoPlayerInstance?.pause()
+      _isPlaying.value = false
     } catch (t: Throwable) {
       AppLogger.logError("pausePlayer", t)
     }
   }
 
-  private fun extractAndPlay(channel: Channel, forceExtract: Boolean) {
-    _status.value = PlaybackStatus.Extracting
+  fun selectAudioTrack(option: MediaTrackOption) {
+    val player = exoPlayerInstance ?: return
     try {
-      exoPlayerInstance?.stop()
-      exoPlayerInstance?.clearMediaItems()
+      val tracks = player.currentTracks
+      val group = tracks.groups.getOrNull(option.groupIndex) ?: return
+      player.trackSelectionParameters =
+        player.trackSelectionParameters
+          .buildUpon()
+          .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+          .setOverrideForType(
+            TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex))
+          )
+          .build()
+      AppLogger.log("Selected audio track: ${option.label}")
+      parseTracks(player.currentTracks)
     } catch (t: Throwable) {
-      AppLogger.logError("player.stop/clearMediaItems", t)
+      AppLogger.logError("selectAudioTrack", t)
     }
+  }
 
-    extractionJob =
-      scope.launch {
-        try {
-          val extracted = extractor.extractLiveStream(channel, forceRefresh = forceExtract)
-          if (currentChannel?.id != channel.id) return@launch
-
-          extracted
-            .onSuccess { result ->
-              onStreamMetadataExtracted(channel.id, result.streamTitle, result.avatarUrl)
-              startStreamInternal(result.hlsUrl)
-            }
-            .onFailure { err ->
-              val msg = err.localizedMessage ?: "Stream extraction failed"
-              AppLogger.log("Extraction failed for ${channel.nameEn}: $msg")
-              if (channel.streamUrl.isNotBlank() && !forceExtract) {
-                AppLogger.log("Trying playlist fallback stream_url for ${channel.nameEn}")
-                startStreamInternal(channel.streamUrl)
-              } else {
-                _status.value = PlaybackStatus.Error(msg)
-                onPlaybackErrorToast("تعذر تشغيل ${channel.nameAr}: $msg")
-              }
-            }
-        } catch (t: Throwable) {
-          AppLogger.logError("extractAndPlay(${channel.nameEn})", t)
-          _status.value = PlaybackStatus.Error(t.message ?: "Extraction failure")
-        }
+  fun selectSubtitleTrack(option: MediaTrackOption) {
+    val player = exoPlayerInstance ?: return
+    try {
+      val builder = player.trackSelectionParameters.buildUpon()
+      if (option.isDisabledOption) {
+        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        AppLogger.log("Subtitles disabled")
+      } else {
+        val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+        builder
+          .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+          .setOverrideForType(
+            TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex))
+          )
+        AppLogger.log("Selected subtitle track: ${option.label}")
       }
+      player.trackSelectionParameters = builder.build()
+      parseTracks(player.currentTracks)
+    } catch (t: Throwable) {
+      AppLogger.logError("selectSubtitleTrack", t)
+    }
   }
 
   private fun startStreamInternal(streamUrl: String) {
@@ -261,15 +323,16 @@ class MubasherPlayerManager(
       return
     }
     try {
-      AppLogger.log("ExoPlayer preparing HLS stream: ${streamUrl.take(90)}...")
       _status.value = PlaybackStatus.Buffering
+      _telemetry.value = StreamTelemetry(streamUrl = streamUrl, bufferStateLabel = "Connecting...")
+
       val mediaItem =
         MediaItem.Builder()
           .setUri(streamUrl)
           .setMimeType(MimeTypes.APPLICATION_M3U8)
           .setLiveConfiguration(
             MediaItem.LiveConfiguration.Builder()
-              .setTargetOffsetMs(4_000L)
+              .setTargetOffsetMs(3_500L)
               .build()
           )
           .build()
@@ -285,13 +348,133 @@ class MubasherPlayerManager(
     }
   }
 
+  private fun parseTracks(tracks: Tracks) {
+    val audioList = mutableListOf<MediaTrackOption>()
+    val textList = mutableListOf<MediaTrackOption>()
+    var anyTextSelected = false
+
+    tracks.groups.forEachIndexed { groupIdx, group ->
+      when (group.type) {
+        C.TRACK_TYPE_AUDIO -> {
+          for (i in 0 until group.length) {
+            if (!group.isTrackSupported(i)) continue
+            val format = group.getTrackFormat(i)
+            val lang = format.language?.let { Locale.forLanguageTag(it).displayLanguage }
+              ?.takeIf { it.isNotBlank() } ?: "العربية / افتراضي"
+            val chCount = if (format.channelCount > 0) "${format.channelCount}ch" else ""
+            val kbps = if (format.bitrate > 0) "${format.bitrate / 1000} kbps" else ""
+            val details = listOfNotNull(
+              format.label?.takeIf { it.isNotBlank() },
+              lang,
+              chCount.takeIf { it.isNotBlank() },
+              kbps.takeIf { it.isNotBlank() },
+            ).distinct().joinToString(" • ")
+
+            audioList.add(
+              MediaTrackOption(
+                id = "audio_${groupIdx}_$i",
+                label = details.ifBlank { "مسار صوتي #${audioList.size + 1}" },
+                language = format.language ?: "ar",
+                isSelected = group.isTrackSelected(i),
+                groupIndex = groupIdx,
+                trackIndex = i,
+              )
+            )
+          }
+        }
+
+        C.TRACK_TYPE_TEXT -> {
+          for (i in 0 until group.length) {
+            if (!group.isTrackSupported(i)) continue
+            val format = group.getTrackFormat(i)
+            val selected = group.isTrackSelected(i)
+            if (selected) anyTextSelected = true
+            val lang = format.language?.let { Locale.forLanguageTag(it).displayLanguage }
+              ?.takeIf { it.isNotBlank() } ?: "CC"
+            val label = listOfNotNull(
+              format.label?.takeIf { it.isNotBlank() },
+              lang,
+            ).distinct().joinToString(" • ")
+
+            textList.add(
+              MediaTrackOption(
+                id = "text_${groupIdx}_$i",
+                label = label.ifBlank { "ترجمة #${textList.size + 1}" },
+                language = format.language ?: "und",
+                isSelected = selected,
+                groupIndex = groupIdx,
+                trackIndex = i,
+              )
+            )
+          }
+        }
+      }
+    }
+
+    val offOption =
+      MediaTrackOption(
+        id = "text_off",
+        label = "إيقاف الترجمة (Off)",
+        language = "off",
+        isSelected = !anyTextSelected,
+        groupIndex = -1,
+        trackIndex = -1,
+        isDisabledOption = true,
+      )
+
+    _audioTracks.value = audioList
+    _subtitleTracks.value = listOf(offOption) + textList
+  }
+
+  private fun refreshTrackAndTelemetryInfo() {
+    val player = exoPlayerInstance ?: return
+    val videoFormat = player.videoFormat
+    val audioFormat = player.audioFormat
+
+    val res =
+      if (videoFormat != null && videoFormat.width > 0 && videoFormat.height > 0) {
+        "${videoFormat.width} × ${videoFormat.height}"
+      } else {
+        "Adaptive HLS"
+      }
+
+    val fps =
+      if (videoFormat != null && videoFormat.frameRate > 0f) {
+        "${videoFormat.frameRate.toInt()} fps"
+      } else {
+        "50/60 fps"
+      }
+
+    val totalBitrate =
+      ((videoFormat?.bitrate ?: 0).coerceAtLeast(0) + (audioFormat?.bitrate ?: 0).coerceAtLeast(0))
+    val bitrateLabel =
+      if (totalBitrate > 0) "${totalBitrate / 1000} kbps" else "Adaptive ABR"
+
+    val vCodec = videoFormat?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.US) ?: "H.264"
+    val aCodec = audioFormat?.sampleMimeType?.substringAfter("/")?.uppercase(Locale.US) ?: "AAC"
+
+    _telemetry.value =
+      _telemetry.value.copy(
+        resolutionLabel = res,
+        videoCodec = vCodec,
+        audioCodec = aCodec,
+        bitrateLabel = bitrateLabel,
+        frameRateLabel = fps,
+        bufferStateLabel = if (player.isPlaying) "Live • ${player.totalBufferedDuration}ms" else "Buffered",
+      )
+  }
+
+  private fun updateTelemetryBuffer(label: String) {
+    _telemetry.value = _telemetry.value.copy(bufferStateLabel = label)
+  }
+
   private fun scheduleReconnect(reason: String) {
     val channel = currentChannel ?: return
 
     if (reconnectAttempt >= AppConstants.RECONNECT_MAX_ATTEMPTS) {
       AppLogger.log("Max reconnect attempts reached for ${channel.nameEn}: $reason")
       _status.value = PlaybackStatus.Error(reason)
-      onPlaybackErrorToast("انقطع البث لقناة ${channel.nameAr}")
+      onPlaybackErrorToast("تعذر تشغيل ${channel.nameAr}: $reason")
       return
     }
 
@@ -303,11 +486,16 @@ class MubasherPlayerManager(
     reconnectJob =
       scope.launch {
         try {
-          val backoffMs = AppConstants.RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(4))
-          AppLogger.log("Scheduling reconnect #$attempt/${AppConstants.RECONNECT_MAX_ATTEMPTS} in ${backoffMs}ms ($reason)")
+          val backoffMs = AppConstants.RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(3))
+          AppLogger.log("Reconnecting #$attempt/${AppConstants.RECONNECT_MAX_ATTEMPTS} in ${backoffMs}ms")
           delay(backoffMs)
           if (currentChannel?.id == channel.id) {
-            extractAndPlay(channel, forceExtract = true)
+            val url =
+              if (activeUrlIndex == 1 && channel.backupStreamUrl.isNotBlank()) channel.backupStreamUrl
+              else channel.streamUrl.ifBlank { channel.backupStreamUrl }
+            if (url.isNotBlank()) {
+              startStreamInternal(url)
+            }
           }
         } catch (t: Throwable) {
           AppLogger.logError("scheduleReconnect coroutine", t)
@@ -317,7 +505,6 @@ class MubasherPlayerManager(
 
   fun release() {
     try {
-      extractionJob?.cancel()
       reconnectJob?.cancel()
       exoPlayerInstance?.removeListener(playerListener)
       exoPlayerInstance?.release()

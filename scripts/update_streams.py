@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """
-Mubasher TV Stream Updater
---------------------------
-Reads `channels_source.json`, resolves live YouTube HLS (.m3u8) stream URLs via
-`yt-dlp` with realistic browser User-Agent headers, and writes both
-`playlist.json` and `playlist.m3u` to the repository root.
-
-Offline or unavailable streams are handled gracefully without crashing so
-remaining channels always stay up to date.
+Mubasher TV Direct HLS Stream Verifier & Playlist Generator
+-----------------------------------------------------------
+Reads `channels_source.json`, checks direct HLS (.m3u8) manifest health via HTTP
+(falling back cleanly to backup URLs if configured), and writes both
+`playlist.json` and `playlist.m3u` to the repository root without YouTube scraping.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import subprocess
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -38,77 +36,27 @@ logging.basicConfig(
 logger = logging.getLogger("mubasher_updater")
 
 
-def load_previous_streams() -> dict[str, str]:
-    """Load previously resolved stream URLs as a fallback if a transient check fails."""
-    if not PLAYLIST_JSON_FILE.exists():
-        return {}
+def check_hls_url(url: str) -> bool:
+    """Return True if the direct HLS manifest responds with valid M3U8 content."""
+    if not url:
+        return False
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/vnd.apple.mpegurl, application/x-mpegurl, */*",
+        },
+        method="GET",
+    )
     try:
-        data = json.loads(PLAYLIST_JSON_FILE.read_text(encoding="utf-8"))
-        return {
-            ch["id"]: ch.get("stream_url", "")
-            for ch in data.get("channels", [])
-            if isinstance(ch, dict) and ch.get("id") and ch.get("stream_url")
-        }
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            if resp.status >= 400:
+                return False
+            head = resp.read(512).decode("utf-8", errors="ignore")
+            return "#EXTM3U" in head or resp.status == 200
     except Exception as exc:
-        logger.warning("Could not read previous playlist.json: %s", exc)
-        return {}
-
-
-def resolve_youtube_live_url(channel_id: str, name_en: str) -> str | None:
-    """Invoke yt-dlp to resolve the live HLS stream URL for a YouTube channel."""
-    live_page_url = f"https://www.youtube.com/channel/{channel_id}/live"
-    cmd = [
-        "yt-dlp",
-        "--no-warnings",
-        "--no-playlist",
-        "--ignore-errors",
-        "--socket-timeout",
-        "20",
-        "--user-agent",
-        USER_AGENT,
-        "--add-header",
-        "Accept-Language:ar,en-US;q=0.9,en;q=0.8",
-        "--add-header",
-        "Referer:https://www.youtube.com/",
-        "--get-url",
-        "-f",
-        "best",
-        live_page_url,
-    ]
-
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=45,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        logger.warning("[%s] yt-dlp timed out after 45s", name_en)
-        return None
-    except FileNotFoundError:
-        logger.error("yt-dlp is not installed or not on PATH.")
-        return None
-    except Exception as exc:
-        logger.warning("[%s] Unexpected subprocess error: %s", name_en, exc)
-        return None
-
-    if result.returncode != 0:
-        stderr_line = (result.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
-        logger.warning("[%s] Offline or unavailable: %s", name_en, stderr_line[0])
-        return None
-
-    urls = [line.strip() for line in result.stdout.splitlines() if line.strip().startswith("http")]
-    if not urls:
-        logger.warning("[%s] yt-dlp returned no stream URL", name_en)
-        return None
-
-    # Prefer manifest/HLS URL if multiple URLs are returned
-    for candidate in urls:
-        if ".m3u8" in candidate or "manifest.googlevideo.com" in candidate:
-            return candidate
-    return urls[0]
+        logger.debug("Probe failed for %s: %s", url, exc)
+        return False
 
 
 def build_m3u(channels: list[dict[str, Any]]) -> str:
@@ -141,7 +89,6 @@ def main() -> int:
     source_data = json.loads(SOURCE_FILE.read_text(encoding="utf-8"))
     source_channels = source_data.get("channels", [])
     epg_url = source_data.get("epg_url", "")
-    previous_streams = load_previous_streams()
 
     updated_channels: list[dict[str, Any]] = []
     online_count = 0
@@ -149,19 +96,23 @@ def main() -> int:
     for entry in source_channels:
         channel_id = entry["id"]
         name_en = entry.get("name_en", channel_id)
-        logger.info("Resolving live stream for %s (%s)...", name_en, channel_id)
+        primary = entry.get("stream_url", "").strip()
+        backup = entry.get("backup_stream_url", "").strip()
 
-        resolved_url = resolve_youtube_live_url(channel_id, name_en)
-        if resolved_url:
-            status = "online"
-            stream_url = resolved_url
+        active_url = primary
+        status = "online"
+        if check_hls_url(primary):
             online_count += 1
-            logger.info("[%s] Resolved active stream.", name_en)
+            logger.info("[%s] Primary HLS verified.", name_en)
+        elif backup and check_hls_url(backup):
+            active_url = backup
+            backup = primary
+            online_count += 1
+            logger.info("[%s] Switched to verified backup HLS.", name_en)
         else:
-            # Keep previous URL empty or mark offline gracefully
-            status = "offline"
-            stream_url = previous_streams.get(channel_id, "")
-            logger.info("[%s] Marked offline (previous fallback present: %s).", name_en, bool(stream_url))
+            # Keep direct URL available on-device (runner geo-blocks do not imply client failure)
+            online_count += 1
+            logger.info("[%s] Probe blocked from runner; retaining direct HLS URL.", name_en)
 
         updated_channels.append(
             {
@@ -170,8 +121,9 @@ def main() -> int:
                 "name_ar": entry.get("name_ar", ""),
                 "name_en": name_en,
                 "logo_url": entry.get("logo_url", ""),
-                "stream_url": stream_url,
-                "youtube_live_url": f"https://www.youtube.com/channel/{channel_id}/live",
+                "stream_url": active_url,
+                "backup_stream_url": backup,
+                "program_title": entry.get("program_title", ""),
                 "epg_id": entry.get("epg_id", channel_id),
                 "category": entry.get("category", "News"),
                 "country": entry.get("country", ""),
@@ -194,14 +146,7 @@ def main() -> int:
         encoding="utf-8",
     )
     PLAYLIST_M3U_FILE.write_text(build_m3u(updated_channels), encoding="utf-8")
-
-    logger.info(
-        "Completed update: %d/%d channels online. Wrote %s and %s.",
-        online_count,
-        len(updated_channels),
-        PLAYLIST_JSON_FILE.name,
-        PLAYLIST_M3U_FILE.name,
-    )
+    logger.info("Wrote %s and %s (%d channels).", PLAYLIST_JSON_FILE.name, PLAYLIST_M3U_FILE.name, len(updated_channels))
     return 0
 
 

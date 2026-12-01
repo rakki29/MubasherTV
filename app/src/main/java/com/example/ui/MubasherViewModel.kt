@@ -8,6 +8,8 @@ import com.example.config.AppConstants
 import com.example.data.PlaylistRepository
 import com.example.model.Channel
 import com.example.model.ChannelEpg
+import com.example.model.MediaTrackOption
+import com.example.model.StreamTelemetry
 import com.example.player.MubasherPlayerManager
 import com.example.player.PlaybackStatus
 import com.example.util.AppLogger
@@ -20,47 +22,50 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class ProgramFocusTab {
-  CURRENT,
-  NEXT,
+enum class OsdDialog {
+  NONE,
+  AUDIO,
+  SUBTITLES,
+  STREAM_INFO,
+}
+
+enum class OsdFocusTarget {
+  NONE,
+  SIDEBAR_ACTIVE_CHANNEL,
+  BOTTOM_BAR_PLAY_PAUSE,
 }
 
 data class MubasherUiState(
   val channels: List<Channel> = emptyList(),
   val currentIndex: Int = 0,
+  val favoriteIds: Set<String> = emptySet(),
+  val showFavoritesOnly: Boolean = false,
   val epgMap: Map<String, ChannelEpg> = emptyMap(),
-  val extractedTitles: Map<String, String> = emptyMap(),
   val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
-  val isOverlayVisible: Boolean = true,
-  val isZapBannerVisible: Boolean = false,
+  val isPlaying: Boolean = false,
+  val audioTracks: List<MediaTrackOption> = emptyList(),
+  val subtitleTracks: List<MediaTrackOption> = emptyList(),
+  val telemetry: StreamTelemetry = StreamTelemetry(),
+  val isSidebarVisible: Boolean = false,
+  val isBottomBarVisible: Boolean = true,
+  val activeDialog: OsdDialog = OsdDialog.NONE,
   val isDebugLogVisible: Boolean = false,
   val isRefreshingPlaylist: Boolean = false,
   val isZoomFill: Boolean = false,
-  val focusedProgramTab: ProgramFocusTab = ProgramFocusTab.CURRENT,
-  val focusTargetRequestId: Int = 0,
-  val focusRequestTarget: OverlayFocusTarget = OverlayFocusTarget.CHANNEL_LIST,
+  val focusRequestTarget: OsdFocusTarget = OsdFocusTarget.NONE,
+  val focusRequestId: Int = 0,
   val lastUpdatedLabel: String = "",
-  val statusBannerMessage: String? = null,
 ) {
   val currentChannel: Channel?
     get() = channels.getOrNull(currentIndex)
 
-  val currentChannelEpg: ChannelEpg?
-    get() = currentChannel?.let { epgMap[it.epgId] ?: epgMap[it.id] }
+  val sidebarChannels: List<Channel>
+    get() =
+      if (showFavoritesOnly) channels.filter { it.id in favoriteIds }
+      else channels
 
-  fun resolvedProgramTitle(channel: Channel): String {
-    val epgTitle = (epgMap[channel.epgId] ?: epgMap[channel.id])?.current?.title
-    return epgTitle
-      ?: extractedTitles[channel.id]
-      ?: "البث الإخباري المباشر • ${channel.nameEn}"
-  }
-}
-
-enum class OverlayFocusTarget {
-  CHANNEL_LIST,
-  CURRENT_PROGRAM,
-  NEXT_PROGRAM,
-  TOP_BAR,
+  val isCurrentFavorite: Boolean
+    get() = currentChannel?.id in favoriteIds
 }
 
 class MubasherViewModel(application: Application) : AndroidViewModel(application) {
@@ -72,140 +77,132 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     MubasherPlayerManager(
       context = appContext,
       scope = viewModelScope,
-      onStreamMetadataExtracted = { channelId, title, avatarUrl ->
-        handleExtractedMetadata(channelId, title, avatarUrl)
-      },
-      onPlaybackErrorToast = { message ->
-        showSafeToast(message)
-      },
+      onPlaybackErrorToast = { message -> showSafeToast(message) },
     )
 
   private val _uiState = MutableStateFlow(MubasherUiState())
   val uiState: StateFlow<MubasherUiState> = _uiState.asStateFlow()
 
-  private var overlayAutoHideJob: Job? = null
-  private var zapBannerAutoHideJob: Job? = null
+  private var bottomBarHideJob: Job? = null
+  private var sidebarHideJob: Job? = null
 
   init {
     try {
-      observePlayerStatus()
-      loadLocalChannelsOnly()
+      observePlayerState()
+      initializeOfflineFirstAndStart()
     } catch (t: Throwable) {
       AppLogger.logError("MubasherViewModel.init", t)
     }
   }
 
-  private fun observePlayerStatus() {
+  private fun observePlayerState() {
     viewModelScope.launch {
       try {
         playerManager.status.collect { status ->
           _uiState.update { it.copy(playbackStatus = status) }
         }
       } catch (t: Throwable) {
-        AppLogger.logError("observePlayerStatus", t)
+        AppLogger.logError("observePlayerState.status", t)
       }
     }
-  }
-
-  private fun showSafeToast(message: String) {
-    viewModelScope.launch(Dispatchers.Main) {
-      try {
-        Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
-      } catch (t: Throwable) {
-        AppLogger.logError("showSafeToast", t)
-      }
-    }
-  }
-
-  private fun handleExtractedMetadata(
-    channelId: String,
-    title: String?,
-    avatarUrl: String?,
-  ) {
-    try {
-      _uiState.update { state ->
-        val updatedTitles =
-          if (!title.isNullOrBlank()) state.extractedTitles + (channelId to title)
-          else state.extractedTitles
-
-        val updatedChannels =
-          if (!avatarUrl.isNullOrBlank()) {
-            state.channels.map { ch ->
-              if (ch.id == channelId) ch.copy(logoUrl = avatarUrl, status = "online")
-              else ch
-            }
-          } else {
-            state.channels.map { ch ->
-              if (ch.id == channelId) ch.copy(status = "online") else ch
-            }
-          }
-
-        state.copy(
-          channels = updatedChannels,
-          extractedTitles = updatedTitles,
-        )
-      }
-    } catch (t: Throwable) {
-      AppLogger.logError("handleExtractedMetadata", t)
-    }
-  }
-
-  /**
-   * Offline-first instant startup: loads local/cached playlist only.
-   * Does NOT perform network requests or NewPipe stream extraction until user action.
-   */
-  private fun loadLocalChannelsOnly() {
     viewModelScope.launch {
       try {
-        AppLogger.log("Offline-first startup: loading local channel list...")
-        val cached = repository.loadCachedOrBundledPlaylist()
-        val enriched =
-          cached.channels.map { ch ->
-            val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
-            if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
-          }
-        _uiState.update {
-          it.copy(
-            channels = enriched,
-            currentIndex = 0,
-            lastUpdatedLabel = cached.updatedAt,
-            isOverlayVisible = true,
-            statusBannerMessage = "اختر قناة لبدء البث المباشر",
-          )
+        playerManager.isPlaying.collect { playing ->
+          _uiState.update { it.copy(isPlaying = playing) }
         }
-        AppLogger.log("UI ready with ${enriched.size} local channels (lazy stream mode).")
       } catch (t: Throwable) {
-        AppLogger.logError("loadLocalChannelsOnly", t)
+        AppLogger.logError("observePlayerState.isPlaying", t)
       }
     }
+    viewModelScope.launch {
+      try {
+        playerManager.audioTracks.collect { tracks ->
+          _uiState.update { it.copy(audioTracks = tracks) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerState.audioTracks", t)
+      }
+    }
+    viewModelScope.launch {
+      try {
+        playerManager.subtitleTracks.collect { tracks ->
+          _uiState.update { it.copy(subtitleTracks = tracks) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerState.subtitleTracks", t)
+      }
+    }
+    viewModelScope.launch {
+      try {
+        playerManager.telemetry.collect { telemetry ->
+          _uiState.update { it.copy(telemetry = telemetry) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerState.telemetry", t)
+      }
+    }
+  }
+
+  private fun initializeOfflineFirstAndStart() {
+    viewModelScope.launch {
+      try {
+        val loaded = repository.loadCachedOrBundledPlaylist()
+        val favorites = repository.getFavoriteChannelIds()
+        val lastChannelId = repository.getLastChannelId()
+        val initialIndex =
+          loaded.channels.indexOfFirst { it.id == lastChannelId }.takeIf { it >= 0 } ?: 0
+
+        _uiState.update {
+          it.copy(
+            channels = loaded.channels,
+            currentIndex = initialIndex,
+            favoriteIds = favorites,
+            lastUpdatedLabel = loaded.updatedAt,
+            isBottomBarVisible = true,
+            isSidebarVisible = false,
+          )
+        }
+
+        val startChannel = loaded.channels.getOrNull(initialIndex)
+        if (startChannel != null) {
+          playerManager.playChannel(startChannel)
+          scheduleBottomBarAutoHide()
+        }
+
+        // Non-blocking background sync of remote playlist / EPG
+        refreshPlaylist(silent = true)
+      } catch (t: Throwable) {
+        AppLogger.logError("initializeOfflineFirstAndStart", t)
+      }
+    }
+  }
+
+  fun resolvedEpg(channel: Channel): ChannelEpg {
+    val xmlEpg = _uiState.value.epgMap[channel.epgId] ?: _uiState.value.epgMap[channel.id]
+    return xmlEpg ?: repository.buildHourlyFallbackEpg(channel)
   }
 
   fun refreshPlaylist(silent: Boolean = false) {
     viewModelScope.launch {
       try {
-        _uiState.update { it.copy(isRefreshingPlaylist = true, statusBannerMessage = null) }
+        if (!silent) {
+          _uiState.update { it.copy(isRefreshingPlaylist = true) }
+        }
         val result = repository.fetchRemotePlaylist()
         result
           .onSuccess { remote ->
-            val previousId = _uiState.value.currentChannel?.id
+            val currentId = _uiState.value.currentChannel?.id
             val newIndex =
-              remote.channels.indexOfFirst { it.id == previousId }.takeIf { it >= 0 } ?: 0
-            val enriched =
-              remote.channels.map { ch ->
-                val cachedAvatar = playerManager.extractor.getCachedAvatar(ch.id)
-                if (!cachedAvatar.isNullOrBlank()) ch.copy(logoUrl = cachedAvatar) else ch
-              }
-
+              remote.channels.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
             _uiState.update {
               it.copy(
-                channels = enriched,
+                channels = remote.channels,
                 currentIndex = newIndex,
                 lastUpdatedLabel = remote.updatedAt,
                 isRefreshingPlaylist = false,
-                statusBannerMessage = if (silent) null else "تم تحديث قائمة القنوات",
               )
             }
-
+            if (!silent) showSafeToast("تم تحديث قائمة القنوات")
             val epg = repository.fetchEpg(remote.epgUrl)
             if (epg.isNotEmpty()) {
               _uiState.update { it.copy(epgMap = epg) }
@@ -217,10 +214,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               it.copy(
                 isRefreshingPlaylist = false,
                 epgMap = if (epg.isNotEmpty()) epg else it.epgMap,
-                statusBannerMessage =
-                  if (silent) null else "يتم استخدام القائمة المحلية والاستخراج المباشر",
               )
             }
+            if (!silent) showSafeToast("تم استخدام القائمة المدمجة المستقرة")
           }
       } catch (t: Throwable) {
         AppLogger.logError("refreshPlaylist", t)
@@ -229,27 +225,33 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  /**
-   * Manual lazy loading: stream extraction only triggers when the user explicitly selects a channel.
-   */
-  fun selectChannel(index: Int) {
+  fun selectChannelById(channelId: String) {
+    val index = _uiState.value.channels.indexOfFirst { it.id == channelId }
+    if (index >= 0) {
+      selectChannel(index, closeSidebar = true)
+    }
+  }
+
+  fun selectChannel(index: Int, closeSidebar: Boolean = true) {
     try {
       val channels = _uiState.value.channels
       if (index !in channels.indices) return
       val channel = channels[index]
-      AppLogger.log("User selected channel #${channel.number}: ${channel.nameEn}")
+      repository.saveLastChannelId(channel.id)
       _uiState.update {
         it.copy(
           currentIndex = index,
-          isZapBannerVisible = !it.isOverlayVisible,
-          statusBannerMessage = null,
+          isSidebarVisible = if (closeSidebar) false else it.isSidebarVisible,
+          isBottomBarVisible = true,
+          activeDialog = OsdDialog.NONE,
+          focusRequestTarget =
+            if (closeSidebar) OsdFocusTarget.NONE else it.focusRequestTarget,
         )
       }
       playerManager.playChannel(channel)
-      if (_uiState.value.isOverlayVisible) {
-        resetOverlayAutoHide()
-      } else {
-        scheduleZapBannerHide()
+      scheduleBottomBarAutoHide()
+      if (!closeSidebar && _uiState.value.isSidebarVisible) {
+        scheduleSidebarAutoHide()
       }
     } catch (t: Throwable) {
       AppLogger.logError("selectChannel($index)", t)
@@ -260,7 +262,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     val channels = _uiState.value.channels
     if (channels.isEmpty()) return
     val next = (_uiState.value.currentIndex + 1) % channels.size
-    selectChannel(next)
+    selectChannel(next, closeSidebar = false)
   }
 
   fun previousChannel() {
@@ -269,48 +271,160 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     val prev =
       if (_uiState.value.currentIndex - 1 < 0) channels.lastIndex
       else _uiState.value.currentIndex - 1
-    selectChannel(prev)
+    selectChannel(prev, closeSidebar = false)
   }
 
-  fun toggleOverlay() {
-    if (_uiState.value.isOverlayVisible) hideOverlay() else showOverlay(OverlayFocusTarget.CHANNEL_LIST)
-  }
-
-  fun showOverlay(target: OverlayFocusTarget = OverlayFocusTarget.CHANNEL_LIST) {
-    zapBannerAutoHideJob?.cancel()
+  fun openSidebar() {
     _uiState.update {
       it.copy(
-        isOverlayVisible = true,
-        isZapBannerVisible = false,
-        focusRequestTarget = target,
-        focusTargetRequestId = it.focusTargetRequestId + 1,
-        focusedProgramTab =
-          when (target) {
-            OverlayFocusTarget.NEXT_PROGRAM -> ProgramFocusTab.NEXT
-            OverlayFocusTarget.CURRENT_PROGRAM -> ProgramFocusTab.CURRENT
-            else -> it.focusedProgramTab
-          },
+        isSidebarVisible = true,
+        isBottomBarVisible = true,
+        activeDialog = OsdDialog.NONE,
+        focusRequestTarget = OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL,
+        focusRequestId = it.focusRequestId + 1,
       )
     }
-    resetOverlayAutoHide()
+    scheduleSidebarAutoHide()
+    scheduleBottomBarAutoHide()
   }
 
-  fun openInfoCurrentProgram() {
-    showOverlay(OverlayFocusTarget.CURRENT_PROGRAM)
+  fun hideSidebar() {
+    sidebarHideJob?.cancel()
+    _uiState.update { it.copy(isSidebarVisible = false) }
   }
 
-  fun openInfoNextProgram() {
-    showOverlay(OverlayFocusTarget.NEXT_PROGRAM)
+  fun openBottomBar(focusActions: Boolean = false) {
+    _uiState.update {
+      it.copy(
+        isBottomBarVisible = true,
+        focusRequestTarget =
+          if (focusActions) OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE else OsdFocusTarget.NONE,
+        focusRequestId = if (focusActions) it.focusRequestId + 1 else it.focusRequestId,
+      )
+    }
+    scheduleBottomBarAutoHide()
   }
 
-  fun setFocusedProgramTab(tab: ProgramFocusTab) {
-    _uiState.update { it.copy(focusedProgramTab = tab) }
-    resetOverlayAutoHide()
+  fun toggleScreenOsd() {
+    val state = _uiState.value
+    if (state.isSidebarVisible || state.isBottomBarVisible) {
+      hideAllOsds()
+    } else {
+      openSidebar()
+    }
   }
 
-  fun hideOverlay() {
-    overlayAutoHideJob?.cancel()
-    _uiState.update { it.copy(isOverlayVisible = false) }
+  fun hideBottomBar() {
+    bottomBarHideJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isBottomBarVisible = false,
+        focusRequestTarget = OsdFocusTarget.NONE,
+      )
+    }
+  }
+
+  fun hideAllOsds() {
+    sidebarHideJob?.cancel()
+    bottomBarHideJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isSidebarVisible = false,
+        isBottomBarVisible = false,
+        activeDialog = OsdDialog.NONE,
+        focusRequestTarget = OsdFocusTarget.NONE,
+      )
+    }
+  }
+
+  fun resetOsdTimers() {
+    if (_uiState.value.isBottomBarVisible) scheduleBottomBarAutoHide()
+    if (_uiState.value.isSidebarVisible) scheduleSidebarAutoHide()
+  }
+
+  private fun scheduleBottomBarAutoHide() {
+    bottomBarHideJob?.cancel()
+    bottomBarHideJob =
+      viewModelScope.launch {
+        delay(AppConstants.BOTTOM_BAR_AUTO_HIDE_MS)
+        val s = _uiState.value
+        if (s.activeDialog == OsdDialog.NONE && !s.isSidebarVisible && s.playbackStatus is PlaybackStatus.Playing) {
+          _uiState.update {
+            it.copy(
+              isBottomBarVisible = false,
+              focusRequestTarget = OsdFocusTarget.NONE,
+            )
+          }
+        }
+      }
+  }
+
+  private fun scheduleSidebarAutoHide() {
+    sidebarHideJob?.cancel()
+    sidebarHideJob =
+      viewModelScope.launch {
+        delay(AppConstants.SIDEBAR_AUTO_HIDE_MS)
+        val s = _uiState.value
+        if (s.activeDialog == OsdDialog.NONE && s.playbackStatus is PlaybackStatus.Playing) {
+          _uiState.update { it.copy(isSidebarVisible = false) }
+        }
+      }
+  }
+
+  fun togglePlayPause() {
+    playerManager.togglePlayPause()
+    openBottomBar(focusActions = false)
+  }
+
+  fun toggleFavoriteCurrent() {
+    val ch = _uiState.value.currentChannel ?: return
+    val currentFavs = _uiState.value.favoriteIds
+    val updated =
+      if (ch.id in currentFavs) currentFavs - ch.id
+      else currentFavs + ch.id
+    repository.saveFavoriteChannelIds(updated)
+    _uiState.update { it.copy(favoriteIds = updated) }
+    val msg =
+      if (ch.id in updated) "تمت إضافة ${ch.nameAr} إلى المفضلة"
+      else "تمت إزالة ${ch.nameAr} من المفضلة"
+    showSafeToast(msg)
+    resetOsdTimers()
+  }
+
+  fun setShowFavoritesOnly(favoritesOnly: Boolean) {
+    _uiState.update { it.copy(showFavoritesOnly = favoritesOnly) }
+    resetOsdTimers()
+  }
+
+  fun openDialog(dialog: OsdDialog) {
+    sidebarHideJob?.cancel()
+    bottomBarHideJob?.cancel()
+    _uiState.update { it.copy(activeDialog = dialog) }
+  }
+
+  fun closeDialog() {
+    _uiState.update { it.copy(activeDialog = OsdDialog.NONE) }
+    resetOsdTimers()
+  }
+
+  fun selectAudioTrack(option: MediaTrackOption) {
+    playerManager.selectAudioTrack(option)
+    closeDialog()
+  }
+
+  fun selectSubtitleTrack(option: MediaTrackOption) {
+    playerManager.selectSubtitleTrack(option)
+    closeDialog()
+  }
+
+  fun retryCurrentChannel() {
+    playerManager.retryCurrent()
+    openBottomBar(focusActions = false)
+  }
+
+  fun toggleAspectRatio() {
+    _uiState.update { it.copy(isZoomFill = !it.isZoomFill) }
+    resetOsdTimers()
   }
 
   fun toggleDebugLog() {
@@ -325,41 +439,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     _uiState.update { it.copy(isDebugLogVisible = false) }
   }
 
-  fun resetOverlayAutoHide() {
-    overlayAutoHideJob?.cancel()
-    overlayAutoHideJob =
-      viewModelScope.launch {
-        delay(AppConstants.OVERLAY_AUTO_HIDE_MS)
-        if (_uiState.value.playbackStatus is PlaybackStatus.Playing) {
-          _uiState.update { it.copy(isOverlayVisible = false) }
-        }
+  private fun showSafeToast(message: String) {
+    viewModelScope.launch(Dispatchers.Main) {
+      try {
+        Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+      } catch (t: Throwable) {
+        AppLogger.logError("showSafeToast", t)
       }
-  }
-
-  private fun scheduleZapBannerHide() {
-    zapBannerAutoHideJob?.cancel()
-    zapBannerAutoHideJob =
-      viewModelScope.launch {
-        delay(AppConstants.ZAP_BANNER_HIDE_MS)
-        _uiState.update { it.copy(isZapBannerVisible = false) }
-      }
-  }
-
-  fun retryCurrentChannel() {
-    try {
-      val current = _uiState.value.currentChannel
-      if (current != null) {
-        playerManager.playChannel(current, forceExtract = true)
-      }
-      if (_uiState.value.isOverlayVisible) resetOverlayAutoHide()
-    } catch (t: Throwable) {
-      AppLogger.logError("retryCurrentChannel", t)
     }
-  }
-
-  fun toggleAspectRatio() {
-    _uiState.update { it.copy(isZoomFill = !it.isZoomFill) }
-    if (_uiState.value.isOverlayVisible) resetOverlayAutoHide()
   }
 
   override fun onCleared() {
