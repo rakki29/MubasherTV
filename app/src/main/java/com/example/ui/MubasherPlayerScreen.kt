@@ -316,6 +316,12 @@ fun MubasherPlayerScreen(
         visible = state.isSettingsVisible,
         state = state,
         onSelectLanguage = { lang -> viewModel.setLanguage(lang) },
+        onMoveChannelInCategory = { categoryKey, channelId, delta ->
+          viewModel.moveChannelInCategory(categoryKey, channelId, delta)
+        },
+        onResetCategoryOrder = { categoryKey ->
+          viewModel.resetCategoryChannelOrder(categoryKey)
+        },
         onUpdateActivePlaylistUrl = { url -> viewModel.updateActivePlaylistUrl(url) },
         onAddCustomPlaylist = { name, url -> viewModel.addCustomPlaylist(name, url) },
         onSwitchPlaylist = { id -> viewModel.switchPlaylist(id) },

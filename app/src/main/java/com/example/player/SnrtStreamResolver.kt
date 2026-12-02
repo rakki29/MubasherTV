@@ -39,9 +39,9 @@ object SnrtTokenStore {
   private const val TOKEN_TTL_MS = 15L * 60L * 1000L // 15 minutes
   private val tokensByStreamKey = ConcurrentHashMap<String, TokenEntry>()
 
-  // Matches e.g. "73_arryadia_k2tgcj0" or child variant "73_arryadia_k2tgcj0_720p"
+  // Matches e.g. "73_arryadia_k2tgcj0", "83_medi1tv-arabic_g90v4ec", or child variant "73_aloula_w1dqfwm_720p"
   private val EASYBROADCAST_ID_SEGMENT_REGEX =
-    Regex("""^(\d+_[a-z0-9]+_[a-z0-9]+?)(?:_(?:\d+[pk]?|hd|sd|uhd|abr|audio.*))?$""", RegexOption.IGNORE_CASE)
+    Regex("""^(\d+_[a-z0-9-]+_[a-z0-9-]+?)(?:_(?:\d+[pk]?|hd|sd|uhd|abr|audio.*))?$""", RegexOption.IGNORE_CASE)
 
   fun extractStreamKey(url: String): String {
     val clean = url.substringBefore("?")
@@ -201,7 +201,7 @@ object SnrtStreamResolver {
     Regex("""(?:https?:)?//[a-z0-9.-]*easybroadcast\.io[^\s"'<>\\]*""", RegexOption.IGNORE_CASE)
 
   private val EASYBROADCAST_STREAM_ID_REGEX =
-    Regex("""\b(\d+_[a-z0-9]{4,}_[a-z0-9]{4,})\b""", RegexOption.IGNORE_CASE)
+    Regex("""\b(\d+_[a-z0-9-]{3,}_[a-z0-9]{4,})\b""", RegexOption.IGNORE_CASE)
 
   private val BASE64_M3U8_TOKEN_REGEX =
     Regex("""\b(aHR0c[A-Za-z0-9+/=_-]{16,})\b""")
@@ -212,6 +212,7 @@ object SnrtStreamResolver {
   @Volatile private var cachedMaM3uAtMs: Long = 0L
 
   fun isSnrtOrEasyBroadcast(channel: Channel): Boolean {
+    if (MoroccanPartnerResolver.needsDynamicResolution(channel)) return false
     return channel.id.startsWith("snrt_") ||
       channel.streamUrl.contains("easybroadcast.io", ignoreCase = true) ||
       channel.streamUrl.contains("snrtlive.ma", ignoreCase = true) ||
@@ -839,10 +840,12 @@ object SnrtStreamResolver {
     return null
   }
 
-  private fun signEasyBroadcastUrl(
+  internal fun signEasyBroadcastUrl(
     streamUrl: String,
     client: OkHttpClient,
     forceFreshToken: Boolean = false,
+    referer: String = SNRT_REFERER,
+    origin: String = SNRT_ORIGIN,
   ): String {
     val cleanBase = streamUrl.substringBefore("?")
     if (!forceFreshToken) {
@@ -858,8 +861,8 @@ object SnrtStreamResolver {
         Request.Builder()
           .url("$EASYBROADCAST_TOKEN_ENDPOINT$encoded")
           .header("User-Agent", AppConstants.STREAM_USER_AGENT)
-          .header("Referer", SNRT_REFERER)
-          .header("Origin", SNRT_ORIGIN)
+          .header("Referer", referer)
+          .header("Origin", origin)
           .build()
       client.newCall(req).execute().use { resp ->
         if (!resp.isSuccessful) {

@@ -55,18 +55,7 @@ object CategoryKeys {
   const val NEWS = PlaylistRepository.CATEGORY_NEWS
   const val SNRT_MAROC = PlaylistRepository.CATEGORY_SNRT_MAROC
 
-  fun normalize(raw: String): String {
-    val trimmed = raw.trim()
-    return when {
-      trimmed.equals(NEWS, ignoreCase = true) ||
-        trimmed.equals("الأخبار", ignoreCase = true) ||
-        trimmed.equals("actualités", ignoreCase = true) -> NEWS
-      trimmed.equals(SNRT_MAROC, ignoreCase = true) ||
-        trimmed.equals("snrt", ignoreCase = true) ||
-        trimmed.equals("maroc", ignoreCase = true) -> SNRT_MAROC
-      else -> trimmed
-    }
-  }
+  fun normalize(raw: String): String = PlaylistRepository.normalizeCategoryKey(raw)
 }
 
 data class MubasherUiState(
@@ -378,8 +367,12 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       val hasManualOverride = repository.getChannelOverrides().containsKey(channelId)
       if (hasManualOverride) return@launch
       val matchingChannel = _uiState.value.channels.firstOrNull { it.id == channelId }
+      val canonicalPartnerKey = matchingChannel?.let { com.example.player.MoroccanPartnerResolver.canonicalKeyFor(it) }
       val canonicalNewsKey = matchingChannel?.let { com.example.player.NewsStreamResolver.canonicalKeyFor(it) }
       repository.saveDiscoveredSnrtUrl(channelId, clean)
+      if (!canonicalPartnerKey.isNullOrBlank() && canonicalPartnerKey != channelId) {
+        repository.saveDiscoveredSnrtUrl(canonicalPartnerKey, clean)
+      }
       if (!canonicalNewsKey.isNullOrBlank() && canonicalNewsKey != channelId) {
         repository.saveDiscoveredSnrtUrl(canonicalNewsKey, clean)
       }
@@ -410,7 +403,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           val active = _uiState.value.currentChannel
           if (active != null &&
             (
-              com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(active) ||
+              com.example.player.MoroccanPartnerResolver.needsDynamicResolution(active) ||
+                com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(active) ||
                 com.example.player.NewsStreamResolver.needsDynamicResolution(active)
               ) &&
             _uiState.value.playbackStatus !is PlaybackStatus.Playing
@@ -575,6 +569,48 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
     showSafeToast(strings.toastChannelUrlSaved)
     return true
+  }
+
+  fun moveChannelInCategory(categoryKey: String, channelId: String, delta: Int) {
+    if (delta == 0) return
+    val normCat = CategoryKeys.normalize(categoryKey)
+    val state = _uiState.value
+    val categoryChannels =
+      state.channels
+        .filter { CategoryKeys.normalize(it.category).equals(normCat, ignoreCase = true) }
+        .toMutableList()
+    val idx = categoryChannels.indexOfFirst { it.id == channelId }
+    if (idx < 0) return
+    val targetIdx = (idx + delta).coerceIn(0, categoryChannels.lastIndex)
+    if (targetIdx == idx) return
+
+    val moved = categoryChannels.removeAt(idx)
+    categoryChannels.add(targetIdx, moved)
+
+    repository.saveCategoryChannelOrder(normCat, categoryChannels)
+    val customOrders = repository.getCategoryChannelOrders()
+    val reorderedAll = PlaylistRepository.applyCategoryChannelOrders(state.channels, customOrders)
+
+    _uiState.update { st ->
+      val activeId = st.currentChannel?.id
+      val newIdx = reorderedAll.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: st.currentIndex
+      st.copy(channels = reorderedAll, currentIndex = newIdx)
+    }
+  }
+
+  fun resetCategoryChannelOrder(categoryKey: String) {
+    val normCat = CategoryKeys.normalize(categoryKey)
+    val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+    repository.resetCategoryChannelOrder(normCat)
+    viewModelScope.launch {
+      val reloaded = repository.loadCachedOrBundledPlaylist(_uiState.value.activePlaylistId)
+      _uiState.update { st ->
+        val activeId = st.currentChannel?.id
+        val newIdx = reloaded.channels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
+        st.copy(channels = reloaded.channels, currentIndex = newIdx)
+      }
+      showSafeToast(strings.toastChannelOrderReset)
+    }
   }
 
   fun resetToDefaultPlaylist() {

@@ -354,14 +354,80 @@ class PlaylistRepository(private val context: Context) {
     }
   }
 
+  // --- Per-Category Channel Order Persistence ---
+
+  fun getCategoryChannelOrders(): Map<String, List<String>> {
+    return try {
+      val raw = prefs.getString(AppConstants.KEY_CATEGORY_CHANNEL_ORDER_JSON, null) ?: return emptyMap()
+      val obj = JSONObject(raw)
+      val map = mutableMapOf<String, List<String>>()
+      obj.keys().forEach { key ->
+        val arr = obj.optJSONArray(key) ?: return@forEach
+        val list = buildList {
+          for (i in 0 until arr.length()) {
+            val item = arr.optString(i, "").trim()
+            if (item.isNotEmpty()) add(item)
+          }
+        }
+        if (list.isNotEmpty()) {
+          map[normalizeCategoryKey(key)] = list
+        }
+      }
+      map
+    } catch (t: Throwable) {
+      AppLogger.logError("getCategoryChannelOrders", t)
+      emptyMap()
+    }
+  }
+
+  fun saveCategoryChannelOrder(categoryKey: String, orderedChannels: List<Channel>) {
+    try {
+      val normCat = normalizeCategoryKey(categoryKey)
+      val map = getCategoryChannelOrders().toMutableMap()
+      val keys = orderedChannels.map { preferredOrderKey(it) }
+      if (keys.isEmpty()) {
+        map.remove(normCat)
+      } else {
+        map[normCat] = keys
+      }
+      val obj = JSONObject()
+      map.forEach { (cat, ids) ->
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        obj.put(cat, arr)
+      }
+      prefs.edit().putString(AppConstants.KEY_CATEGORY_CHANNEL_ORDER_JSON, obj.toString()).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveCategoryChannelOrder", t)
+    }
+  }
+
+  fun resetCategoryChannelOrder(categoryKey: String) {
+    try {
+      val normCat = normalizeCategoryKey(categoryKey)
+      val map = getCategoryChannelOrders().toMutableMap()
+      map.remove(normCat)
+      val obj = JSONObject()
+      map.forEach { (cat, ids) ->
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        obj.put(cat, arr)
+      }
+      prefs.edit().putString(AppConstants.KEY_CATEGORY_CHANNEL_ORDER_JSON, obj.toString()).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("resetCategoryChannelOrder", t)
+    }
+  }
+
   suspend fun refreshSnrtChannelsFromSource(
     channels: List<Channel>,
     force: Boolean = false,
   ): List<Channel> =
     withContext(Dispatchers.IO) {
       val hasSnrt = channels.any { com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(it) }
+      val hasPartners = channels.any { com.example.player.MoroccanPartnerResolver.needsDynamicResolution(it) }
       val hasDynamicNews = channels.any { com.example.player.NewsStreamResolver.needsDynamicResolution(it) }
-      if (!hasSnrt && !hasDynamicNews) return@withContext channels
+      if (!hasSnrt && !hasPartners && !hasDynamicNews) return@withContext channels
 
       val now = System.currentTimeMillis()
       val lastSync =
@@ -385,6 +451,15 @@ class PlaylistRepository(private val context: Context) {
           } else {
             emptyMap()
           }
+        val partnerUpdates =
+          if (hasPartners) {
+            com.example.player.MoroccanPartnerResolver.fetchLatestPartnerUpdatesFromSources(
+              client = httpClient,
+              currentChannels = channels,
+            )
+          } else {
+            emptyMap()
+          }
         val newsUpdates =
           if (hasDynamicNews) {
             com.example.player.NewsStreamResolver.fetchLatestNewsUpdatesFromSources(
@@ -395,7 +470,7 @@ class PlaylistRepository(private val context: Context) {
             emptyMap()
           }
 
-        val updates = snrtUpdates + newsUpdates
+        val updates = snrtUpdates + partnerUpdates + newsUpdates
         prefs.edit().putLong(AppConstants.KEY_SNRT_LAST_SYNC_MS, now).apply()
         if (updates.isEmpty()) return@withContext channels
 
@@ -403,8 +478,12 @@ class PlaylistRepository(private val context: Context) {
         val manualOverrides = getChannelOverrides()
         channels.map { ch ->
           val manual = manualOverrides[ch.id]
+          val canonicalPartnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(ch)
           val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
-          val fresh = updates[ch.id] ?: canonicalNewsKey?.let { updates[it] }
+          val fresh =
+            updates[ch.id]
+              ?: canonicalPartnerKey?.let { updates[it] }
+              ?: canonicalNewsKey?.let { updates[it] }
           when {
             !manual.isNullOrBlank() -> ch.copy(streamUrl = manual)
             !fresh.isNullOrBlank() && fresh != ch.streamUrl -> ch.copy(streamUrl = fresh)
@@ -420,20 +499,30 @@ class PlaylistRepository(private val context: Context) {
   private fun applyChannelOverrides(data: PlaylistData): PlaylistData {
     val discovered = getDiscoveredSnrtUrls()
     val overrides = getChannelOverrides()
-    if (discovered.isEmpty() && overrides.isEmpty()) return data
-    return data.copy(
-      channels =
+    val categoryOrders = getCategoryChannelOrders()
+
+    val updatedChannels =
+      if (discovered.isEmpty() && overrides.isEmpty()) {
+        data.channels
+      } else {
         data.channels.map { ch ->
           val manualOverride = overrides[ch.id]
+          val canonicalPartnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(ch)
           val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
-          val autoDiscovered = discovered[ch.id] ?: canonicalNewsKey?.let { discovered[it] }
+          val autoDiscovered =
+            discovered[ch.id]
+              ?: canonicalPartnerKey?.let { discovered[it] }
+              ?: canonicalNewsKey?.let { discovered[it] }
           when {
             !manualOverride.isNullOrBlank() -> ch.copy(streamUrl = manualOverride)
             !autoDiscovered.isNullOrBlank() -> ch.copy(streamUrl = autoDiscovered)
             else -> ch
           }
         }
-    )
+      }
+
+    val orderedChannels = applyCategoryChannelOrders(updatedChannels, categoryOrders)
+    return data.copy(channels = orderedChannels)
   }
 
   // --- Loading & Parsing ---
@@ -486,7 +575,8 @@ class PlaylistRepository(private val context: Context) {
         applyChannelOverrides(normalized)
       } catch (t: Throwable) {
         AppLogger.logError("loadBundledPlaylist", t)
-        PlaylistData(updatedAt = "", epgUrl = "", channels = INSTANT_FALLBACK_CHANNELS)
+        val fallback = PlaylistData(updatedAt = "", epgUrl = "", channels = INSTANT_FALLBACK_CHANNELS)
+        applyChannelOverrides(fallback)
       }
     }
 
@@ -928,6 +1018,8 @@ class PlaylistRepository(private val context: Context) {
         "TamazightTV.ma" to listOf("TamazightTV.ma", "Tamazight.ma", "snrt_tamazight"),
         "Athaqafia.ma" to listOf("Athaqafia.ma", "Arrabiaa.ma", "AlThaqafia.ma", "snrt_athaqafia"),
         "Assadissa.ma" to listOf("Assadissa.ma", "AlSadissa.ma", "snrt_assadissa"),
+        "2M.ma" to listOf("2M.ma", "2MMonde.ma", "2MMaroc.ma", "ma_2m"),
+        "Medi1TV.ma" to listOf("Medi1TV.ma", "Medi1TVArabic.ma", "Medi1TVMaghreb.ma", "ma_medi1tv"),
       )
 
     val BUILT_IN_SNRT_CHANNELS: List<Channel> =
@@ -1032,6 +1124,41 @@ class PlaylistRepository(private val context: Context) {
         ),
       )
 
+    val BUILT_IN_MOROCCAN_PARTNER_CHANNELS: List<Channel> =
+      listOf(
+        Channel(
+          number = 18,
+          id = "ma_2m",
+          nameAr = "دوزيم 2M",
+          nameEn = "2M TV",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/2M_TV_logo.png?width=320",
+          streamUrl = com.example.player.MoroccanPartnerResolver.CANONICAL_2M_PRIMARY,
+          backupStreamUrl = com.example.player.MoroccanPartnerResolver.CANONICAL_2M_BACKUP,
+          programTitle = "البرامج والأخبار المغربية على دوزيم",
+          epgId = "2M.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+        Channel(
+          number = 19,
+          id = "ma_medi1tv",
+          nameAr = "ميدي 1 تيفي",
+          nameEn = "Medi1 TV",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Medi_1_TV_logo.png?width=320",
+          streamUrl = com.example.player.MoroccanPartnerResolver.CANONICAL_MEDI1TV_PRIMARY,
+          backupStreamUrl = com.example.player.MoroccanPartnerResolver.CANONICAL_MEDI1TV_BACKUP,
+          programTitle = "الأخبار المغاربية والدولية المباشرة",
+          epgId = "Medi1TV.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+      )
+
+    val ALL_BUILT_IN_MOROCCAN_CHANNELS: List<Channel> =
+      BUILT_IN_SNRT_CHANNELS + BUILT_IN_MOROCCAN_PARTNER_CHANNELS
+
     private val BASE_NEWS_CHANNELS: List<Channel> =
       listOf(
         Channel(
@@ -1102,19 +1229,96 @@ class PlaylistRepository(private val context: Context) {
       )
 
     val INSTANT_FALLBACK_CHANNELS: List<Channel> =
-      (BASE_NEWS_CHANNELS + BUILT_IN_SNRT_CHANNELS).mapIndexed { index, ch ->
+      (BASE_NEWS_CHANNELS + ALL_BUILT_IN_MOROCCAN_CHANNELS).mapIndexed { index, ch ->
         ch.copy(number = index + 1)
       }
 
+    fun normalizeCategoryKey(raw: String): String {
+      val trimmed = raw.trim()
+      return when {
+        trimmed.equals(CATEGORY_NEWS, ignoreCase = true) ||
+          trimmed.equals("الأخبار", ignoreCase = true) ||
+          trimmed.equals("actualités", ignoreCase = true) -> CATEGORY_NEWS
+        trimmed.equals(CATEGORY_SNRT_MAROC, ignoreCase = true) ||
+          trimmed.equals("snrt", ignoreCase = true) ||
+          trimmed.equals("maroc", ignoreCase = true) ||
+          trimmed.equals("moroccan tv", ignoreCase = true) ||
+          trimmed.equals("chaînes maroc", ignoreCase = true) ||
+          trimmed.equals("القنوات المغربية", ignoreCase = true) -> CATEGORY_SNRT_MAROC
+        else -> trimmed
+      }
+    }
+
+    fun preferredOrderKey(channel: Channel): String {
+      val epg = channel.epgId.trim().lowercase(Locale.US)
+      val id = channel.id.trim().lowercase(Locale.US)
+      return if (epg.isNotEmpty() && epg != id) "epg:$epg" else "id:$id"
+    }
+
+    fun stableOrderKeysFor(channel: Channel): Set<String> {
+      val set = LinkedHashSet<String>()
+      val id = channel.id.trim().lowercase(Locale.US)
+      val epg = channel.epgId.trim().lowercase(Locale.US)
+      if (id.isNotEmpty()) {
+        set.add("id:$id")
+        set.add(id)
+      }
+      if (epg.isNotEmpty()) {
+        set.add("epg:$epg")
+        set.add(epg)
+      }
+      return set
+    }
+
+    fun applyCategoryChannelOrders(
+      channels: List<Channel>,
+      customOrders: Map<String, List<String>>,
+    ): List<Channel> {
+      if (channels.isEmpty() || customOrders.isEmpty()) return channels
+
+      val normalizedOrders =
+        customOrders.entries.associate { (k, v) -> normalizeCategoryKey(k).lowercase(Locale.US) to v }
+
+      val categoriesOrder =
+        channels
+          .map { normalizeCategoryKey(it.category) }
+          .distinctBy { it.lowercase(Locale.US) }
+
+      val byCategory =
+        channels.groupBy { normalizeCategoryKey(it.category).lowercase(Locale.US) }
+
+      val reordered = ArrayList<Channel>(channels.size)
+      categoriesOrder.forEach { cat ->
+        val catKey = cat.lowercase(Locale.US)
+        val group = byCategory[catKey].orEmpty()
+        val desiredOrder = normalizedOrders[catKey]
+        if (desiredOrder.isNullOrEmpty()) {
+          reordered.addAll(group)
+        } else {
+          val remaining = group.toMutableList()
+          desiredOrder.forEach { targetKey ->
+            val normTarget = targetKey.trim().lowercase(Locale.US)
+            val idx = remaining.indexOfFirst { ch -> normTarget in stableOrderKeysFor(ch) }
+            if (idx >= 0) {
+              reordered.add(remaining.removeAt(idx))
+            }
+          }
+          reordered.addAll(remaining)
+        }
+      }
+
+      return reordered.mapIndexed { idx, ch -> ch.copy(number = idx + 1) }
+    }
+
     fun ensureBuiltInSnrtChannels(data: PlaylistData): PlaylistData {
-      val snrtById = BUILT_IN_SNRT_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
-      val snrtByEpg = BUILT_IN_SNRT_CHANNELS.associateBy { it.epgId.trim().lowercase(Locale.US) }
+      val moroccanById = ALL_BUILT_IN_MOROCCAN_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
+      val moroccanByEpg = ALL_BUILT_IN_MOROCCAN_CHANNELS.associateBy { it.epgId.trim().lowercase(Locale.US) }
 
       val upgradedExisting =
         data.channels.map { existing ->
           val canonical =
-            snrtById[existing.id.trim().lowercase(Locale.US)]
-              ?: snrtByEpg[existing.epgId.trim().lowercase(Locale.US)]
+            moroccanById[existing.id.trim().lowercase(Locale.US)]
+              ?: moroccanByEpg[existing.epgId.trim().lowercase(Locale.US)]
           if (canonical != null) {
             val hasBrokenSnrtStream =
               existing.streamUrl.contains("live.snrtlive.ma", ignoreCase = true) ||
@@ -1180,16 +1384,16 @@ class PlaylistRepository(private val context: Context) {
           .filter { it.isNotEmpty() }
           .toSet()
 
-      val missingSnrt =
-        BUILT_IN_SNRT_CHANNELS.filter { snrt ->
-          val normUrl = normalizeStreamUrl(snrt.streamUrl)
-          val normId = snrt.id.trim().lowercase(Locale.US)
-          val normEpg = snrt.epgId.trim().lowercase(Locale.US)
+      val missingMoroccan =
+        ALL_BUILT_IN_MOROCCAN_CHANNELS.filter { ch ->
+          val normUrl = normalizeStreamUrl(ch.streamUrl)
+          val normId = ch.id.trim().lowercase(Locale.US)
+          val normEpg = ch.epgId.trim().lowercase(Locale.US)
           normUrl !in existingUrls && normId !in existingIds && normEpg !in existingIds
         }
 
       val merged =
-        (upgradedExisting + missingSnrt).mapIndexed { idx, channel ->
+        (upgradedExisting + missingMoroccan).mapIndexed { idx, channel ->
           channel.copy(number = idx + 1)
         }
       return data.copy(channels = merged)
@@ -1219,13 +1423,26 @@ class PlaylistRepository(private val context: Context) {
     }
 
     fun snrtHourlyTitles(channel: Channel, language: AppLanguage): List<String>? {
-      val isSnrt =
+      val isMoroccan =
         channel.id.startsWith("snrt_") ||
+          channel.id.startsWith("ma_") ||
           channel.category.equals(CATEGORY_SNRT_MAROC, ignoreCase = true) ||
           channel.streamUrl.contains("snrtlive.ma", ignoreCase = true)
-      if (!isSnrt) return null
+      if (!isMoroccan) return null
 
       return when (channel.id) {
+        "ma_2m" ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("الظهيرة الإخبارية", "المجلة المغربية", "النشرة المسائية دوزيم", "برامج ومسلسلات دوزيم", "البث المباشر للقناة الثانية 2M")
+            AppLanguage.FRENCH -> listOf("Journal de 2M", "Grand Angle", "Le JT du Soir", "Culture et Société", "2M Maroc En Direct")
+            AppLanguage.ENGLISH -> listOf("2M Midday News", "Morocco Magazine", "2M Evening Bulletin", "Culture & Society", "2M TV Live Broadcast")
+          }
+        "ma_medi1tv" ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("حصاد ميدي 1 تيفي", "ملف للنقاش المغاربي", "نشرة الأخبار الاقتصادية", "أفريقيا والمغرب اليوم", "مباشر ميدي 1 تيفي")
+            AppLanguage.FRENCH -> listOf("Le Grand Journal Medi1TV", "Débat Maghreb", "Économie & Marchés", "Afrique et Maroc", "Medi1TV En Direct")
+            AppLanguage.ENGLISH -> listOf("Medi1TV News Harvest", "Maghreb Debate", "Economic Desk", "Africa & Morocco Today", "Medi1TV Live")
+          }
         "snrt_arryadia" ->
           when (language) {
             AppLanguage.ARABIC -> listOf("موجز الأخبار الرياضية", "ستوديو البطولة الاحترافية", "ملخص الملاعب المغربية", "تحليل دوري أبطال أفريقيا", "الرياضة اليوم مباشرة")

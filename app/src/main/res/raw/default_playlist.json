@@ -2,8 +2,8 @@
   "app": "Mubasher TV",
   "updated_at": "2026-12-02T03:30:00Z",
   "epg_url": "",
-  "online_count": 17,
-  "total_count": 17,
+  "online_count": 19,
+  "total_count": 19,
   "channels": [
     {
       "number": 1,
@@ -239,6 +239,34 @@
       "backup_stream_url": "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/assadissa/hls_snrt/index.m3u8",
       "program_title": "تلاوات قرآنية وبرامج دينية",
       "epg_id": "Assadissa.ma",
+      "category": "SNRT Maroc",
+      "country": "MA",
+      "status": "online"
+    },
+    {
+      "number": 18,
+      "id": "ma_2m",
+      "name_ar": "دوزيم 2M",
+      "name_en": "2M TV",
+      "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/2M_TV_logo.png?width=320",
+      "stream_url": "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8",
+      "backup_stream_url": "https://cdn-globecast.akamaized.net/live/eds/2m_monde/hls_video_ts_tuhawxpiemz257adfc/2m_monde.m3u8",
+      "program_title": "البرامج والأخبار المغربية على دوزيم",
+      "epg_id": "2M.ma",
+      "category": "SNRT Maroc",
+      "country": "MA",
+      "status": "online"
+    },
+    {
+      "number": 19,
+      "id": "ma_medi1tv",
+      "name_ar": "ميدي 1 تيفي",
+      "name_en": "Medi1 TV",
+      "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/Medi_1_TV_logo.png?width=320",
+      "stream_url": "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8",
+      "backup_stream_url": "https://streaming1.medi1tv.com/live/smil:medi1ar.smil/playlist.m3u8",
+      "program_title": "الأخبار المغاربية والدولية المباشرة",
+      "epg_id": "Medi1TV.ma",
       "category": "SNRT Maroc",
       "country": "MA",
       "status": "online"

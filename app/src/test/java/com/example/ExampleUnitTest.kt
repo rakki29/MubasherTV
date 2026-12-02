@@ -9,6 +9,7 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.EpgProgram
 import com.example.model.PlaylistData
+import com.example.player.MoroccanPartnerResolver
 import com.example.player.NewsStreamResolver
 import com.example.player.SnrtStreamResolver
 import com.example.player.SnrtTokenStore
@@ -158,15 +159,15 @@ class ExampleUnitTest {
       PlaylistRepository.ensureBuiltInSnrtChannels(
         PlaylistData(updatedAt = "12:00", epgUrl = "", channels = listOf(newsCh, staleSnrt))
       )
-    assertEquals(8, mergedOnce.channels.size)
-    assertEquals((1..8).toList(), mergedOnce.channels.map { it.number })
+    assertEquals(10, mergedOnce.channels.size)
+    assertEquals((1..10).toList(), mergedOnce.channels.map { it.number })
     val upgradedAoula = mergedOnce.channels.first { it.id == "snrt_al_aoula" }
     assertTrue(upgradedAoula.streamUrl.contains("easybroadcast.io"))
     assertFalse(upgradedAoula.logoUrl.contains("assets/img/channels"))
     assertEquals(PlaylistRepository.CATEGORY_SNRT_MAROC, upgradedAoula.category)
 
     val mergedTwice = PlaylistRepository.ensureBuiltInSnrtChannels(mergedOnce)
-    assertEquals(8, mergedTwice.channels.size)
+    assertEquals(10, mergedTwice.channels.size)
   }
 
   @Test
@@ -180,13 +181,15 @@ class ExampleUnitTest {
     assertTrue(CategoryKeys.NEWS in state.availableCategories)
     assertTrue(CategoryKeys.SNRT_MAROC in state.availableCategories)
     assertEquals(5, state.sidebarChannels.size)
-    assertTrue(state.sidebarChannels.none { it.id.startsWith("snrt_") })
+    assertTrue(state.sidebarChannels.none { it.id.startsWith("snrt_") || it.id.startsWith("ma_") })
 
     val snrtOnlyState = state.copy(selectedCategory = CategoryKeys.SNRT_MAROC)
-    assertEquals(7, snrtOnlyState.sidebarChannels.size)
+    assertEquals(9, snrtOnlyState.sidebarChannels.size)
     assertTrue(
       snrtOnlyState.sidebarChannels.all { it.category == PlaylistRepository.CATEGORY_SNRT_MAROC }
     )
+    assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_2m" })
+    assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_medi1tv" })
   }
 
   @Test
@@ -399,5 +402,89 @@ class ExampleUnitTest {
     val f24Out = upgraded.channels.first { it.epgId == "France24Arabic.fr" }
     assertEquals(NewsStreamResolver.BBC_CANONICAL_PRIMARY, bbcOut.streamUrl)
     assertEquals(NewsStreamResolver.FRANCE24_CANONICAL_PRIMARY, f24Out.streamUrl)
+    assertTrue(upgraded.channels.any { it.id == "ma_2m" })
+    assertTrue(upgraded.channels.any { it.id == "ma_medi1tv" })
+  }
+
+  @Test
+  fun moroccanPartnerResolverExtracts2mMedi1AndHyphenatedTokenKeys() {
+    SnrtTokenStore.clearAll()
+
+    val twoMChannel = PlaylistRepository.BUILT_IN_MOROCCAN_PARTNER_CHANNELS.first { it.id == "ma_2m" }
+    val medi1Channel = PlaylistRepository.BUILT_IN_MOROCCAN_PARTNER_CHANNELS.first { it.id == "ma_medi1tv" }
+    assertEquals(MoroccanPartnerResolver.KEY_2M, MoroccanPartnerResolver.canonicalKeyFor(twoMChannel))
+    assertEquals(MoroccanPartnerResolver.KEY_MEDI1TV, MoroccanPartnerResolver.canonicalKeyFor(medi1Channel))
+    // Ensure Medi1TV routes through MoroccanPartnerResolver (medi1tv.com Referer) and not SnrtStreamResolver
+    assertFalse(SnrtStreamResolver.isSnrtOrEasyBroadcast(medi1Channel))
+
+    val hyphenUrl = "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8"
+    assertEquals("83_medi1tv-arabic_g90v4ec", SnrtTokenStore.extractStreamKey(hyphenUrl))
+    SnrtTokenStore.putTokenQuery(hyphenUrl, "token=m1tok&expires=1893456000")
+    assertEquals(
+      "token=m1tok&expires=1893456000",
+      SnrtTokenStore.getTokenQueryFor("https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/tracks-v1a1/mono.m3u8"),
+    )
+
+    val twoMHtml =
+      """
+      <script>window.liveConfig = {"hls": "https:\/\/cdnamd-hls-globecast.akamaized.net\/live\/ramdisk\/2m_monde\/hls_video_ts\/2m_monde.m3u8"};</script>
+      <iframe src="https://www.dailymotion.com/embed/video/x842mlive"></iframe>
+      """.trimIndent()
+    val twoMHints = MoroccanPartnerResolver.extract2mPageHints(twoMHtml)
+    assertEquals(
+      listOf("https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8"),
+      twoMHints.directM3u8s,
+    )
+    assertEquals(listOf("x842mlive"), twoMHints.dailymotionIds)
+
+    val medi1Html =
+      """
+      <script>player.setup({streamId: "83_medi1tv-arabic_g90v4ec", backup: "https:\/\/streaming1.medi1tv.com\/live\/smil:medi1ar.smil\/playlist.m3u8"});</script>
+      """.trimIndent()
+    val medi1Hints = MoroccanPartnerResolver.extractMedi1PageHints(medi1Html)
+    assertTrue(
+      "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8" in
+        medi1Hints.directM3u8s
+    )
+    assertTrue(
+      "https://streaming1.medi1tv.com/live/smil:medi1ar.smil/playlist.m3u8" in
+        medi1Hints.directM3u8s
+    )
+
+    val m3u =
+      """
+      #EXTM3U
+      #EXTINF:-1 tvg-id="2M.ma",2M Monde
+      https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8
+      #EXTINF:-1 tvg-id="Medi1TV.ma",Medi1 TV
+      https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8
+      """.trimIndent()
+    val parsed = MoroccanPartnerResolver.parsePartnerUpdatesFromM3u(m3u)
+    assertEquals(1, parsed[MoroccanPartnerResolver.KEY_2M]?.size)
+    assertTrue((parsed[MoroccanPartnerResolver.KEY_MEDI1TV]?.size ?: 0) >= 1)
+  }
+
+  @Test
+  fun applyCategoryChannelOrdersReordersIndependentlyPerCategory() {
+    val initial = PlaylistRepository.INSTANT_FALLBACK_CHANNELS
+    val customOrders =
+      mapOf(
+        PlaylistRepository.CATEGORY_SNRT_MAROC to listOf("epg:2m.ma", "epg:medi1tv.ma", "epg:arryadia.ma"),
+        PlaylistRepository.CATEGORY_NEWS to listOf("epg:bbcnewsarabic.uk", "epg:france24arabic.fr"),
+      )
+
+    val reordered = PlaylistRepository.applyCategoryChannelOrders(initial, customOrders)
+    assertEquals(initial.size, reordered.size)
+    assertEquals((1..initial.size).toList(), reordered.map { it.number })
+
+    val newsOrdered = reordered.filter { it.category == PlaylistRepository.CATEGORY_NEWS }
+    assertEquals("france24_ar", newsOrdered[0].id)
+    assertEquals("aljazeera_ar", newsOrdered[1].id)
+
+    val marocOrdered = reordered.filter { it.category == PlaylistRepository.CATEGORY_SNRT_MAROC }
+    assertEquals("ma_2m", marocOrdered[0].id)
+    assertEquals("ma_medi1tv", marocOrdered[1].id)
+    assertEquals("snrt_arryadia", marocOrdered[2].id)
+    assertEquals(9, marocOrdered.size)
   }
 }

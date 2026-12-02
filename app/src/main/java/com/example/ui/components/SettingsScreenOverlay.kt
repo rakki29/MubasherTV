@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +73,7 @@ import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
 import com.example.model.DpadUpDownAction
 import com.example.model.OkButtonAction
+import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
@@ -87,6 +90,7 @@ import kotlinx.coroutines.delay
 
 enum class SettingsTab {
   LANGUAGE,
+  CHANNELS,
   PLAYLISTS,
   REMOTE,
   DIAGNOSTICS,
@@ -97,6 +101,8 @@ fun SettingsScreenOverlay(
   visible: Boolean,
   state: MubasherUiState,
   onSelectLanguage: (AppLanguage) -> Unit,
+  onMoveChannelInCategory: (String, String, Int) -> Unit,
+  onResetCategoryOrder: (String) -> Unit,
   onUpdateActivePlaylistUrl: (String) -> Boolean,
   onAddCustomPlaylist: (String, String) -> Boolean,
   onSwitchPlaylist: (String) -> Unit,
@@ -213,7 +219,7 @@ fun SettingsScreenOverlay(
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Row(
-              modifier = Modifier.fillMaxWidth().focusGroup(),
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               SettingsTabChip(
@@ -222,28 +228,35 @@ fun SettingsScreenOverlay(
                 selected = activeTab == SettingsTab.LANGUAGE,
                 focusRequester = firstTabFocusRequester,
                 onClick = { activeTab = SettingsTab.LANGUAGE },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_language"),
+              )
+              SettingsTabChip(
+                label = strings.settingsTabChannels,
+                iconPainter = painterResource(R.drawable.ic_reorder),
+                selected = activeTab == SettingsTab.CHANNELS,
+                onClick = { activeTab = SettingsTab.CHANNELS },
+                modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_channels"),
               )
               SettingsTabChip(
                 label = strings.settingsTabPlaylists,
                 iconPainter = painterResource(R.drawable.ic_playlist_play),
                 selected = activeTab == SettingsTab.PLAYLISTS,
                 onClick = { activeTab = SettingsTab.PLAYLISTS },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_playlists"),
               )
               SettingsTabChip(
                 label = strings.settingsTabRemote,
                 iconPainter = painterResource(R.drawable.ic_remote),
                 selected = activeTab == SettingsTab.REMOTE,
                 onClick = { activeTab = SettingsTab.REMOTE },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_remote"),
               )
               SettingsTabChip(
                 label = strings.settingsTabDiagnostics,
                 iconPainter = painterResource(R.drawable.ic_bug_report),
                 selected = activeTab == SettingsTab.DIAGNOSTICS,
                 onClick = { activeTab = SettingsTab.DIAGNOSTICS },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_diagnostics"),
               )
             }
 
@@ -251,6 +264,8 @@ fun SettingsScreenOverlay(
               activeTab = activeTab,
               state = state,
               onSelectLanguage = onSelectLanguage,
+              onMoveChannelInCategory = onMoveChannelInCategory,
+              onResetCategoryOrder = onResetCategoryOrder,
               onUpdateActivePlaylistUrl = onUpdateActivePlaylistUrl,
               onAddCustomPlaylist = onAddCustomPlaylist,
               onSwitchPlaylist = onSwitchPlaylist,
@@ -291,6 +306,13 @@ fun SettingsScreenOverlay(
                 testTag = "settings_tab_language",
               )
               SettingsSidebarItem(
+                label = strings.settingsTabChannels,
+                iconPainter = painterResource(R.drawable.ic_reorder),
+                selected = activeTab == SettingsTab.CHANNELS,
+                onClick = { activeTab = SettingsTab.CHANNELS },
+                testTag = "settings_tab_channels",
+              )
+              SettingsSidebarItem(
                 label = strings.settingsTabPlaylists,
                 iconPainter = painterResource(R.drawable.ic_playlist_play),
                 selected = activeTab == SettingsTab.PLAYLISTS,
@@ -317,6 +339,8 @@ fun SettingsScreenOverlay(
               activeTab = activeTab,
               state = state,
               onSelectLanguage = onSelectLanguage,
+              onMoveChannelInCategory = onMoveChannelInCategory,
+              onResetCategoryOrder = onResetCategoryOrder,
               onUpdateActivePlaylistUrl = onUpdateActivePlaylistUrl,
               onAddCustomPlaylist = onAddCustomPlaylist,
               onSwitchPlaylist = onSwitchPlaylist,
@@ -355,6 +379,8 @@ private fun SettingsContentContainer(
   activeTab: SettingsTab,
   state: MubasherUiState,
   onSelectLanguage: (AppLanguage) -> Unit,
+  onMoveChannelInCategory: (String, String, Int) -> Unit,
+  onResetCategoryOrder: (String) -> Unit,
   onUpdateActivePlaylistUrl: (String) -> Boolean,
   onAddCustomPlaylist: (String, String) -> Boolean,
   onSwitchPlaylist: (String) -> Unit,
@@ -386,6 +412,14 @@ private fun SettingsContentContainer(
         )
       }
 
+      SettingsTab.CHANNELS -> {
+        ChannelOrderSettingsSection(
+          state = state,
+          onMoveChannelInCategory = onMoveChannelInCategory,
+          onResetCategoryOrder = onResetCategoryOrder,
+        )
+      }
+
       SettingsTab.PLAYLISTS -> {
         PlaylistsSettingsSection(
           state = state,
@@ -412,6 +446,260 @@ private fun SettingsContentContainer(
           onRefreshPlaylist = onRefreshPlaylist,
           onOpenDebugLog = onOpenDebugLog,
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ChannelOrderSettingsSection(
+  state: MubasherUiState,
+  onMoveChannelInCategory: (String, String, Int) -> Unit,
+  onResetCategoryOrder: (String) -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
+
+  val categories =
+    remember(state.channels) {
+      state.channels
+        .map { CategoryKeys.normalize(it.category) }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+    }
+
+  var selectedCategory by
+    remember(categories) {
+      val currentCat = CategoryKeys.normalize(state.selectedCategory)
+      val initial =
+        categories.firstOrNull { it.equals(currentCat, ignoreCase = true) }
+          ?: categories.firstOrNull().orEmpty()
+      mutableStateOf(initial)
+    }
+
+  val activeCategory =
+    categories.firstOrNull { it.equals(selectedCategory, ignoreCase = true) }
+      ?: categories.firstOrNull().orEmpty()
+
+  Text(
+    text = strings.channelOrderTitle,
+    style = MaterialTheme.typography.titleLarge,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.channelOrderDesc,
+    style = MaterialTheme.typography.bodyMedium,
+    color = BroadcastTextSecondary,
+  )
+
+  if (categories.isNotEmpty()) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        categories.forEach { categoryKey ->
+          val isSelected = categoryKey.equals(activeCategory, ignoreCase = true)
+          var chipFocused by remember { mutableStateOf(false) }
+          val label =
+            when {
+              categoryKey.equals(CategoryKeys.NEWS, ignoreCase = true) -> strings.newsCategory
+              categoryKey.equals(CategoryKeys.SNRT_MAROC, ignoreCase = true) ->
+                strings.snrtMarocCategory
+              else -> categoryKey
+            }
+          Surface(
+            onClick = { selectedCategory = categoryKey },
+            shape = RoundedCornerShape(12.dp),
+            color =
+              when {
+                chipFocused -> BroadcastCardFocused
+                isSelected -> BroadcastCrimson.copy(alpha = 0.24f)
+                else -> BroadcastSurfaceElevated
+              },
+            border =
+              BorderStroke(
+                width = if (chipFocused || isSelected) 1.5.dp else 1.dp,
+                color =
+                  if (chipFocused) BroadcastOrange
+                  else if (isSelected) BroadcastCrimson
+                  else BroadcastBorder,
+              ),
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .onFocusChanged { chipFocused = it.isFocused }
+                .testTag("order_category_${categoryKey.lowercase().replace(' ', '_')}"),
+          ) {
+            Text(
+              text = label,
+              style = MaterialTheme.typography.labelMedium,
+              color = if (chipFocused || isSelected) Color.White else BroadcastTextPrimary,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+          }
+        }
+      }
+
+      var resetFocused by remember { mutableStateOf(false) }
+      OutlinedButton(
+        onClick = { onResetCategoryOrder(activeCategory) },
+        border = BorderStroke(1.5.dp, if (resetFocused) BroadcastOrange else BroadcastBorder),
+        modifier =
+          Modifier
+            .minimumInteractiveComponentSize()
+            .onFocusChanged { resetFocused = it.isFocused }
+            .testTag("reset_category_order_button"),
+      ) {
+        Icon(
+          painterResource(R.drawable.ic_restart_alt),
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(text = strings.resetOrderButton, color = Color.White)
+      }
+    }
+
+    HorizontalDivider(color = BroadcastBorder)
+
+    val categoryChannels =
+      remember(state.channels, activeCategory) {
+        state.channels.filter {
+          CategoryKeys.normalize(it.category).equals(activeCategory, ignoreCase = true)
+        }
+      }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      categoryChannels.forEachIndexed { idx, ch ->
+        key(ch.id) {
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BroadcastSurfaceElevated.copy(alpha = 0.78f))
+                .border(1.dp, BroadcastBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("order_channel_row_${ch.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .size(30.dp)
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(BroadcastSurface),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "${idx + 1}",
+                style = MaterialTheme.typography.labelMedium,
+                color = BroadcastOrange,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+
+            ChannelLogoBadge(
+              logoUrl = ch.logoUrl,
+              channelName = ch.displayName(language),
+              size = 34.dp,
+              isCircular = true,
+            )
+
+            Text(
+              text = ch.displayName(language),
+              style = MaterialTheme.typography.bodyLarge,
+              color = BroadcastTextPrimary,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+
+            val canMoveUp = idx > 0
+            var upFocused by remember { mutableStateOf(false) }
+            Surface(
+              onClick = { onMoveChannelInCategory(activeCategory, ch.id, -1) },
+              enabled = canMoveUp,
+              shape = RoundedCornerShape(10.dp),
+              color =
+                when {
+                  upFocused -> BroadcastCardFocused
+                  canMoveUp -> BroadcastSurface
+                  else -> BroadcastSurface.copy(alpha = 0.35f)
+                },
+              border =
+                BorderStroke(
+                  width = if (upFocused) 1.5.dp else 1.dp,
+                  color =
+                    if (upFocused) BroadcastOrange
+                    else if (canMoveUp) BroadcastBorder
+                    else BroadcastBorder.copy(alpha = 0.35f),
+                ),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .size(48.dp)
+                  .onFocusChanged { upFocused = it.isFocused }
+                  .testTag("move_up_${ch.id}"),
+            ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                  painter = painterResource(R.drawable.ic_arrow_up),
+                  contentDescription = strings.moveUpContentDesc,
+                  tint = if (canMoveUp) Color.White else BroadcastTextSecondary.copy(alpha = 0.35f),
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+            }
+
+            val canMoveDown = idx < categoryChannels.lastIndex
+            var downFocused by remember { mutableStateOf(false) }
+            Surface(
+              onClick = { onMoveChannelInCategory(activeCategory, ch.id, +1) },
+              enabled = canMoveDown,
+              shape = RoundedCornerShape(10.dp),
+              color =
+                when {
+                  downFocused -> BroadcastCardFocused
+                  canMoveDown -> BroadcastSurface
+                  else -> BroadcastSurface.copy(alpha = 0.35f)
+                },
+              border =
+                BorderStroke(
+                  width = if (downFocused) 1.5.dp else 1.dp,
+                  color =
+                    if (downFocused) BroadcastOrange
+                    else if (canMoveDown) BroadcastBorder
+                    else BroadcastBorder.copy(alpha = 0.35f),
+                ),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .size(48.dp)
+                  .onFocusChanged { downFocused = it.isFocused }
+                  .testTag("move_down_${ch.id}"),
+            ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                  painter = painterResource(R.drawable.ic_arrow_down),
+                  contentDescription = strings.moveDownContentDesc,
+                  tint = if (canMoveDown) Color.White else BroadcastTextSecondary.copy(alpha = 0.35f),
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+            }
+          }
+        }
       }
     }
   }

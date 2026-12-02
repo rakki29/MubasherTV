@@ -277,7 +277,40 @@ class MubasherPlayerManager(
         return
       }
 
-      if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
+      if (MoroccanPartnerResolver.needsDynamicResolution(channel)) {
+        _status.value = PlaybackStatus.Buffering
+        _telemetry.value =
+          StreamTelemetry(streamUrl = targetUrl, bufferStateLabel = "Resolving Moroccan official stream...")
+        AppLogger.log("Resolving official stream for #${channel.number} ${channel.nameEn}...")
+        resolveJob =
+          scope.launch {
+            try {
+              val resolved =
+                withTimeoutOrNull(9_000L) {
+                  MoroccanPartnerResolver.resolveStream(channel, okHttpClient, forceRefresh = false)
+                }
+              if (tuneGeneration != expectedGen || currentChannel?.id != channel.id) {
+                return@launch
+              }
+              if (resolved != null) {
+                resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
+                resolvedBackupUrl = resolved.fallbackUrl
+                if (resolved.discoveredBaseUrl.isNotBlank() &&
+                  resolved.discoveredBaseUrl != channel.streamUrl
+                ) {
+                  onSnrtSourceDiscovered?.invoke(channel.id, resolved.discoveredBaseUrl)
+                }
+              }
+              AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $resolvedPrimaryUrl")
+              startStreamInternal(resolvedPrimaryUrl)
+            } catch (t: Throwable) {
+              if (tuneGeneration == expectedGen && currentChannel?.id == channel.id) {
+                AppLogger.logError("resolvePartnerStream(${channel.nameEn})", t)
+                startStreamInternal(targetUrl)
+              }
+            }
+          }
+      } else if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
         _status.value = PlaybackStatus.Buffering
         _telemetry.value =
           StreamTelemetry(streamUrl = targetUrl, bufferStateLabel = "Acquiring SNRT stream token...")
@@ -355,7 +388,9 @@ class MubasherPlayerManager(
 
   fun retryCurrent() {
     val channel = currentChannel ?: return
-    if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
+    if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel) ||
+      channel.streamUrl.contains("easybroadcast.io", ignoreCase = true)
+    ) {
       SnrtTokenStore.clearFor(channel.streamUrl)
     }
     playChannel(channel)
@@ -704,6 +739,23 @@ class MubasherPlayerManager(
             val url =
               if (activeUrlIndex == 1 && backup.isNotEmpty()) {
                 backup
+              } else if (MoroccanPartnerResolver.needsDynamicResolution(channel)) {
+                val refreshed =
+                  withTimeoutOrNull(9_000L) {
+                    MoroccanPartnerResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
+                  }
+                if (refreshed != null) {
+                  resolvedPrimaryUrl = refreshed.primaryUrl
+                  resolvedBackupUrl = refreshed.fallbackUrl
+                  if (refreshed.discoveredBaseUrl.isNotBlank() &&
+                    refreshed.discoveredBaseUrl != channel.streamUrl
+                  ) {
+                    onSnrtSourceDiscovered?.invoke(channel.id, refreshed.discoveredBaseUrl)
+                  }
+                  refreshed.primaryUrl.ifBlank { backup }
+                } else {
+                  backup.ifBlank { channel.streamUrl }
+                }
               } else if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
                 val refreshed =
                   withTimeoutOrNull(9_000L) {

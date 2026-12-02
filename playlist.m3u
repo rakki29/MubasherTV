@@ -33,3 +33,7 @@ https://cdn.live.easybroadcast.io/abr_corp/73_tamazight_tccybxt/playlist_dvr.m3u
 https://cdn.live.easybroadcast.io/abr_corp/73_arrabia_hthcj4p/playlist_dvr.m3u8
 #EXTINF:-1 tvg-id="Assadissa.ma" tvg-name="السادسة (Assadissa)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/7/7e/Assadissa.png" group-title="SNRT Maroc",السادسة (Assadissa)
 https://cdn.live.easybroadcast.io/abr_corp/73_assadissa_7b7u5n1/playlist_dvr.m3u8
+#EXTINF:-1 tvg-id="2M.ma" tvg-name="دوزيم 2M (2M TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/2M_TV_logo.png?width=320" group-title="SNRT Maroc",دوزيم 2M (2M TV)
+https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8
+#EXTINF:-1 tvg-id="Medi1TV.ma" tvg-name="ميدي 1 تيفي (Medi1 TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Medi_1_TV_logo.png?width=320" group-title="SNRT Maroc",ميدي 1 تيفي (Medi1 TV)
+https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8

@@ -20,6 +20,7 @@ object AppConstants {
   const val KEY_DEFAULT_PLAYLIST_URL_OVERRIDE = "default_playlist_url_override"
   const val KEY_CUSTOM_PLAYLISTS_JSON = "custom_playlists_json"
   const val KEY_CHANNEL_OVERRIDES_JSON = "channel_overrides_json"
+  const val KEY_CATEGORY_CHANNEL_ORDER_JSON = "category_channel_order_json"
   const val KEY_SNRT_DISCOVERED_URLS_JSON = "snrt_discovered_urls_json"
   const val KEY_SNRT_LAST_SYNC_MS = "snrt_last_sync_ms"
   const val KEY_CACHED_PLAYLIST_RAW = "cached_playlist_raw_"

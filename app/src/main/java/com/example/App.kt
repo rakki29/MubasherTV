@@ -57,17 +57,31 @@ class App : Application(), ImageLoaderFactory {
             .header("Accept-Language", "ar,fr;q=0.9,en-US;q=0.8,en;q=0.7")
 
         val hasExplicitReferer = original.header("Referer") != null
-        val needsSnrtHeaders =
-          host.endsWith("snrtlive.ma") ||
-            host.endsWith("easybroadcast.io") ||
+        val needsMedi1Headers =
+          host.endsWith("medi1tv.com") ||
+            urlStr.contains("83_medi1", ignoreCase = true) ||
+            urlStr.contains("medi1tv", ignoreCase = true)
+        val needs2mHeaders =
+          host.endsWith("2m.ma") ||
+            host.endsWith("my2m.ma") ||
+            host.endsWith("soread.ma") ||
             (host.endsWith("akamaized.net") && (
-              urlStr.contains("snrt", ignoreCase = true) ||
-                urlStr.contains("al_aoula", ignoreCase = true) ||
-                urlStr.contains("al_maghribia", ignoreCase = true) ||
-                urlStr.contains("arriadia", ignoreCase = true) ||
-                urlStr.contains("arrabiaa", ignoreCase = true) ||
-                urlStr.contains("assadissa", ignoreCase = true)
+              urlStr.contains("2m_monde", ignoreCase = true) ||
+                urlStr.contains("2m_maroc", ignoreCase = true)
               ))
+        val needsSnrtHeaders =
+          !needsMedi1Headers && (
+            host.endsWith("snrtlive.ma") ||
+              host.endsWith("easybroadcast.io") ||
+              (host.endsWith("akamaized.net") && (
+                urlStr.contains("snrt", ignoreCase = true) ||
+                  urlStr.contains("al_aoula", ignoreCase = true) ||
+                  urlStr.contains("al_maghribia", ignoreCase = true) ||
+                  urlStr.contains("arriadia", ignoreCase = true) ||
+                  urlStr.contains("arrabiaa", ignoreCase = true) ||
+                  urlStr.contains("assadissa", ignoreCase = true)
+                ))
+            )
         val needsFrance24Headers =
           host.endsWith("france24.com") ||
             urlStr.contains("F24_AR", ignoreCase = true)
@@ -82,6 +96,14 @@ class App : Application(), ImageLoaderFactory {
 
         if (!hasExplicitReferer) {
           when {
+            needsMedi1Headers -> {
+              builder.header("Referer", "https://www.medi1tv.com/")
+              builder.header("Origin", "https://www.medi1tv.com")
+            }
+            needs2mHeaders -> {
+              builder.header("Referer", "https://www.2m.ma/")
+              builder.header("Origin", "https://www.2m.ma")
+            }
             needsSnrtHeaders -> {
               builder.header("Referer", "https://snrtlive.ma/")
               builder.header("Origin", "https://snrtlive.ma")
