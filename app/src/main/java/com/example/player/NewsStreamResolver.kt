@@ -119,16 +119,27 @@ object NewsStreamResolver {
       return KEY_BBC_ARABIC
     }
 
+    val isFrenchFeed =
+      id.startsWith("fr_") ||
+        epg.contains("french") ||
+        url.contains("f24_fr") ||
+        backup.contains("f24_fr") ||
+        nameEn.contains("français") ||
+        nameEn.contains("french") ||
+        nameAr.contains("فرنسية")
+
     if (
-      id == KEY_FRANCE24_AR ||
-      id.contains("france24") ||
-      epg.contains("france24") ||
-      url.contains("france24") ||
-      url.contains("f24_ar") ||
-      backup.contains("france24") ||
-      nameEn.contains("france 24") ||
-      nameAr.contains("فرانس 24") ||
-      nameAr.contains("فرانس24")
+      !isFrenchFeed && (
+        id == KEY_FRANCE24_AR ||
+          id.contains("france24") ||
+          epg.contains("france24") ||
+          url.contains("france24") ||
+          url.contains("f24_ar") ||
+          backup.contains("france24") ||
+          nameEn.contains("france 24") ||
+          nameAr.contains("فرانس 24") ||
+          nameAr.contains("فرانس24")
+        )
     ) {
       return KEY_FRANCE24_AR
     }
@@ -261,7 +272,7 @@ object NewsStreamResolver {
         .map { cleanUrl(it.value) }
         .filter { url ->
           val lower = url.lowercase(Locale.US)
-          !lower.contains("radio") && !lower.contains(".mp3")
+          !lower.contains("radio") && !lower.contains(".mp3") && !lower.contains("f24_fr")
         }
         .sortedBy { url ->
           val lower = url.lowercase(Locale.US)
@@ -389,12 +400,17 @@ object NewsStreamResolver {
     }
 
     if (
-      normId.startsWith("france24arabic") ||
-      lowerUrl.contains("f24_ar") ||
-      normName.contains("france 24 arabic") ||
-      normName.contains("france 24 arabe") ||
-      normName.contains("france24 arabic") ||
-      normName.contains("فرانس 24")
+      !normId.contains("french") &&
+      !normName.contains("french") &&
+      !normName.contains("français") &&
+      !lowerUrl.contains("f24_fr") && (
+        normId.startsWith("france24arabic") ||
+          lowerUrl.contains("f24_ar") ||
+          normName.contains("france 24 arabic") ||
+          normName.contains("france 24 arabe") ||
+          normName.contains("france24 arabic") ||
+          normName.contains("فرانس 24")
+        )
     ) {
       return KEY_FRANCE24_AR
     }

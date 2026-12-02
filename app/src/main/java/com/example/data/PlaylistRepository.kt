@@ -1225,7 +1225,7 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_arte",
           nameAr = "آرتي (ARTE الفرنسية)",
           nameEn = "ARTE Français",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Arte_Logo_2017.png?width=320",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Arte_Logo_2017.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_ARTE_FR_PRIMARY,
           backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_ARTE_FR_BACKUP,
           programTitle = "Culture, documentaires et cinéma",
@@ -1239,7 +1239,7 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_tv5monde_fbs",
           nameAr = "TV5 موند (فرنسا بلجيكا سويسرا)",
           nameEn = "TV5Monde FBS",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_logo_2021.png?width=320",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_TV5_Monde_-_2021.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_FBS_PRIMARY,
           backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_FBS_BACKUP,
           programTitle = "La chaîne francophone internationale",
@@ -1253,7 +1253,7 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_tv5monde_info",
           nameAr = "TV5 موند إخبارية",
           nameEn = "TV5Monde Info",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_Info_logo.png?width=320",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_Logo.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_INFO_PRIMARY,
           backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_INFO_BACKUP,
           programTitle = "Le journal continu TV5Monde",
@@ -1267,9 +1267,9 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_franceinfo",
           nameAr = "فرانس أنفو (franceinfo:)",
           nameEn = "franceinfo:",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Franceinfo_logo_2016.png?width=320",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Franceinfo.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCEINFO_PRIMARY,
-          backupStreamUrl = "https://www.francetvinfo.fr/en-direct/tv.html",
+          backupStreamUrl = "https://www.dailymotion.com/embed/video/x4rdeu6",
           programTitle = "L'actualité en temps réel • France Télévisions",
           epgId = "FranceInfo.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1281,7 +1281,7 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_bfmtv",
           nameAr = "بي إف إم تيفي (BFMTV)",
           nameEn = "BFMTV",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/BFMTV_2019.png?width=320",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFMTV_2019.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_BFMTV_PRIMARY,
           backupStreamUrl = "https://www.bfmtv.com/mediaplayer/live-video/",
           programTitle = "Première chaîne d'information de France",
@@ -1295,9 +1295,9 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_cnews",
           nameAr = "سي نيوز (CNEWS)",
           nameEn = "CNEWS",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/CNews_logo_2017.png?width=320",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/CNews_logo.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_CNEWS_PRIMARY,
-          backupStreamUrl = "https://www.dailymotion.com/CNEWS",
+          backupStreamUrl = "https://www.cnews.fr/le-direct",
           programTitle = "Le direct CNEWS",
           epgId = "CNews.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1309,7 +1309,7 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_lcp",
           nameAr = "البرلمان الفرنسي (LCP)",
           nameEn = "LCP",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/LCP_logo_2021.png?width=320",
+          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_LCP-AN_(2019).svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_LCP_PRIMARY,
           backupStreamUrl = "https://lcp.fr/direct",
           programTitle = "La Chaîne Parlementaire • Débats en direct",
@@ -1323,7 +1323,7 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_publicsenat",
           nameAr = "مجلس الشيوخ (Public Sénat)",
           nameEn = "Public Sénat",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Public_Senat_logo_2019.png?width=320",
+          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_Public_S%C3%A9nat_(2019).svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_PUBLIC_SENAT_PRIMARY,
           backupStreamUrl = "https://www.publicsenat.fr/",
           programTitle = "Débats parlementaires et société",
@@ -1339,7 +1339,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "Euronews Français",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Euronews._2016_alternative_logo.png?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_EURONEWS_FR_PRIMARY,
-          backupStreamUrl = "https://fr.euronews.com/",
+          backupStreamUrl = "https://fr.euronews.com/live",
           programTitle = "L'actualité européenne en français",
           epgId = "EuronewsFrench.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1548,11 +1548,29 @@ class PlaylistRepository(private val context: Context) {
             if (frCanonical != null) {
               val hasBrokenFrStream =
                 existing.streamUrl.isBlank() ||
-                  com.example.player.MoroccanPartnerResolver.isRawIpUrl(existing.streamUrl)
+                  com.example.player.MoroccanPartnerResolver.isRawIpUrl(existing.streamUrl) ||
+                  (frCanonical.id == "fr_france24" && (existing.streamUrl.contains("F24_AR", ignoreCase = true) || existing.streamUrl.contains("/2037222/"))) ||
+                  (frCanonical.id == "fr_arte" && existing.streamUrl.endsWith("/artelive_fr/index.m3u8", ignoreCase = true)) ||
+                  (frCanonical.id in setOf("fr_franceinfo", "fr_cnews", "fr_euronews") && !existing.streamUrl.contains(".m3u8", ignoreCase = true))
+              val hasLegacyBrokenFrLogo =
+                existing.logoUrl.isBlank() ||
+                  existing.logoUrl.contains("Arte_Logo_2017.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("TV5Monde_logo_2021.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("TV5Monde_Info_logo.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("Franceinfo_logo_2016.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("BFMTV_2019.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("CNews_logo_2017.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("LCP_logo_2021.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("Public_Senat_logo_2019.png", ignoreCase = true)
               existing.copy(
                 streamUrl = if (hasBrokenFrStream) frCanonical.streamUrl else existing.streamUrl,
-                backupStreamUrl = existing.backupStreamUrl.ifBlank { frCanonical.backupStreamUrl },
-                logoUrl = existing.logoUrl.ifBlank { frCanonical.logoUrl },
+                backupStreamUrl =
+                  if (existing.backupStreamUrl.isBlank() || hasBrokenFrStream) {
+                    frCanonical.backupStreamUrl
+                  } else {
+                    existing.backupStreamUrl
+                  },
+                logoUrl = if (hasLegacyBrokenFrLogo) frCanonical.logoUrl else existing.logoUrl,
                 category = frCanonical.category,
               )
             } else {

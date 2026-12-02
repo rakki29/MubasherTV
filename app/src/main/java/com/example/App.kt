@@ -49,12 +49,41 @@ class App : Application(), ImageLoaderFactory {
             AppConstants.STREAM_USER_AGENT
           }
 
+        val isFrenchRequest =
+          host.endsWith("arte.tv") ||
+            urlStr.contains("artelive_fr", ignoreCase = true) ||
+            urlStr.contains("F24_FR", ignoreCase = true) ||
+            urlStr.contains("france24.com/fr", ignoreCase = true) ||
+            host.endsWith("tv5monde.com") ||
+            urlStr.contains("tv5_monde", ignoreCase = true) ||
+            host.endsWith("francetvinfo.fr") ||
+            host.endsWith("ftven.fr") ||
+            urlStr.contains("frinfo", ignoreCase = true) ||
+            host.endsWith("bfmtv.com") ||
+            host.endsWith("sfr.net") ||
+            urlStr.contains("BFM_TV", ignoreCase = true) ||
+            host.endsWith("cnews.fr") ||
+            host.endsWith("canalplus-cdn.net") ||
+            urlStr.contains("cnews", ignoreCase = true) ||
+            host.endsWith("lcp.fr") ||
+            host.endsWith("publicsenat.fr") ||
+            host.endsWith("euronews.com") ||
+            host.endsWith("alteox.app") ||
+            host.endsWith("dailymotion.com")
+
+        val acceptLanguage =
+          if (isFrenchRequest) {
+            "fr-FR,fr;q=0.9,en-US;q=0.7,en;q=0.6"
+          } else {
+            "ar,fr;q=0.9,en-US;q=0.8,en;q=0.7"
+          }
+
         val builder =
           original
             .newBuilder()
             .url(targetUrl)
             .header("User-Agent", userAgent)
-            .header("Accept-Language", "ar,fr;q=0.9,en-US;q=0.8,en;q=0.7")
+            .header("Accept-Language", acceptLanguage)
 
         val hasExplicitReferer = original.header("Referer") != null
         val needsMedi1Headers =
@@ -97,8 +126,16 @@ class App : Application(), ImageLoaderFactory {
           host.endsWith("tv5monde.com") || urlStr.contains("tv5_monde", ignoreCase = true)
         val needsBfmHeaders =
           host.endsWith("bfmtv.com") || host.endsWith("sfr.net") || urlStr.contains("BFM_TV", ignoreCase = true)
+        val needsCnewsHeaders =
+          host.endsWith("cnews.fr") || host.endsWith("canalplus-cdn.net") || urlStr.contains("cnews", ignoreCase = true)
         val needsFranceInfoHeaders =
-          host.endsWith("francetvinfo.fr") || urlStr.contains("France_Info", ignoreCase = true)
+          host.endsWith("francetvinfo.fr") ||
+            host.endsWith("ftven.fr") ||
+            urlStr.contains("France_Info", ignoreCase = true) ||
+            urlStr.contains("frinfo", ignoreCase = true)
+        val needsLcpHeaders = host.endsWith("lcp.fr")
+        val needsPublicSenatHeaders = host.endsWith("publicsenat.fr")
+        val needsEuronewsHeaders = host.endsWith("euronews.com") || host.endsWith("alteox.app")
         val needsBbcHeaders =
           host.endsWith("bbc.com") ||
             host.endsWith("bbc.co.uk") ||
@@ -142,9 +179,25 @@ class App : Application(), ImageLoaderFactory {
               builder.header("Referer", "https://www.bfmtv.com/")
               builder.header("Origin", "https://www.bfmtv.com")
             }
+            needsCnewsHeaders -> {
+              builder.header("Referer", "https://www.cnews.fr/")
+              builder.header("Origin", "https://www.cnews.fr")
+            }
             needsFranceInfoHeaders -> {
               builder.header("Referer", "https://www.francetvinfo.fr/")
               builder.header("Origin", "https://www.francetvinfo.fr")
+            }
+            needsLcpHeaders -> {
+              builder.header("Referer", "https://lcp.fr/")
+              builder.header("Origin", "https://lcp.fr")
+            }
+            needsPublicSenatHeaders -> {
+              builder.header("Referer", "https://www.publicsenat.fr/")
+              builder.header("Origin", "https://www.publicsenat.fr")
+            }
+            needsEuronewsHeaders -> {
+              builder.header("Referer", "https://fr.euronews.com/")
+              builder.header("Origin", "https://fr.euronews.com")
             }
             needsBbcHeaders -> {
               builder.header("Referer", "https://www.bbc.com/")

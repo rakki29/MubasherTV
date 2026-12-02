@@ -45,6 +45,14 @@ def referer_for_url(url: str) -> str | None:
         return "https://www.2m.ma/" if "2m_monde" in lower else "https://www.tv5monde.com/"
     if "easybroadcast.io" in lower:
         return "https://www.medi1tv.com/" if "medi1" in lower else "https://snrtlive.ma/"
+    if "artelive" in lower:
+        return "https://www.arte.tv/"
+    if "canalplus-cdn.net" in lower:
+        return "https://www.cnews.fr/"
+    if "ftven.fr" in lower:
+        return "https://www.francetvinfo.fr/"
+    if "alteox.app" in lower:
+        return "https://fr.euronews.com/"
     return None
 
 

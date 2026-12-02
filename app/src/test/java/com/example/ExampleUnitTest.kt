@@ -541,14 +541,40 @@ class ExampleUnitTest {
 
   @Test
   fun franceTntStreamResolverExtractsHintsParsesM3uAndBlocksRawIps() {
+    val france24Fr = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_france24" }
     val arte = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_arte" }
     val franceinfo = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_franceinfo" }
     val france24Ar = PlaylistRepository.INSTANT_FALLBACK_CHANNELS.first { it.id == "france24_ar" }
 
+    assertEquals(FranceTntStreamResolver.KEY_FRANCE24_FR, FranceTntStreamResolver.canonicalKeyFor(france24Fr))
     assertEquals(FranceTntStreamResolver.KEY_ARTE_FR, FranceTntStreamResolver.canonicalKeyFor(arte))
     assertEquals(FranceTntStreamResolver.KEY_FRANCEINFO, FranceTntStreamResolver.canonicalKeyFor(franceinfo))
-    // Arabic France 24 must NOT collide with French TNT France 24
+    // Arabic France 24 must NOT collide with French TNT France 24, and French France 24 must NOT collide with NewsStreamResolver
     assertEquals(null, FranceTntStreamResolver.canonicalKeyFor(france24Ar))
+    assertEquals(null, NewsStreamResolver.canonicalKeyFor(france24Fr))
+    assertEquals(NewsStreamResolver.KEY_FRANCE24_AR, NewsStreamResolver.canonicalKeyFor(france24Ar))
+
+    // Verify all 10 French logos use valid Wikimedia Commons / fr.wikipedia URLs (no legacy broken guessed .png filenames)
+    PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.forEach { ch ->
+      assertTrue("Missing logo for ${ch.id}", ch.logoUrl.startsWith("https://"))
+      if (ch.id != "fr_euronews" && ch.id != "fr_france24") {
+        assertTrue("Expected verified SVG thumbnail URL for ${ch.id}", ch.logoUrl.contains(".svg?width="))
+      }
+    }
+
+    val arteConfigJson =
+      """
+      {"data":{"attributes":{"streams":[
+        {"url":"https:\/\/artesimulcast.akamaized.net\/hls\/live\/2031003\/artelive_fr\/master_v720.m3u8","protocol":"HLS","geoblocking":null}
+      ]}}}
+      """.trimIndent()
+    assertEquals(
+      listOf("https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8"),
+      FranceTntStreamResolver.extractArteLiveHlsFromConfigJson(arteConfigJson),
+    )
+
+    val dmLiveJson = """{"list":[{"id":"x4rdeu6"},{"id":"x8c1h7s"}]}"""
+    assertEquals(listOf("x4rdeu6", "x8c1h7s"), FranceTntStreamResolver.extractDailymotionLiveIdsFromJson(dmLiveJson))
 
     val pageHtml =
       """
