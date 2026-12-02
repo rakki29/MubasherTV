@@ -59,7 +59,14 @@ class App : Application(), ImageLoaderFactory {
         val needsSnrtHeaders =
           host.endsWith("snrtlive.ma") ||
             host.endsWith("easybroadcast.io") ||
-            (host.endsWith("akamaized.net") && urlStr.contains("snrt", ignoreCase = true))
+            (host.endsWith("akamaized.net") && (
+              urlStr.contains("snrt", ignoreCase = true) ||
+                urlStr.contains("al_aoula", ignoreCase = true) ||
+                urlStr.contains("al_maghribia", ignoreCase = true) ||
+                urlStr.contains("arriadia", ignoreCase = true) ||
+                urlStr.contains("arrabiaa", ignoreCase = true) ||
+                urlStr.contains("assadissa", ignoreCase = true)
+              ))
 
         if (needsSnrtHeaders) {
           builder.header("Referer", "https://snrtlive.ma/")

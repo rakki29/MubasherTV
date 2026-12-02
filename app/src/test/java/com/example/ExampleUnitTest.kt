@@ -205,6 +205,7 @@ class ExampleUnitTest {
 
   @Test
   fun snrtStreamResolverExtractsPageUrlAndSignsEasyBroadcastToken() {
+    SnrtTokenStore.clearAll()
     val sampleHtml =
       """<script>var src = "https:\/\/cdn.live.easybroadcast.io\/abr_corp\/73_aloula_w1dqfwm\/playlist_dvr.m3u8";</script>"""
     val extracted = SnrtStreamResolver.extractM3u8FromHtml(sampleHtml)
@@ -228,5 +229,68 @@ class ExampleUnitTest {
         "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/corp/73_aloula_w1dqfwm_720p/chunks_dvr.m3u8"
       )
     assertEquals("token=abc123xyz&expires=1893456000", childQuery)
+  }
+
+  @Test
+  fun snrtTokenStoreStrictlyIsolatesChannelsAndNeverUsesAbrCorpKey() {
+    SnrtTokenStore.clearAll()
+    val arryadiaUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_arryadia_k2tgcj0/playlist_dvr.m3u8"
+    val aloulaUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8"
+    val aloulaSegmentUrl =
+      "https://edge01.cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm_720p/12345.ts"
+
+    assertEquals("73_arryadia_k2tgcj0", SnrtTokenStore.extractStreamKey(arryadiaUrl))
+    assertEquals("73_aloula_w1dqfwm", SnrtTokenStore.extractStreamKey(aloulaUrl))
+    assertEquals("73_aloula_w1dqfwm", SnrtTokenStore.extractStreamKey(aloulaSegmentUrl))
+
+    SnrtTokenStore.putTokenQuery(arryadiaUrl, "token=arryadia_tok&expires=1893456000")
+    assertEquals("token=arryadia_tok&expires=1893456000", SnrtTokenStore.getTokenQueryFor(arryadiaUrl))
+    // Al Aoula must NOT receive Arryadia's token!
+    assertEquals(null, SnrtTokenStore.getTokenQueryFor(aloulaUrl))
+  }
+
+  @Test
+  fun snrtStreamResolverExtractsIframesIdsAndMaM3uUpdatesModeledOnArryadia() {
+    val iframeAndIdHtml =
+      """
+      <iframe src="https://snrt.player.easybroadcast.io/embed/player.html?stream=73_laayoune_pgagr52"></iframe>
+      <script>window.snrtCfg = {"streamId": "73_laayoune_pgagr52"};</script>
+      """.trimIndent()
+
+    val iframes = SnrtStreamResolver.extractPlayerIframeUrls(iframeAndIdHtml)
+    assertEquals(
+      listOf("https://snrt.player.easybroadcast.io/embed/player.html?stream=73_laayoune_pgagr52"),
+      iframes,
+    )
+
+    val candidates = SnrtStreamResolver.extractStreamCandidatesFromHtml(iframeAndIdHtml)
+    assertTrue(
+      "https://cdn.live.easybroadcast.io/abr_corp/73_laayoune_pgagr52/playlist_dvr.m3u8" in candidates
+    )
+    assertTrue(
+      "https://cdn.live.easybroadcast.io/ts_corp/73_laayoune_pgagr52/playlist_dvr.m3u8" in candidates
+    )
+
+    val sampleMaM3u =
+      """
+      #EXTM3U
+      #EXTINF:-1 tvg-id="2M.ma",2M Monde
+      https://example.com/2m.m3u8
+      #EXTINF:-1 tvg-id="AlAoula.ma",Al Aoula
+      https://cdn.live.easybroadcast.io/abr_corp/73_aloula_new123/playlist_dvr.m3u8
+      #EXTINF:-1 tvg-id="Assadissa.ma",Assadissa
+      https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/assadissa/hls_snrt/index.m3u8
+      """.trimIndent()
+
+    val parsedUpdates = SnrtStreamResolver.parseSnrtUpdatesFromM3u(sampleMaM3u)
+    assertEquals(2, parsedUpdates.size)
+    assertTrue(
+      "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_new123/playlist_dvr.m3u8" in
+        parsedUpdates["snrt_al_aoula"].orEmpty()
+    )
+    assertTrue(
+      "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/assadissa/hls_snrt/index.m3u8" in
+        parsedUpdates["snrt_assadissa"].orEmpty()
+    )
   }
 }

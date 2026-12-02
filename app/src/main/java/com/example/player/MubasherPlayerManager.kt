@@ -12,9 +12,16 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+import java.nio.ByteBuffer
 import com.example.App
 import com.example.config.AppConstants
 import com.example.model.Channel
@@ -29,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.Locale
 
@@ -45,6 +53,7 @@ class MubasherPlayerManager(
   context: Context,
   private val scope: CoroutineScope,
   private val onPlaybackErrorToast: (String) -> Unit,
+  private val onSnrtSourceDiscovered: ((channelId: String, discoveredBaseUrl: String) -> Unit)? = null,
 ) {
   private val appContext = context.applicationContext
 
@@ -65,7 +74,7 @@ class MubasherPlayerManager(
 
   private val hlsMediaSourceFactory by lazy {
     HlsMediaSource.Factory(dataSourceFactory)
-      .setAllowChunklessPreparation(true)
+      .setAllowChunklessPreparation(false)
   }
 
   private var exoPlayerInstance: ExoPlayer? = null
@@ -109,14 +118,35 @@ class MubasherPlayerManager(
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
-            /* minBufferMs = */ 3_000,
-            /* maxBufferMs = */ 15_000,
-            /* bufferForPlaybackMs = */ 550,
-            /* bufferForPlaybackAfterRebufferMs = */ 1_200,
+            /* minBufferMs = */ 10_000,
+            /* maxBufferMs = */ 30_000,
+            /* bufferForPlaybackMs = */ 1_200,
+            /* bufferForPlaybackAfterRebufferMs = */ 2_500,
           )
           .build()
 
-      ExoPlayer.Builder(appContext)
+      val renderersFactory =
+        object : DefaultRenderersFactory(appContext) {
+          override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+          ): AudioSink {
+            val delegate =
+              super.buildAudioSink(
+                context,
+                enableFloatOutput,
+                enableAudioTrackPlaybackParams,
+              )
+                ?: DefaultAudioSink.Builder(context)
+                  .setEnableFloatOutput(enableFloatOutput)
+                  .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                  .build()
+            return DiscontinuityTolerantAudioSink(delegate)
+          }
+        }.setEnableDecoderFallback(true)
+
+      ExoPlayer.Builder(appContext, renderersFactory)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
         .setLoadControl(loadControl)
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -199,6 +229,17 @@ class MubasherPlayerManager(
           AppLogger.logError("ExoPlayer Error (${error.errorCodeName})", error)
           _isPlaying.value = false
 
+          if (isDiscontinuityFailure(error)) {
+            val player = exoPlayerInstance
+            if (player != null) {
+              AppLogger.log("Recovering live HLS edge after timestamp discontinuity")
+              player.seekToDefaultPosition()
+              player.prepare()
+              player.playWhenReady = true
+              return
+            }
+          }
+
           // Try backup URL immediately if available and not yet tried
           val ch = currentChannel
           val backup = resolvedBackupUrl.ifBlank { ch?.backupStreamUrl.orEmpty() }.trim()
@@ -245,12 +286,21 @@ class MubasherPlayerManager(
           scope.launch {
             try {
               val resolved =
-                SnrtStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = false)
+                withTimeoutOrNull(9_000L) {
+                  SnrtStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = false)
+                }
               if (tuneGeneration != expectedGen || currentChannel?.id != channel.id) {
                 return@launch
               }
-              resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
-              resolvedBackupUrl = resolved.fallbackUrl
+              if (resolved != null) {
+                resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
+                resolvedBackupUrl = resolved.fallbackUrl
+                if (resolved.discoveredBaseUrl.isNotBlank() &&
+                  resolved.discoveredBaseUrl != channel.streamUrl
+                ) {
+                  onSnrtSourceDiscovered?.invoke(channel.id, resolved.discoveredBaseUrl)
+                }
+              }
               AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $resolvedPrimaryUrl")
               startStreamInternal(resolvedPrimaryUrl)
             } catch (t: Throwable) {
@@ -398,11 +448,6 @@ class MubasherPlayerManager(
       val mediaItemBuilder =
         MediaItem.Builder()
           .setUri(streamUrl)
-          .setLiveConfiguration(
-            MediaItem.LiveConfiguration.Builder()
-              .setTargetOffsetMs(2_500L)
-              .build()
-          )
 
       if (isExplicitHls) {
         mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -628,10 +673,21 @@ class MubasherPlayerManager(
                 backup
               } else if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
                 val refreshed =
-                  SnrtStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
-                resolvedPrimaryUrl = refreshed.primaryUrl
-                resolvedBackupUrl = refreshed.fallbackUrl
-                refreshed.primaryUrl.ifBlank { backup }
+                  withTimeoutOrNull(9_000L) {
+                    SnrtStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
+                  }
+                if (refreshed != null) {
+                  resolvedPrimaryUrl = refreshed.primaryUrl
+                  resolvedBackupUrl = refreshed.fallbackUrl
+                  if (refreshed.discoveredBaseUrl.isNotBlank() &&
+                    refreshed.discoveredBaseUrl != channel.streamUrl
+                  ) {
+                    onSnrtSourceDiscovered?.invoke(channel.id, refreshed.discoveredBaseUrl)
+                  }
+                  refreshed.primaryUrl.ifBlank { backup }
+                } else {
+                  backup.ifBlank { channel.streamUrl }
+                }
               } else {
                 channel.streamUrl.ifBlank { backup }
               }
@@ -656,5 +712,82 @@ class MubasherPlayerManager(
     } catch (t: Throwable) {
       AppLogger.logError("MubasherPlayerManager.release", t)
     }
+  }
+
+  private fun isDiscontinuityFailure(error: Throwable?): Boolean {
+    var cursor = error
+    while (cursor != null) {
+      if (cursor is AudioSink.UnexpectedDiscontinuityException) return true
+      cursor = cursor.cause
+    }
+    return false
+  }
+}
+
+@OptIn(UnstableApi::class)
+private class DiscontinuityTolerantAudioSink(
+  delegate: AudioSink,
+) : ForwardingAudioSink(delegate) {
+
+  private var lastAudioPtsUs: Long = C.TIME_UNSET
+
+  override fun setListener(listener: AudioSink.Listener) {
+    val safeListener =
+      Proxy.newProxyInstance(
+        AudioSink.Listener::class.java.classLoader,
+        arrayOf(AudioSink.Listener::class.java),
+      ) { _, method, args ->
+        if (method.name == "onAudioSinkError") {
+          val err = args?.firstOrNull() as? Throwable
+          if (err is AudioSink.UnexpectedDiscontinuityException) {
+            AppLogger.log(
+              "Audio PTS discontinuity handled smoothly (expected=${err.expectedPresentationTimeUs}, got=${err.actualPresentationTimeUs})"
+            )
+            return@newProxyInstance null
+          }
+        }
+        try {
+          method.invoke(listener, *(args ?: emptyArray()))
+        } catch (ite: InvocationTargetException) {
+          throw ite.targetException
+        }
+      } as AudioSink.Listener
+    super.setListener(safeListener)
+  }
+
+  override fun handleDiscontinuity() {
+    lastAudioPtsUs = C.TIME_UNSET
+    super.handleDiscontinuity()
+  }
+
+  override fun flush() {
+    lastAudioPtsUs = C.TIME_UNSET
+    super.flush()
+  }
+
+  override fun reset() {
+    lastAudioPtsUs = C.TIME_UNSET
+    super.reset()
+  }
+
+  override fun handleBuffer(
+    buffer: ByteBuffer,
+    presentationTimeUs: Long,
+    encodedAccessUnitCount: Int,
+  ): Boolean {
+    val prevPts = lastAudioPtsUs
+    if (prevPts != C.TIME_UNSET && presentationTimeUs != C.TIME_UNSET) {
+      if (presentationTimeUs < prevPts - 50_000L || presentationTimeUs - prevPts > 150_000L) {
+        AppLogger.log(
+          "Proactive audio PTS resync before jump (prev=$prevPts, next=$presentationTimeUs)"
+        )
+        super.handleDiscontinuity()
+      }
+    }
+    val handled = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+    if (handled && presentationTimeUs != C.TIME_UNSET) {
+      lastAudioPtsUs = presentationTimeUs
+    }
+    return handled
   }
 }

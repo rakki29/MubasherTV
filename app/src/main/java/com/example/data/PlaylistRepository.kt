@@ -253,6 +253,8 @@ class PlaylistRepository(private val context: Context) {
         .putString(AppConstants.KEY_ACTIVE_PLAYLIST_ID, AppConstants.DEFAULT_PLAYLIST_ID)
         .remove(AppConstants.KEY_DEFAULT_PLAYLIST_URL_OVERRIDE)
         .remove(AppConstants.KEY_CHANNEL_OVERRIDES_JSON)
+        .remove(AppConstants.KEY_SNRT_DISCOVERED_URLS_JSON)
+        .remove(AppConstants.KEY_SNRT_LAST_SYNC_MS)
         .remove("${AppConstants.KEY_CACHED_PLAYLIST_RAW}${AppConstants.DEFAULT_PLAYLIST_ID}")
         .apply()
       AppLogger.log("Reset playlist & channel links to built-in default Gist.")
@@ -310,14 +312,108 @@ class PlaylistRepository(private val context: Context) {
     }
   }
 
+  fun getDiscoveredSnrtUrls(): Map<String, String> {
+    return try {
+      val raw = prefs.getString(AppConstants.KEY_SNRT_DISCOVERED_URLS_JSON, null) ?: return emptyMap()
+      val obj = JSONObject(raw)
+      val map = mutableMapOf<String, String>()
+      obj.keys().forEach { key ->
+        val value = obj.optString(key, "").trim()
+        if (value.isNotEmpty() && !value.contains("live.snrtlive.ma", ignoreCase = true)) {
+          map[key] = value
+        }
+      }
+      map
+    } catch (t: Throwable) {
+      AppLogger.logError("getDiscoveredSnrtUrls", t)
+      emptyMap()
+    }
+  }
+
+  fun saveDiscoveredSnrtUrl(channelId: String, newStreamUrl: String) {
+    val clean = newStreamUrl.trim().substringBefore("?")
+    if (clean.isEmpty() || clean.contains("live.snrtlive.ma", ignoreCase = true)) return
+    saveDiscoveredSnrtUrls(mapOf(channelId to clean))
+  }
+
+  fun saveDiscoveredSnrtUrls(updates: Map<String, String>) {
+    if (updates.isEmpty()) return
+    try {
+      val merged = getDiscoveredSnrtUrls().toMutableMap()
+      updates.forEach { (id, url) ->
+        val clean = url.trim().substringBefore("?")
+        if (clean.isNotEmpty() && !clean.contains("live.snrtlive.ma", ignoreCase = true)) {
+          merged[id] = clean
+        }
+      }
+      val obj = JSONObject()
+      merged.forEach { (k, v) -> obj.put(k, v) }
+      prefs.edit().putString(AppConstants.KEY_SNRT_DISCOVERED_URLS_JSON, obj.toString()).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveDiscoveredSnrtUrls", t)
+    }
+  }
+
+  suspend fun refreshSnrtChannelsFromSource(
+    channels: List<Channel>,
+    force: Boolean = false,
+  ): List<Channel> =
+    withContext(Dispatchers.IO) {
+      val hasSnrt = channels.any { com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(it) }
+      if (!hasSnrt) return@withContext channels
+
+      val now = System.currentTimeMillis()
+      val lastSync =
+        try {
+          prefs.getLong(AppConstants.KEY_SNRT_LAST_SYNC_MS, 0L)
+        } catch (_: Throwable) {
+          0L
+        }
+      val minIntervalMs = 15L * 60L * 1000L
+      if (!force && lastSync > 0L && now - lastSync < minIntervalMs) {
+        return@withContext channels
+      }
+
+      return@withContext try {
+        val updates =
+          com.example.player.SnrtStreamResolver.fetchLatestSnrtUpdatesFromSources(
+            client = httpClient,
+            currentChannels = channels,
+          )
+        prefs.edit().putLong(AppConstants.KEY_SNRT_LAST_SYNC_MS, now).apply()
+        if (updates.isEmpty()) return@withContext channels
+
+        saveDiscoveredSnrtUrls(updates)
+        val manualOverrides = getChannelOverrides()
+        channels.map { ch ->
+          val manual = manualOverrides[ch.id]
+          val fresh = updates[ch.id]
+          when {
+            !manual.isNullOrBlank() -> ch.copy(streamUrl = manual)
+            !fresh.isNullOrBlank() && fresh != ch.streamUrl -> ch.copy(streamUrl = fresh)
+            else -> ch
+          }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("refreshSnrtChannelsFromSource", t)
+        channels
+      }
+    }
+
   private fun applyChannelOverrides(data: PlaylistData): PlaylistData {
+    val discovered = getDiscoveredSnrtUrls()
     val overrides = getChannelOverrides()
-    if (overrides.isEmpty()) return data
+    if (discovered.isEmpty() && overrides.isEmpty()) return data
     return data.copy(
       channels =
         data.channels.map { ch ->
-          val overrideUrl = overrides[ch.id]
-          if (!overrideUrl.isNullOrBlank()) ch.copy(streamUrl = overrideUrl) else ch
+          val manualOverride = overrides[ch.id]
+          val autoDiscovered = discovered[ch.id]
+          when {
+            !manualOverride.isNullOrBlank() -> ch.copy(streamUrl = manualOverride)
+            !autoDiscovered.isNullOrBlank() -> ch.copy(streamUrl = autoDiscovered)
+            else -> ch
+          }
         }
     )
   }

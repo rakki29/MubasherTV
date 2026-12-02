@@ -141,6 +141,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       context = appContext,
       scope = viewModelScope,
       onPlaybackErrorToast = { message -> showSafeToast(message) },
+      onSnrtSourceDiscovered = { channelId, discoveredBaseUrl ->
+        handleDiscoveredSnrtSource(channelId, discoveredBaseUrl)
+      },
     )
 
   private val _uiState = MutableStateFlow(MubasherUiState())
@@ -359,9 +362,56 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             }
             if (!silent) showSafeToast(strings.toastFallbackLoaded)
           }
+
+        syncSnrtSourcesInBackground(force = !silent)
       } catch (t: Throwable) {
         AppLogger.logError("refreshPlaylist", t)
         _uiState.update { it.copy(isRefreshingPlaylist = false) }
+      }
+    }
+  }
+
+  private fun handleDiscoveredSnrtSource(channelId: String, discoveredBaseUrl: String) {
+    val clean = discoveredBaseUrl.trim().substringBefore("?")
+    if (clean.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      val hasManualOverride = repository.getChannelOverrides().containsKey(channelId)
+      if (hasManualOverride) return@launch
+      repository.saveDiscoveredSnrtUrl(channelId, clean)
+      _uiState.update { st ->
+        val updated =
+          st.channels.map { ch ->
+            if (ch.id == channelId && ch.streamUrl != clean) ch.copy(streamUrl = clean) else ch
+          }
+        st.copy(channels = updated)
+      }
+    }
+  }
+
+  private fun syncSnrtSourcesInBackground(force: Boolean) {
+    viewModelScope.launch {
+      try {
+        val current = _uiState.value.channels
+        val refreshed = repository.refreshSnrtChannelsFromSource(current, force = force)
+        if (refreshed != current) {
+          _uiState.update { st ->
+            val currentId = st.currentChannel?.id
+            val newIdx = refreshed.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: st.currentIndex
+            st.copy(
+              channels = refreshed,
+              currentIndex = newIdx,
+            )
+          }
+          val active = _uiState.value.currentChannel
+          if (active != null &&
+            com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(active) &&
+            _uiState.value.playbackStatus !is PlaybackStatus.Playing
+          ) {
+            playerManager.playChannel(active)
+          }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("syncSnrtSourcesInBackground", t)
       }
     }
   }
