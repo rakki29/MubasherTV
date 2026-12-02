@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: update-streams-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   update-streams:
     runs-on: ubuntu-latest
@@ -19,10 +23,12 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Verify direct HLS playlists
-        run: python scripts/update_streams.py
+        run: |
+          python scripts/update_streams.py
+          python -c "import json; [json.load(open(p, encoding='utf-8')) for p in ('channels_source.json', 'playlist.json', 'app/src/main/res/raw/default_playlist.json')]"
 
       - name: Commit and push updated playlists
         run: |

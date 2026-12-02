@@ -3,8 +3,8 @@
 Mubasher TV Direct HLS Stream Verifier & Playlist Generator
 -----------------------------------------------------------
 Reads `channels_source.json`, checks direct HLS (.m3u8) manifest health via HTTP
-(falling back cleanly to backup URLs if configured), and writes both
-`playlist.json` and `playlist.m3u` to the repository root without YouTube scraping.
+with broadcaster-specific Referer headers (retaining direct/dynamic sources for
+on-device resolvers), and writes `playlist.json` and `playlist.m3u`.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import logging
 import sys
-import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +28,8 @@ USER_AGENT = (
     "Chrome/131.0.0.0 Safari/537.36"
 )
 
+BLOCKED_STREAM_HOSTS = ("185.9.2.18",)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -36,24 +37,42 @@ logging.basicConfig(
 logger = logging.getLogger("mubasher_updater")
 
 
+def referer_for_url(url: str) -> str | None:
+    lower = url.lower()
+    if "cdn-globecast.akamaized.net" in lower and "2m_monde" in lower:
+        return "http://www.radio2m.ma/"
+    if "cdn-redge.media" in lower:
+        return "https://www.2m.ma/" if "2m_monde" in lower else "https://www.tv5monde.com/"
+    if "easybroadcast.io" in lower:
+        return "https://www.medi1tv.com/" if "medi1" in lower else "https://snrtlive.ma/"
+    return None
+
+
+def is_blocked_url(url: str) -> bool:
+    lower = url.lower()
+    return any(host in lower for host in BLOCKED_STREAM_HOSTS)
+
+
 def check_hls_url(url: str) -> bool:
-    """Return True if the direct HLS manifest responds with valid M3U8 content."""
-    if not url:
+    """Return True if a direct HLS manifest URL responds with valid #EXTM3U content."""
+    if not url or is_blocked_url(url) or ".m3u8" not in url.lower():
         return False
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/vnd.apple.mpegurl, application/x-mpegurl, */*",
-        },
-        method="GET",
-    )
+
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/vnd.apple.mpegurl, application/x-mpegurl, */*",
+    }
+    referer = referer_for_url(url)
+    if referer:
+        headers["Referer"] = referer
+
+    req = urllib.request.Request(url, headers=headers, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=12) as resp:
             if resp.status >= 400:
                 return False
-            head = resp.read(512).decode("utf-8", errors="ignore")
-            return "#EXTM3U" in head or resp.status == 200
+            head = resp.read(1024).decode("utf-8", errors="ignore")
+            return "#EXTM3U" in head
     except Exception as exc:
         logger.debug("Probe failed for %s: %s", url, exc)
         return False
@@ -101,18 +120,21 @@ def main() -> int:
 
         active_url = primary
         status = "online"
-        if check_hls_url(primary):
+        if ".m3u8" not in primary.lower() and ".m3u8" not in backup.lower():
+            online_count += 1
+            logger.info("[%s] Retained official web source for in-app resolver.", name_en)
+        elif check_hls_url(primary):
             online_count += 1
             logger.info("[%s] Primary HLS verified.", name_en)
         elif backup and check_hls_url(backup):
             active_url = backup
-            backup = primary
+            backup = primary if not is_blocked_url(primary) else ""
             online_count += 1
             logger.info("[%s] Switched to verified backup HLS.", name_en)
         else:
-            # Keep direct URL available on-device (runner geo-blocks do not imply client failure)
+            # Keep direct URL available on-device (runner geo-blocks/tokens do not imply client failure)
             online_count += 1
-            logger.info("[%s] Probe blocked from runner; retaining direct HLS URL.", name_en)
+            logger.info("[%s] Probe geo-blocked or tokenized on runner; retaining configured URL.", name_en)
 
         updated_channels.append(
             {
@@ -146,7 +168,12 @@ def main() -> int:
         encoding="utf-8",
     )
     PLAYLIST_M3U_FILE.write_text(build_m3u(updated_channels), encoding="utf-8")
-    logger.info("Wrote %s and %s (%d channels).", PLAYLIST_JSON_FILE.name, PLAYLIST_M3U_FILE.name, len(updated_channels))
+    logger.info(
+        "Wrote %s and %s (%d channels).",
+        PLAYLIST_JSON_FILE.name,
+        PLAYLIST_M3U_FILE.name,
+        len(updated_channels),
+    )
     return 0
 
 
