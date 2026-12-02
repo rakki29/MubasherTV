@@ -310,6 +310,39 @@ class MubasherPlayerManager(
               }
             }
           }
+      } else if (NewsStreamResolver.needsDynamicResolution(channel)) {
+        _status.value = PlaybackStatus.Buffering
+        _telemetry.value =
+          StreamTelemetry(streamUrl = targetUrl, bufferStateLabel = "Resolving live stream...")
+        AppLogger.log("Resolving live News stream for #${channel.number} ${channel.nameEn}...")
+        resolveJob =
+          scope.launch {
+            try {
+              val resolved =
+                withTimeoutOrNull(9_000L) {
+                  NewsStreamResolver.resolveStream(channel, okHttpClient)
+                }
+              if (tuneGeneration != expectedGen || currentChannel?.id != channel.id) {
+                return@launch
+              }
+              if (resolved != null) {
+                resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
+                resolvedBackupUrl = resolved.fallbackUrl
+                if (resolved.discoveredBaseUrl.isNotBlank() &&
+                  resolved.discoveredBaseUrl != channel.streamUrl
+                ) {
+                  onSnrtSourceDiscovered?.invoke(channel.id, resolved.discoveredBaseUrl)
+                }
+              }
+              AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $resolvedPrimaryUrl")
+              startStreamInternal(resolvedPrimaryUrl)
+            } catch (t: Throwable) {
+              if (tuneGeneration == expectedGen && currentChannel?.id == channel.id) {
+                AppLogger.logError("resolveNewsStream(${channel.nameEn})", t)
+                startStreamInternal(targetUrl)
+              }
+            }
+          }
       } else {
         AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $targetUrl")
         startStreamInternal(targetUrl)
@@ -675,6 +708,23 @@ class MubasherPlayerManager(
                 val refreshed =
                   withTimeoutOrNull(9_000L) {
                     SnrtStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
+                  }
+                if (refreshed != null) {
+                  resolvedPrimaryUrl = refreshed.primaryUrl
+                  resolvedBackupUrl = refreshed.fallbackUrl
+                  if (refreshed.discoveredBaseUrl.isNotBlank() &&
+                    refreshed.discoveredBaseUrl != channel.streamUrl
+                  ) {
+                    onSnrtSourceDiscovered?.invoke(channel.id, refreshed.discoveredBaseUrl)
+                  }
+                  refreshed.primaryUrl.ifBlank { backup }
+                } else {
+                  backup.ifBlank { channel.streamUrl }
+                }
+              } else if (NewsStreamResolver.needsDynamicResolution(channel)) {
+                val refreshed =
+                  withTimeoutOrNull(9_000L) {
+                    NewsStreamResolver.resolveStream(channel, okHttpClient)
                   }
                 if (refreshed != null) {
                   resolvedPrimaryUrl = refreshed.primaryUrl

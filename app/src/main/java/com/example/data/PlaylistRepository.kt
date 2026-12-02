@@ -360,7 +360,8 @@ class PlaylistRepository(private val context: Context) {
   ): List<Channel> =
     withContext(Dispatchers.IO) {
       val hasSnrt = channels.any { com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(it) }
-      if (!hasSnrt) return@withContext channels
+      val hasDynamicNews = channels.any { com.example.player.NewsStreamResolver.needsDynamicResolution(it) }
+      if (!hasSnrt && !hasDynamicNews) return@withContext channels
 
       val now = System.currentTimeMillis()
       val lastSync =
@@ -375,11 +376,26 @@ class PlaylistRepository(private val context: Context) {
       }
 
       return@withContext try {
-        val updates =
-          com.example.player.SnrtStreamResolver.fetchLatestSnrtUpdatesFromSources(
-            client = httpClient,
-            currentChannels = channels,
-          )
+        val snrtUpdates =
+          if (hasSnrt) {
+            com.example.player.SnrtStreamResolver.fetchLatestSnrtUpdatesFromSources(
+              client = httpClient,
+              currentChannels = channels,
+            )
+          } else {
+            emptyMap()
+          }
+        val newsUpdates =
+          if (hasDynamicNews) {
+            com.example.player.NewsStreamResolver.fetchLatestNewsUpdatesFromSources(
+              client = httpClient,
+              currentChannels = channels,
+            )
+          } else {
+            emptyMap()
+          }
+
+        val updates = snrtUpdates + newsUpdates
         prefs.edit().putLong(AppConstants.KEY_SNRT_LAST_SYNC_MS, now).apply()
         if (updates.isEmpty()) return@withContext channels
 
@@ -387,7 +403,8 @@ class PlaylistRepository(private val context: Context) {
         val manualOverrides = getChannelOverrides()
         channels.map { ch ->
           val manual = manualOverrides[ch.id]
-          val fresh = updates[ch.id]
+          val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
+          val fresh = updates[ch.id] ?: canonicalNewsKey?.let { updates[it] }
           when {
             !manual.isNullOrBlank() -> ch.copy(streamUrl = manual)
             !fresh.isNullOrBlank() && fresh != ch.streamUrl -> ch.copy(streamUrl = fresh)
@@ -408,7 +425,8 @@ class PlaylistRepository(private val context: Context) {
       channels =
         data.channels.map { ch ->
           val manualOverride = overrides[ch.id]
-          val autoDiscovered = discovered[ch.id]
+          val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
+          val autoDiscovered = discovered[ch.id] ?: canonicalNewsKey?.let { discovered[it] }
           when {
             !manualOverride.isNullOrBlank() -> ch.copy(streamUrl = manualOverride)
             !autoDiscovered.isNullOrBlank() -> ch.copy(streamUrl = autoDiscovered)
@@ -1074,8 +1092,8 @@ class PlaylistRepository(private val context: Context) {
           nameAr = "فرانس 24",
           nameEn = "France 24 Arabic",
           logoUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png",
-          streamUrl = "https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master_5000.m3u8",
-          backupStreamUrl = "https://cdn.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8",
+          streamUrl = com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_PRIMARY,
+          backupStreamUrl = com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_BACKUP,
           programTitle = "World News 24/7",
           epgId = "France24Arabic.fr",
           category = CATEGORY_NEWS,
@@ -1111,7 +1129,43 @@ class PlaylistRepository(private val context: Context) {
               category = canonical.category,
             )
           } else {
-            existing
+            when (com.example.player.NewsStreamResolver.canonicalKeyFor(existing)) {
+              com.example.player.NewsStreamResolver.KEY_BBC_ARABIC -> {
+                val isStaleBbc = com.example.player.NewsStreamResolver.isStaleBbcUrl(existing.streamUrl)
+                existing.copy(
+                  streamUrl =
+                    if (isStaleBbc || existing.streamUrl.isBlank()) {
+                      com.example.player.NewsStreamResolver.BBC_CANONICAL_PRIMARY
+                    } else {
+                      existing.streamUrl
+                    },
+                  backupStreamUrl =
+                    existing.backupStreamUrl.ifBlank {
+                      com.example.player.NewsStreamResolver.BBC_CANONICAL_BACKUP
+                    },
+                )
+              }
+
+              com.example.player.NewsStreamResolver.KEY_FRANCE24_AR -> {
+                val isStaleF24 =
+                  existing.streamUrl.contains("master_5000.m3u8", ignoreCase = true) ||
+                    existing.streamUrl.isBlank()
+                existing.copy(
+                  streamUrl =
+                    if (isStaleF24) {
+                      com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_PRIMARY
+                    } else {
+                      existing.streamUrl
+                    },
+                  backupStreamUrl =
+                    existing.backupStreamUrl.ifBlank {
+                      com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_BACKUP
+                    },
+                )
+              }
+
+              else -> existing
+            }
           }
         }
 

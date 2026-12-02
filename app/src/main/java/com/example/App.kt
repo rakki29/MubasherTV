@@ -56,6 +56,7 @@ class App : Application(), ImageLoaderFactory {
             .header("User-Agent", userAgent)
             .header("Accept-Language", "ar,fr;q=0.9,en-US;q=0.8,en;q=0.7")
 
+        val hasExplicitReferer = original.header("Referer") != null
         val needsSnrtHeaders =
           host.endsWith("snrtlive.ma") ||
             host.endsWith("easybroadcast.io") ||
@@ -67,10 +68,33 @@ class App : Application(), ImageLoaderFactory {
                 urlStr.contains("arrabiaa", ignoreCase = true) ||
                 urlStr.contains("assadissa", ignoreCase = true)
               ))
+        val needsFrance24Headers =
+          host.endsWith("france24.com") ||
+            urlStr.contains("F24_AR", ignoreCase = true)
+        val needsBbcHeaders =
+          host.endsWith("bbc.com") ||
+            host.endsWith("bbc.co.uk") ||
+            host.endsWith("bbci.co.uk") ||
+            (host.endsWith("akamaized.net") && (
+              urlStr.contains("bbc_arabic", ignoreCase = true) ||
+                urlStr.contains("bbc:pips", ignoreCase = true)
+              ))
 
-        if (needsSnrtHeaders) {
-          builder.header("Referer", "https://snrtlive.ma/")
-          builder.header("Origin", "https://snrtlive.ma")
+        if (!hasExplicitReferer) {
+          when {
+            needsSnrtHeaders -> {
+              builder.header("Referer", "https://snrtlive.ma/")
+              builder.header("Origin", "https://snrtlive.ma")
+            }
+            needsFrance24Headers -> {
+              builder.header("Referer", "https://www.france24.com/")
+              builder.header("Origin", "https://www.france24.com")
+            }
+            needsBbcHeaders -> {
+              builder.header("Referer", "https://www.bbc.com/")
+              builder.header("Origin", "https://www.bbc.com")
+            }
+          }
         }
         chain.proceed(builder.build())
       }

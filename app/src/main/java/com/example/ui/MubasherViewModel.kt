@@ -377,7 +377,12 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch(Dispatchers.IO) {
       val hasManualOverride = repository.getChannelOverrides().containsKey(channelId)
       if (hasManualOverride) return@launch
+      val matchingChannel = _uiState.value.channels.firstOrNull { it.id == channelId }
+      val canonicalNewsKey = matchingChannel?.let { com.example.player.NewsStreamResolver.canonicalKeyFor(it) }
       repository.saveDiscoveredSnrtUrl(channelId, clean)
+      if (!canonicalNewsKey.isNullOrBlank() && canonicalNewsKey != channelId) {
+        repository.saveDiscoveredSnrtUrl(canonicalNewsKey, clean)
+      }
       _uiState.update { st ->
         val updated =
           st.channels.map { ch ->
@@ -404,7 +409,10 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           }
           val active = _uiState.value.currentChannel
           if (active != null &&
-            com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(active) &&
+            (
+              com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(active) ||
+                com.example.player.NewsStreamResolver.needsDynamicResolution(active)
+              ) &&
             _uiState.value.playbackStatus !is PlaybackStatus.Playing
           ) {
             playerManager.playChannel(active)

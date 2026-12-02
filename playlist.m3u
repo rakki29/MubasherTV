@@ -8,9 +8,9 @@ https://av.alarabiya.net/alarabiapublish/alhadath.smil/playlist.m3u8
 #EXTINF:-1 tvg-id="SkyNewsArabia.ae" tvg-name="سكاي نيوز عربية (Sky News Arabia)" tvg-logo="https://upload.wikimedia.org/wikipedia/en/thumb/f/fd/Sky_News_Arabia_2022_logo.svg/320px-Sky_News_Arabia_2022_logo.svg.png" group-title="News",سكاي نيوز عربية (Sky News Arabia)
 https://stream.skynewsarabia.com/ott/ott.m3u8
 #EXTINF:-1 tvg-id="France24Arabic.fr" tvg-name="فرانس 24 (France 24 Arabic)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png" group-title="News",فرانس 24 (France 24 Arabic)
-https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master_5000.m3u8
+https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8
 #EXTINF:-1 tvg-id="BBCNewsArabic.uk" tvg-name="بي بي سي عربي (BBC News Arabic)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/BBC_News_2022_%28Alt%29.svg/250px-BBC_News_2022_%28Alt%29.svg.png" group-title="News",بي بي سي عربي (BBC News Arabic)
-https://vs-hls-pushb-ww.live.cf.md.bbci.co.uk/x=3/i=urn:bbc:pips:service:bbc_arabic_tv/t=3840/v=pv14/b=5070016/main.m3u8
+https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_arabic_tv/pc_hd_abr_v2.m3u8
 #EXTINF:-1 tvg-id="AsharqNews.ae" tvg-name="الشرق للأخبار (Asharq News)" tvg-logo="https://upload.wikimedia.org/wikipedia/en/thumb/1/12/Asharq_News_Logo.svg/250px-Asharq_News_Logo.svg.png" group-title="News",الشرق للأخبار (Asharq News)
 https://live-news.asharq.com/asharq.m3u8
 #EXTINF:-1 tvg-id="AlArabyTV.qa" tvg-name="التلفزيون العربي (Al Araby TV)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/Alaraby_TV_logo.svg/250px-Alaraby_TV_logo.svg.png" group-title="News",التلفزيون العربي (Al Araby TV)

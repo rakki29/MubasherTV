@@ -9,6 +9,7 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.EpgProgram
 import com.example.model.PlaylistData
+import com.example.player.NewsStreamResolver
 import com.example.player.SnrtStreamResolver
 import com.example.player.SnrtTokenStore
 import com.example.ui.CategoryKeys
@@ -292,5 +293,111 @@ class ExampleUnitTest {
       "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/assadissa/hls_snrt/index.m3u8" in
         parsedUpdates["snrt_assadissa"].orEmpty()
     )
+  }
+
+  @Test
+  fun newsStreamResolverExtractsBbcMediaSelectorAndFrance24LiveStreams() {
+    val bbcSelectorJson =
+      """
+      {
+        "media": [
+          {
+            "kind": "video",
+            "connection": [
+              {
+                "protocol": "https",
+                "transferFormat": "dash",
+                "href": "https:\/\/vs-cmaf-push-ww-live.akamaized.net\/x=4\/i=urn:bbc:pips:service:bbc_arabic_tv\/pc_hd_abr_v2.mpd"
+              },
+              {
+                "protocol": "https",
+                "transferFormat": "hls",
+                "href": "https:\/\/vs-hls-push-ww-live.akamaized.net\/x=4\/i=urn:bbc:pips:service:bbc_arabic_tv\/pc_hd_abr_v2.m3u8"
+              }
+            ]
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val bbcStreams = NewsStreamResolver.extractHlsFromBbcMediaSelectorJson(bbcSelectorJson)
+    assertEquals(
+      listOf("https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_arabic_tv/pc_hd_abr_v2.m3u8"),
+      bbcStreams,
+    )
+
+    val france24PageHtml =
+      """
+      <script>window.playerConfig = {"hls": "https:\/\/live.france24.com\/hls\/live\/2037222\/F24_AR_HI_HLS\/master.m3u8"};</script>
+      <iframe src="https://www.dailymotion.com/embed/video/x84499x"></iframe>
+      """.trimIndent()
+    val (f24Direct, f24DmIds) = NewsStreamResolver.extractFrance24PageHints(france24PageHtml)
+    assertEquals(
+      listOf("https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8"),
+      f24Direct,
+    )
+    assertEquals(listOf("x84499x"), f24DmIds)
+
+    val dmMetadataJson =
+      """
+      {
+        "qualities": {
+          "auto": [
+            {"type": "application\/x-mpegURL", "url": "https:\/\/www.dailymotion.com\/cdn\/live\/video\/x84499x.m3u8?sec=123"}
+          ]
+        }
+      }
+      """.trimIndent()
+    assertEquals(
+      listOf("https://www.dailymotion.com/cdn/live/video/x84499x.m3u8?sec=123"),
+      NewsStreamResolver.extractDailymotionHlsFromMetadataJson(dmMetadataJson),
+    )
+
+    val m3u =
+      """
+      #EXTM3U
+      #EXTINF:-1 tvg-id="BBCNewsArabic.uk",BBC Arabic
+      https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_arabic_tv/pc_hd_abr_v2.m3u8
+      #EXTINF:-1 tvg-id="France24Arabic.fr",France 24 Arabic
+      https://cdn.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8
+      """.trimIndent()
+    val parsed = NewsStreamResolver.parseNewsUpdatesFromM3u(m3u)
+    assertEquals(1, parsed[NewsStreamResolver.KEY_BBC_ARABIC]?.size)
+    assertEquals(1, parsed[NewsStreamResolver.KEY_FRANCE24_AR]?.size)
+  }
+
+  @Test
+  fun ensureBuiltInSnrtChannelsUpgradesStaleBbcAndFrance24Urls() {
+    val staleBbc =
+      Channel(
+        number = 6,
+        id = "bbcnewsarabic_uk_6",
+        nameAr = "بي بي سي عربي",
+        nameEn = "BBC News Arabic",
+        logoUrl = "",
+        streamUrl = "https://vs-hls-pushb-ww.live.cf.md.bbci.co.uk/x=3/i=urn:bbc:pips:service:bbc_arabic_tv/t=3840/v=pv14/b=5070016/main.m3u8",
+        epgId = "BBCNewsArabic.uk",
+        category = "News",
+      )
+    val staleF24 =
+      Channel(
+        number = 5,
+        id = "france24arabic_fr_5",
+        nameAr = "فرانس 24",
+        nameEn = "France 24 Arabic",
+        logoUrl = "",
+        streamUrl = "https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master_5000.m3u8",
+        epgId = "France24Arabic.fr",
+        category = "News",
+      )
+
+    val upgraded =
+      PlaylistRepository.ensureBuiltInSnrtChannels(
+        PlaylistData(updatedAt = "12:00", epgUrl = "", channels = listOf(staleF24, staleBbc))
+      )
+    val bbcOut = upgraded.channels.first { it.epgId == "BBCNewsArabic.uk" }
+    val f24Out = upgraded.channels.first { it.epgId == "France24Arabic.fr" }
+    assertEquals(NewsStreamResolver.BBC_CANONICAL_PRIMARY, bbcOut.streamUrl)
+    assertEquals(NewsStreamResolver.FRANCE24_CANONICAL_PRIMARY, f24Out.streamUrl)
   }
 }
