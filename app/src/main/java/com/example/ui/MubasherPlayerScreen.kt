@@ -25,10 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SignalWifiOff
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -58,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.R
 import com.example.i18n.AppStringsProvider
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
@@ -109,7 +108,11 @@ fun MubasherPlayerScreen(
             val activeId = state.currentChannel?.id
             val idx =
               state.sidebarChannels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
-            sidebarListState.scrollToItem(idx)
+            val isAlreadyVisible =
+              sidebarListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!isAlreadyVisible) {
+              sidebarListState.scrollToItem((idx - 1).coerceAtLeast(0))
+            }
             delay(16L)
             sidebarActiveFocusRequester.requestFocus()
           }
@@ -144,6 +147,7 @@ fun MubasherPlayerScreen(
           .fillMaxSize()
           .background(BroadcastBackground)
           .focusable(
+              !state.isBottomBarVisible &&
               !state.isSidebarVisible &&
               !state.isEpgScreenVisible &&
               !state.isSettingsVisible &&
@@ -159,8 +163,9 @@ fun MubasherPlayerScreen(
           .testTag("player_root_container"),
     ) {
       val isCompactWidth = maxWidth < 680.dp
+      val readyTick = state.playerReadyTick
 
-      // 1. Native Media3 HLS Video Surface (mounted immediately for fastest cold start)
+      // 1. Native Media3 HLS Video Surface (lightweight view creation so Frame 0/1 never stalls)
       AndroidView(
         factory = { context ->
           try {
@@ -175,7 +180,7 @@ fun MubasherPlayerScreen(
                   ViewGroup.LayoutParams.MATCH_PARENT,
                   ViewGroup.LayoutParams.MATCH_PARENT,
                 )
-              player = viewModel.playerManager.getOrCreatePlayer()
+              viewModel.playerManager.existingPlayerOrNull()?.let { player = it }
             }
           } catch (t: Throwable) {
             AppLogger.logError("PlayerView creation", t)
@@ -185,8 +190,11 @@ fun MubasherPlayerScreen(
         update = { view ->
           try {
             if (view is PlayerView) {
-              if (view.player == null) {
-                view.player = viewModel.playerManager.getOrCreatePlayer()
+              @Suppress("UNUSED_EXPRESSION")
+              readyTick
+              val activePlayer = viewModel.playerManager.existingPlayerOrNull()
+              if (activePlayer != null && view.player !== activePlayer) {
+                view.player = activePlayer
               }
               view.resizeMode =
                 if (state.isZoomFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -241,7 +249,7 @@ fun MubasherPlayerScreen(
       }
 
       // 4. Bottom InfoBar (appears on OK / channel switch, auto-hides after configured timeout)
-      val currentEpg = state.currentChannel?.let { viewModel.resolvedEpg(it) }
+      val currentEpg = state.currentChannelEpg
       val bottomBarVisible =
         state.isBottomBarVisible &&
           !state.isEpgScreenVisible &&
@@ -310,6 +318,8 @@ fun MubasherPlayerScreen(
         onAddCustomPlaylist = { name, url -> viewModel.addCustomPlaylist(name, url) },
         onSwitchPlaylist = { id -> viewModel.switchPlaylist(id) },
         onDeletePlaylist = { id -> viewModel.removeCustomPlaylist(id) },
+        onStartEditChannel = { ch -> viewModel.startEditingSettingsChannel(ch) },
+        onDismissEditChannel = { viewModel.dismissEditingSettingsChannel() },
         onUpdateChannelUrl = { chId, url -> viewModel.updateChannelStreamUrl(chId, url) },
         onResetToDefault = { viewModel.resetToDefaultPlaylist() },
         onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
@@ -367,7 +377,7 @@ fun MubasherPlayerScreen(
       ) {
         if (state.isDebugLogVisible) {
           Icon(
-            imageVector = Icons.Rounded.BugReport,
+            painter = painterResource(R.drawable.ic_bug_report),
             contentDescription = "Toggle Debug Log",
             tint = Color.White,
             modifier = Modifier.size(20.dp),
@@ -443,7 +453,7 @@ private fun PlaybackStatusLayer(
             )
           } else {
             Icon(
-              imageVector = Icons.Rounded.SignalWifiOff,
+              painter = painterResource(R.drawable.ic_wifi_off),
               contentDescription = null,
               tint = BroadcastLiveDot,
               modifier = Modifier.size(40.dp),
@@ -486,7 +496,7 @@ private fun PlaybackStatusLayer(
               modifier = Modifier.minimumInteractiveComponentSize().testTag("next_from_error_button"),
             ) {
               Icon(
-                Icons.Rounded.SkipNext,
+                painter = painterResource(R.drawable.ic_skip_next),
                 contentDescription = null,
                 tint = BroadcastTextPrimary,
                 modifier = Modifier.size(18.dp),

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,21 +31,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,16 +48,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
@@ -334,20 +329,20 @@ fun BottomInfoBar(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .focusGroup()
+                .horizontalScroll(rememberScrollState())
                 .testTag("bottom_quick_actions_row"),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             BottomActionPill(
               testTag = "play_pause_button",
-              icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+              iconPainter =
+                if (isPlaying) painterResource(R.drawable.ic_pause)
+                else rememberVectorPainter(Icons.Rounded.PlayArrow),
               label = if (isPlaying) strings.actionPause else strings.actionPlay,
               isHighlighted = !isPlaying,
-              focusRequester = actionFocusRequesters[0],
-              prevFocusRequester = null,
-              nextFocusRequester = actionFocusRequesters[1],
+              focusRequester = actionFocusRequesters.getOrNull(0),
               onClick = {
                 onUserInteraction()
                 onTogglePlayPause()
@@ -357,12 +352,10 @@ fun BottomInfoBar(
 
             BottomActionPill(
               testTag = "video_quality_button",
-              icon = Icons.Rounded.HighQuality,
+              iconPainter = painterResource(R.drawable.ic_high_quality),
               label = strings.actionQuality,
               isHighlighted = hasMultipleQualities,
-              focusRequester = actionFocusRequesters[1],
-              prevFocusRequester = actionFocusRequesters[0],
-              nextFocusRequester = actionFocusRequesters[2],
+              focusRequester = actionFocusRequesters.getOrNull(1),
               onClick = {
                 onUserInteraction()
                 onOpenQuality()
@@ -372,11 +365,9 @@ fun BottomInfoBar(
 
             BottomActionPill(
               testTag = "audio_track_button",
-              icon = Icons.Rounded.Audiotrack,
+              iconPainter = painterResource(R.drawable.ic_audiotrack),
               label = strings.actionAudio,
-              focusRequester = actionFocusRequesters[2],
-              prevFocusRequester = actionFocusRequesters[1],
-              nextFocusRequester = actionFocusRequesters[3],
+              focusRequester = actionFocusRequesters.getOrNull(2),
               onClick = {
                 onUserInteraction()
                 onOpenAudio()
@@ -386,11 +377,9 @@ fun BottomInfoBar(
 
             BottomActionPill(
               testTag = "subtitles_track_button",
-              icon = Icons.Rounded.Subtitles,
+              iconPainter = painterResource(R.drawable.ic_subtitles),
               label = strings.actionSubtitles,
-              focusRequester = actionFocusRequesters[3],
-              prevFocusRequester = actionFocusRequesters[2],
-              nextFocusRequester = actionFocusRequesters[4],
+              focusRequester = actionFocusRequesters.getOrNull(3),
               onClick = {
                 onUserInteraction()
                 onOpenSubtitles()
@@ -400,11 +389,9 @@ fun BottomInfoBar(
 
             BottomActionPill(
               testTag = "stream_info_button",
-              icon = Icons.Rounded.Info,
+              iconPainter = rememberVectorPainter(Icons.Rounded.Info),
               label = strings.actionInfo,
-              focusRequester = actionFocusRequesters[4],
-              prevFocusRequester = actionFocusRequesters[3],
-              nextFocusRequester = actionFocusRequesters[5],
+              focusRequester = actionFocusRequesters.getOrNull(4),
               onClick = {
                 onUserInteraction()
                 onOpenStreamInfo()
@@ -414,13 +401,13 @@ fun BottomInfoBar(
 
             BottomActionPill(
               testTag = "favorite_channel_button",
-              icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+              iconPainter =
+                if (isFavorite) rememberVectorPainter(Icons.Rounded.Star)
+                else painterResource(R.drawable.ic_star_outline),
               label = strings.actionFavorite,
               isHighlighted = isFavorite,
               highlightTint = BroadcastAmber,
-              focusRequester = actionFocusRequesters[5],
-              prevFocusRequester = actionFocusRequesters[4],
-              nextFocusRequester = actionFocusRequesters[6],
+              focusRequester = actionFocusRequesters.getOrNull(5),
               onClick = {
                 onUserInteraction()
                 onToggleFavorite()
@@ -430,11 +417,9 @@ fun BottomInfoBar(
 
             BottomActionPill(
               testTag = "open_epg_button",
-              icon = Icons.Rounded.CalendarMonth,
+              iconPainter = painterResource(R.drawable.ic_calendar),
               label = strings.actionEpg,
-              focusRequester = actionFocusRequesters[6],
-              prevFocusRequester = actionFocusRequesters[5],
-              nextFocusRequester = actionFocusRequesters[7],
+              focusRequester = actionFocusRequesters.getOrNull(6),
               onClick = {
                 onUserInteraction()
                 onOpenEpg()
@@ -444,11 +429,9 @@ fun BottomInfoBar(
 
             BottomActionPill(
               testTag = "open_settings_button",
-              icon = Icons.Rounded.Settings,
+              iconPainter = rememberVectorPainter(Icons.Rounded.Settings),
               label = strings.actionSettings,
-              focusRequester = actionFocusRequesters[7],
-              prevFocusRequester = actionFocusRequesters[6],
-              nextFocusRequester = null,
+              focusRequester = actionFocusRequesters.getOrNull(7),
               onClick = {
                 onUserInteraction()
                 onOpenSettings()
@@ -465,18 +448,15 @@ fun BottomInfoBar(
 @Composable
 private fun BottomActionPill(
   testTag: String,
-  icon: ImageVector,
+  iconPainter: Painter,
   label: String,
   isHighlighted: Boolean = false,
   highlightTint: Color = Color.White,
-  focusRequester: FocusRequester,
-  prevFocusRequester: FocusRequester?,
-  nextFocusRequester: FocusRequester?,
+  focusRequester: FocusRequester?,
   onClick: () -> Unit,
   onFocused: () -> Unit,
 ) {
   var isFocused by remember { mutableStateOf(false) }
-  val isRtl = LocalAppLanguage.current.layoutDirection == LayoutDirection.Rtl
 
   Surface(
     onClick = onClick,
@@ -494,18 +474,8 @@ private fun BottomActionPill(
       ),
     modifier =
       Modifier
-        .minimumInteractiveComponentSize()
-        .height(42.dp)
-        .focusRequester(focusRequester)
-        .focusProperties {
-          if (isRtl) {
-            if (prevFocusRequester != null) right = prevFocusRequester
-            if (nextFocusRequester != null) left = nextFocusRequester
-          } else {
-            if (prevFocusRequester != null) left = prevFocusRequester
-            if (nextFocusRequester != null) right = nextFocusRequester
-          }
-        }
+        .heightIn(min = 48.dp)
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .onFocusChanged {
           isFocused = it.isFocused
           if (it.isFocused) onFocused()
@@ -513,12 +483,12 @@ private fun BottomActionPill(
         .testTag(testTag),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       Icon(
-        imageVector = icon,
+        painter = iconPainter,
         contentDescription = label,
         tint =
           when {

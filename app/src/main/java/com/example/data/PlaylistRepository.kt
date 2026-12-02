@@ -32,6 +32,16 @@ import java.util.concurrent.TimeUnit
 
 class PlaylistRepository(private val context: Context) {
 
+  data class StartupSnapshot(
+    val language: AppLanguage,
+    val remotePreferences: RemotePreferences,
+    val playlistSources: List<PlaylistSource>,
+    val activeSource: PlaylistSource,
+    val playlistData: PlaylistData,
+    val favorites: Set<String>,
+    val lastChannelId: String?,
+  )
+
   private val prefs by lazy {
     context.getSharedPreferences(AppConstants.PREFS_NAME, Context.MODE_PRIVATE)
   }
@@ -314,6 +324,26 @@ class PlaylistRepository(private val context: Context) {
 
   // --- Loading & Parsing ---
 
+  suspend fun loadStartupSnapshot(): StartupSnapshot =
+    withContext(Dispatchers.IO) {
+      val lang = getLanguage()
+      val remotePrefs = getRemotePreferences()
+      val sources = getAllPlaylistSources(lang)
+      val activeSource = getActivePlaylistSource(lang)
+      val playlist = loadCachedOrBundledPlaylist(activeSource.id)
+      val favorites = getFavoriteChannelIds()
+      val lastChannelId = getLastChannelId()
+      StartupSnapshot(
+        language = lang,
+        remotePreferences = remotePrefs,
+        playlistSources = sources,
+        activeSource = activeSource,
+        playlistData = playlist,
+        favorites = favorites,
+        lastChannelId = lastChannelId,
+      )
+    }
+
   suspend fun loadCachedOrBundledPlaylist(playlistId: String = getActivePlaylistId()): PlaylistData =
     withContext(Dispatchers.IO) {
       try {
@@ -339,7 +369,7 @@ class PlaylistRepository(private val context: Context) {
         applyChannelOverrides(bundled)
       } catch (t: Throwable) {
         AppLogger.logError("loadBundledPlaylist", t)
-        PlaylistData(updatedAt = "", epgUrl = "", channels = emptyList())
+        PlaylistData(updatedAt = "", epgUrl = "", channels = INSTANT_FALLBACK_CHANNELS)
       }
     }
 
@@ -759,5 +789,71 @@ class PlaylistRepository(private val context: Context) {
       }
     }
     return 0L
+  }
+
+  companion object {
+    val INSTANT_FALLBACK_CHANNELS: List<Channel> =
+      listOf(
+        Channel(
+          number = 1,
+          id = "aljazeera_ar",
+          nameAr = "الجزيرة",
+          nameEn = "Al Jazeera Arabic",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/ar/thumb/7/71/Aljazeera.svg/240px-Aljazeera.svg.png",
+          streamUrl = "https://live-hls-web-aja.getaj.net/AJA/index.m3u8",
+          backupStreamUrl = "https://live-hls-web-aja-cdn.getaj.net/AJA/index.m3u8",
+          programTitle = "24/7 Live News Coverage",
+          epgId = "AlJazeera.qa",
+          category = "News",
+        ),
+        Channel(
+          number = 2,
+          id = "alarabiya",
+          nameAr = "العربية",
+          nameEn = "Al Arabiya",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Al-Arabiya_new_logo.svg/250px-Al-Arabiya_new_logo.svg.png",
+          streamUrl = "https://live.alarabiya.net/alarabiapublish/alarabiya.smil/playlist.m3u8",
+          backupStreamUrl = "https://live.alarabiya.net/alarabiapublish/alarabiya.smil/playlist_1080p.m3u8",
+          programTitle = "Main News Bulletin",
+          epgId = "AlArabiya.ae",
+          category = "News",
+        ),
+        Channel(
+          number = 3,
+          id = "alhadath",
+          nameAr = "الحدث",
+          nameEn = "Al Hadath",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Al_Hadath_TV_logo_2023.svg/250px-Al_Hadath_TV_logo_2023.svg.png",
+          streamUrl = "https://av.alarabiya.net/alarabiapublish/alhadath.smil/playlist.m3u8",
+          backupStreamUrl = "https://live.alarabiya.net/alarabiapublish/alhadath.smil/playlist.m3u8",
+          programTitle = "Breaking News & Analysis",
+          epgId = "AlHadath.ae",
+          category = "News",
+        ),
+        Channel(
+          number = 4,
+          id = "skynews_arabia",
+          nameAr = "سكاي نيوز عربية",
+          nameEn = "Sky News Arabia",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/en/thumb/f/fd/Sky_News_Arabia_2022_logo.svg/320px-Sky_News_Arabia_2022_logo.svg.png",
+          streamUrl = "https://stream.skynewsarabia.com/ott/ott.m3u8",
+          backupStreamUrl = "https://live-stream.skynewsarabia.com/c-horizontal-channel/horizontal-stream/index.m3u8",
+          programTitle = "Live Newsroom",
+          epgId = "SkyNewsArabia.ae",
+          category = "News",
+        ),
+        Channel(
+          number = 5,
+          id = "france24_ar",
+          nameAr = "فرانس 24",
+          nameEn = "France 24 Arabic",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png",
+          streamUrl = "https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master_5000.m3u8",
+          backupStreamUrl = "https://cdn.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8",
+          programTitle = "World News 24/7",
+          epgId = "France24Arabic.fr",
+          category = "News",
+        ),
+      )
   }
 }

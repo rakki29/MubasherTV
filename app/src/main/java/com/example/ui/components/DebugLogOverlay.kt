@@ -23,9 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,14 +43,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
 import com.example.ui.theme.BroadcastCrimson
@@ -125,7 +127,7 @@ fun DebugLogOverlay(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Icon(
-                imageVector = Icons.Rounded.BugReport,
+                painter = painterResource(R.drawable.ic_bug_report),
                 contentDescription = "Debug Log Console",
                 tint = BroadcastOrange,
                 modifier = Modifier.size(20.dp),
@@ -141,13 +143,13 @@ fun DebugLogOverlay(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               ConsoleButton(
                 label = "Clear",
-                icon = Icons.Rounded.DeleteSweep,
+                iconPainter = painterResource(R.drawable.ic_delete_sweep),
                 testTag = "debug_log_clear_button",
                 onClick = { AppLogger.clear() },
               )
               ConsoleButton(
                 label = "Close",
-                icon = Icons.Rounded.Close,
+                iconPainter = rememberVectorPainter(Icons.Rounded.Close),
                 testTag = "debug_log_close_button",
                 modifier = Modifier.focusRequester(closeFocusRequester),
                 onClick = onClose,
@@ -193,7 +195,7 @@ fun DebugLogOverlay(
 @Composable
 private fun ConsoleButton(
   label: String,
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  iconPainter: Painter,
   testTag: String,
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
@@ -221,7 +223,7 @@ private fun ConsoleButton(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Icon(
-        imageVector = icon,
+        painter = iconPainter,
         contentDescription = label,
         tint = BroadcastTextPrimary,
         modifier = Modifier.size(16.dp),

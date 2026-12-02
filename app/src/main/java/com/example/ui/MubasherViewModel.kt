@@ -4,6 +4,7 @@ import android.app.Application
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.App
 import com.example.config.AppConstants
 import com.example.data.PlaylistRepository
 import com.example.i18n.AppLanguage
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 enum class OsdDialog {
   NONE,
@@ -58,12 +61,14 @@ data class MubasherUiState(
   val activePlaylistId: String = AppConstants.DEFAULT_PLAYLIST_ID,
   val activePlaylistUrl: String = AppConstants.DEFAULT_PLAYLIST_URL,
   val selectedCategory: String = CategoryKeys.ALL,
-  val channels: List<Channel> = emptyList(),
+  val channels: List<Channel> = PlaylistRepository.INSTANT_FALLBACK_CHANNELS,
   val currentIndex: Int = 0,
   val favoriteIds: Set<String> = emptySet(),
   val epgMap: Map<String, ChannelEpg> = emptyMap(),
-  val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
+  val currentChannelEpg: ChannelEpg? = null,
+  val playbackStatus: PlaybackStatus = PlaybackStatus.Buffering,
   val isPlaying: Boolean = false,
+  val playerReadyTick: Int = 0,
   val videoQualities: List<VideoQualityOption> = emptyList(),
   val audioTracks: List<MediaTrackOption> = emptyList(),
   val subtitleTracks: List<MediaTrackOption> = emptyList(),
@@ -73,6 +78,7 @@ data class MubasherUiState(
   val isBottomBarVisible: Boolean = true,
   val isEpgScreenVisible: Boolean = false,
   val isSettingsVisible: Boolean = false,
+  val editingSettingsChannel: Channel? = null,
   val activeDialog: OsdDialog = OsdDialog.NONE,
   val isExitConfirmVisible: Boolean = false,
   val isDebugLogVisible: Boolean = false,
@@ -106,6 +112,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   private val appContext = application.applicationContext
   private val repository = PlaylistRepository(appContext)
+  private val generatedEpgCache = mutableMapOf<String, ChannelEpg>()
 
   val playerManager =
     MubasherPlayerManager(
@@ -184,49 +191,78 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         AppLogger.logError("observePlayerState.telemetry", t)
       }
     }
+    viewModelScope.launch {
+      try {
+        playerManager.playerReadyTick.collect { tick ->
+          _uiState.update { it.copy(playerReadyTick = tick) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerState.playerReadyTick", t)
+      }
+    }
   }
 
   private fun initializeOfflineFirstAndStart() {
     viewModelScope.launch {
       try {
-        val lang = repository.getLanguage()
-        val remotePrefs = repository.getRemotePreferences()
-        val sources = repository.getAllPlaylistSources(lang)
-        val activeSource = repository.getActivePlaylistSource(lang)
-        val loaded = repository.loadCachedOrBundledPlaylist(activeSource.id)
-        val favorites = repository.getFavoriteChannelIds()
-        val lastChannelId = repository.getLastChannelId()
-        val initialIndex =
-          loaded.channels.indexOfFirst { it.id == lastChannelId }.takeIf { it >= 0 } ?: 0
+        // Run ALL SharedPreferences, bundled JSON parsing, and OkHttp client initialization off Main thread
+        val (snapshot, initialIndex, initialEpg) =
+          withContext(Dispatchers.IO) {
+            App.sharedClient(appContext)
+            val snap = repository.loadStartupSnapshot()
+            val idx =
+              snap.playlistData.channels.indexOfFirst { it.id == snap.lastChannelId }
+                .takeIf { it >= 0 } ?: 0
+            val ch = snap.playlistData.channels.getOrNull(idx)
+            val epg = ch?.let { computeChannelEpg(it, emptyMap(), snap.language) }
+            Triple(snap, idx, epg)
+          }
 
         _uiState.update {
           it.copy(
-            language = lang,
-            remotePreferences = remotePrefs,
-            playlistSources = sources,
-            activePlaylistId = activeSource.id,
-            activePlaylistUrl = activeSource.url,
-            channels = loaded.channels,
+            language = snapshot.language,
+            remotePreferences = snapshot.remotePreferences,
+            playlistSources = snapshot.playlistSources,
+            activePlaylistId = snapshot.activeSource.id,
+            activePlaylistUrl = snapshot.activeSource.url,
+            channels = snapshot.playlistData.channels,
             currentIndex = initialIndex,
-            favoriteIds = favorites,
+            currentChannelEpg = initialEpg,
+            favoriteIds = snapshot.favorites,
             isBottomBarVisible = true,
             isSidebarVisible = false,
             isPlaylistDrawerVisible = false,
           )
         }
 
-        val startChannel = loaded.channels.getOrNull(initialIndex)
+        // Yield one frame so Frame 0/1 paints cleanly before ExoPlayer allocates codecs
+        yield()
+
+        val startChannel = snapshot.playlistData.channels.getOrNull(initialIndex)
         if (startChannel != null) {
           playerManager.playChannel(startChannel)
           scheduleBottomBarAutoHide()
         }
 
         // Let the player acquire buffer & first video frame before syncing remote Gist M3U
-        delay(350L)
+        delay(650L)
         refreshPlaylist(silent = true)
       } catch (t: Throwable) {
         AppLogger.logError("initializeOfflineFirstAndStart", t)
       }
+    }
+  }
+
+  private fun computeChannelEpg(
+    channel: Channel,
+    epgMap: Map<String, ChannelEpg>,
+    language: AppLanguage,
+  ): ChannelEpg {
+    val xmlEpg = epgMap[channel.epgId] ?: epgMap[channel.id]
+    if (xmlEpg != null) return xmlEpg
+    val cacheKey = "${channel.id}:${channel.programTitle}:${language.code}"
+    return generatedEpgCache.getOrPut(cacheKey) {
+      repository.buildHourlyScheduleEpg(channel, language)
     }
   }
 
@@ -236,8 +272,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun resolvedEpg(channel: Channel): ChannelEpg {
-    val xmlEpg = _uiState.value.epgMap[channel.epgId] ?: _uiState.value.epgMap[channel.id]
-    return xmlEpg ?: repository.buildHourlyScheduleEpg(channel, _uiState.value.language)
+    val s = _uiState.value
+    return computeChannelEpg(channel, s.epgMap, s.language)
   }
 
   fun refreshPlaylist(silent: Boolean = false) {
@@ -245,7 +281,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       try {
         val lang = _uiState.value.language
         val strings = AppStringsProvider.forLanguage(lang)
-        val activeSource = repository.getActivePlaylistSource(lang)
+        val activeSource = withContext(Dispatchers.IO) { repository.getActivePlaylistSource(lang) }
 
         if (!silent) {
           _uiState.update { it.copy(isRefreshingPlaylist = true) }
@@ -259,14 +295,17 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               remote.channels.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
             val previousUrl = _uiState.value.currentChannel?.streamUrl
             val newChannel = remote.channels.getOrNull(newIndex)
+            val allSources = withContext(Dispatchers.IO) { repository.getAllPlaylistSources(lang) }
+            val currentEpg = newChannel?.let { computeChannelEpg(it, _uiState.value.epgMap, lang) }
 
             _uiState.update {
               it.copy(
-                playlistSources = repository.getAllPlaylistSources(lang),
+                playlistSources = allSources,
                 activePlaylistId = activeSource.id,
                 activePlaylistUrl = activeSource.url,
                 channels = remote.channels,
                 currentIndex = newIndex,
+                currentChannelEpg = currentEpg,
                 isRefreshingPlaylist = false,
               )
             }
@@ -278,15 +317,22 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
             val epg = repository.fetchEpg(remote.epgUrl)
             if (epg.isNotEmpty()) {
-              _uiState.update { it.copy(epgMap = epg) }
+              _uiState.update { st ->
+                st.copy(
+                  epgMap = epg,
+                  currentChannelEpg = st.currentChannel?.let { computeChannelEpg(it, epg, st.language) },
+                )
+              }
             }
           }
           .onFailure {
             val epg = repository.fetchEpg("")
-            _uiState.update {
-              it.copy(
+            _uiState.update { st ->
+              val mergedEpg = if (epg.isNotEmpty()) epg else st.epgMap
+              st.copy(
                 isRefreshingPlaylist = false,
-                epgMap = if (epg.isNotEmpty()) epg else it.epgMap,
+                epgMap = mergedEpg,
+                currentChannelEpg = st.currentChannel?.let { computeChannelEpg(it, mergedEpg, st.language) },
               )
             }
             if (!silent) showSafeToast(strings.toastFallbackLoaded)
@@ -303,10 +349,11 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun setLanguage(language: AppLanguage) {
     repository.saveLanguage(language)
     val sources = repository.getAllPlaylistSources(language)
-    _uiState.update {
-      it.copy(
+    _uiState.update { st ->
+      st.copy(
         language = language,
         playlistSources = sources,
+        currentChannelEpg = st.currentChannel?.let { computeChannelEpg(it, st.epgMap, language) },
       )
     }
     AppLogger.log("Language switched to ${language.nativeLabel}")
@@ -341,6 +388,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         val activeSource = repository.getActivePlaylistSource(lang)
         val cached = repository.loadCachedOrBundledPlaylist(activeSource.id)
 
+        val firstCh = cached.channels.firstOrNull()
+        val firstEpg = firstCh?.let { computeChannelEpg(it, _uiState.value.epgMap, lang) }
         _uiState.update {
           it.copy(
             playlistSources = repository.getAllPlaylistSources(lang),
@@ -349,13 +398,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             selectedCategory = CategoryKeys.ALL,
             channels = cached.channels,
             currentIndex = 0,
+            currentChannelEpg = firstEpg,
             isPlaylistDrawerVisible = false,
             isSidebarVisible = true,
             focusRequestTarget = OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL,
             focusRequestId = it.focusRequestId + 1,
           )
         }
-        cached.channels.firstOrNull()?.let { playerManager.playChannel(it) }
+        firstCh?.let { playerManager.playChannel(it) }
         refreshPlaylist(silent = false)
       } catch (t: Throwable) {
         AppLogger.logError("switchPlaylist($playlistId)", t)
@@ -487,13 +537,16 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   fun selectChannel(index: Int, closeMenus: Boolean = true) {
     try {
-      val channels = _uiState.value.channels
+      val st = _uiState.value
+      val channels = st.channels
       if (index !in channels.indices) return
       val channel = channels[index]
+      val chEpg = computeChannelEpg(channel, st.epgMap, st.language)
       repository.saveLastChannelId(channel.id)
       _uiState.update {
         it.copy(
           currentIndex = index,
+          currentChannelEpg = chEpg,
           isSidebarVisible = if (closeMenus) false else it.isSidebarVisible,
           isPlaylistDrawerVisible = if (closeMenus) false else it.isPlaylistDrawerVisible,
           isEpgScreenVisible = if (closeMenus) false else it.isEpgScreenVisible,
@@ -637,6 +690,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         isSettingsVisible = true,
+        editingSettingsChannel = null,
         isSidebarVisible = false,
         isPlaylistDrawerVisible = false,
         isBottomBarVisible = false,
@@ -648,16 +702,41 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun startEditingSettingsChannel(channel: Channel) {
+    _uiState.update { it.copy(editingSettingsChannel = channel) }
+  }
+
+  fun dismissEditingSettingsChannel() {
+    _uiState.update { it.copy(editingSettingsChannel = null) }
+  }
+
   fun closeSettingsScreen() {
     _uiState.update {
       it.copy(
         isSettingsVisible = false,
+        editingSettingsChannel = null,
         isBottomBarVisible = true,
         focusRequestTarget = OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE,
         focusRequestId = it.focusRequestId + 1,
       )
     }
     scheduleBottomBarAutoHide()
+  }
+
+  fun handleBackPress() {
+    val state = _uiState.value
+    when {
+      state.isExitConfirmVisible -> dismissExitConfirmation()
+      state.isDebugLogVisible -> hideDebugLog()
+      state.activeDialog != OsdDialog.NONE -> closeDialog()
+      state.editingSettingsChannel != null -> dismissEditingSettingsChannel()
+      state.isSettingsVisible -> closeSettingsScreen()
+      state.isEpgScreenVisible -> closeEpgScreen()
+      state.isPlaylistDrawerVisible -> focusChannelSidebarFromDrawer()
+      state.isSidebarVisible -> hideSidebarAndDrawer()
+      state.isBottomBarVisible -> hideBottomBar()
+      else -> showExitConfirmation()
+    }
   }
 
   fun toggleScreenOsdOnTap() {
@@ -767,7 +846,15 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun closeDialog() {
-    _uiState.update { it.copy(activeDialog = OsdDialog.NONE) }
+    _uiState.update {
+      val restoreBottomFocus = it.isBottomBarVisible
+      it.copy(
+        activeDialog = OsdDialog.NONE,
+        focusRequestTarget =
+          if (restoreBottomFocus) OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE else it.focusRequestTarget,
+        focusRequestId = if (restoreBottomFocus) it.focusRequestId + 1 else it.focusRequestId,
+      )
+    }
     resetOsdTimers()
   }
 

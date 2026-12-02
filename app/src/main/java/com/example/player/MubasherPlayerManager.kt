@@ -88,10 +88,15 @@ class MubasherPlayerManager(
   private val _telemetry = MutableStateFlow(StreamTelemetry())
   val telemetry: StateFlow<StreamTelemetry> = _telemetry.asStateFlow()
 
+  private val _playerReadyTick = MutableStateFlow(0)
+  val playerReadyTick: StateFlow<Int> = _playerReadyTick.asStateFlow()
+
   private var currentChannel: Channel? = null
   private var activeUrlIndex = 0
   private var reconnectJob: Job? = null
   private var reconnectAttempt = 0
+
+  fun existingPlayerOrNull(): ExoPlayer? = exoPlayerInstance
 
   fun getOrCreatePlayer(): ExoPlayer? {
     exoPlayerInstance?.let { return it }
@@ -116,6 +121,7 @@ class MubasherPlayerManager(
           playWhenReady = true
           addListener(playerListener)
           exoPlayerInstance = this
+          _playerReadyTick.value += 1
           AppLogger.log("ExoPlayer ready.")
         }
     } catch (t: Throwable) {

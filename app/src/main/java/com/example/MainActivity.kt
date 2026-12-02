@@ -9,12 +9,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.DpadUpDownAction
 import com.example.model.OkButtonAction
 import com.example.ui.MubasherPlayerScreen
@@ -45,104 +43,9 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       MubasherTvTheme {
-        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-        // 1. Back dismisses Exit Confirmation Dialog if currently open
-        BackHandler(enabled = uiState.isExitConfirmVisible) {
-          viewModel.dismissExitConfirmation()
-        }
-
-        // 2. Back closes Debug Console
-        BackHandler(enabled = !uiState.isExitConfirmVisible && uiState.isDebugLogVisible) {
-          viewModel.hideDebugLog()
-        }
-
-        // 3. Back closes Audio / Subtitles / Quality / Info dialogs
-        BackHandler(
-          enabled =
-            !uiState.isExitConfirmVisible &&
-              !uiState.isDebugLogVisible &&
-              uiState.activeDialog != OsdDialog.NONE
-        ) {
-          viewModel.closeDialog()
-        }
-
-        // 4. Back closes Settings Screen
-        BackHandler(
-          enabled =
-            !uiState.isExitConfirmVisible &&
-              !uiState.isDebugLogVisible &&
-              uiState.activeDialog == OsdDialog.NONE &&
-              uiState.isSettingsVisible
-        ) {
-          viewModel.closeSettingsScreen()
-        }
-
-        // 5. Back closes EPG Screen
-        BackHandler(
-          enabled =
-            !uiState.isExitConfirmVisible &&
-              !uiState.isDebugLogVisible &&
-              uiState.activeDialog == OsdDialog.NONE &&
-              !uiState.isSettingsVisible &&
-              uiState.isEpgScreenVisible
-        ) {
-          viewModel.closeEpgScreen()
-        }
-
-        // 6. Back closes Secondary Playlist/Category Drawer back to Channel List
-        BackHandler(
-          enabled =
-            !uiState.isExitConfirmVisible &&
-              !uiState.isDebugLogVisible &&
-              uiState.activeDialog == OsdDialog.NONE &&
-              !uiState.isSettingsVisible &&
-              !uiState.isEpgScreenVisible &&
-              uiState.isPlaylistDrawerVisible
-        ) {
-          viewModel.focusChannelSidebarFromDrawer()
-        }
-
-        // 7. Back closes Channel Sidebar
-        BackHandler(
-          enabled =
-            !uiState.isExitConfirmVisible &&
-              !uiState.isDebugLogVisible &&
-              uiState.activeDialog == OsdDialog.NONE &&
-              !uiState.isSettingsVisible &&
-              !uiState.isEpgScreenVisible &&
-              !uiState.isPlaylistDrawerVisible &&
-              uiState.isSidebarVisible
-        ) {
-          viewModel.hideSidebarAndDrawer()
-        }
-
-        // 8. Back hides Bottom InfoBar
-        BackHandler(
-          enabled =
-            !uiState.isExitConfirmVisible &&
-              !uiState.isDebugLogVisible &&
-              uiState.activeDialog == OsdDialog.NONE &&
-              !uiState.isSettingsVisible &&
-              !uiState.isEpgScreenVisible &&
-              !uiState.isSidebarVisible &&
-              uiState.isBottomBarVisible
-        ) {
-          viewModel.hideBottomBar()
-        }
-
-        // 9. When screen is completely empty, Back prompts for Exit confirmation
-        BackHandler(
-          enabled =
-            !uiState.isExitConfirmVisible &&
-              !uiState.isDebugLogVisible &&
-              uiState.activeDialog == OsdDialog.NONE &&
-              !uiState.isSettingsVisible &&
-              !uiState.isEpgScreenVisible &&
-              !uiState.isSidebarVisible &&
-              !uiState.isBottomBarVisible
-        ) {
-          viewModel.showExitConfirmation()
+        // Single stable BackHandler for system gesture back on phones; never thrashes OnBackPressedDispatcher
+        BackHandler(enabled = true) {
+          viewModel.handleBackPress()
         }
 
         MubasherPlayerScreen(
@@ -169,6 +72,19 @@ class MainActivity : ComponentActivity() {
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     try {
+      // 1-press deterministic Back/Escape everywhere (immune to Compose dialog/LazyColumn focus traps)
+      if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+          return true
+        }
+        if (event.action == KeyEvent.ACTION_UP) {
+          if (!event.isCanceled) {
+            viewModel.handleBackPress()
+          }
+          return true
+        }
+      }
+
       val isCenterKey =
         event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
           event.keyCode == KeyEvent.KEYCODE_ENTER

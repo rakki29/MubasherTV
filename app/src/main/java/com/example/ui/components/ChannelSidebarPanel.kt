@@ -7,11 +7,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,7 +56,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -64,10 +66,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
@@ -165,36 +169,39 @@ fun ChannelSidebarPanel(
               )
             }
           } else {
-            LazyColumn(
-              state = listState,
-              contentPadding = PaddingValues(vertical = 4.dp),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
-              modifier = Modifier.fillMaxWidth().weight(1f),
-            ) {
-              itemsIndexed(
-                items = displayedChannels,
-                key = { _, ch -> ch.id },
-              ) { index, channel ->
-                val isSelected = channel.id == activeId
-                val isAnchor = isSelected || (activeId == null && index == 0)
-                CleanNexTvChannelRow(
-                  channelName = channel.displayName(language),
-                  logoUrl = channel.logoUrl,
-                  programTitle = programTitleProvider(channel),
-                  isSelected = isSelected,
-                  focusRequester = if (isAnchor) activeChannelFocusRequester else null,
-                  onClick = {
-                    onUserInteraction()
-                    onSelectChannelId(channel.id)
-                  },
-                  onSecondLeft = {
-                    onUserInteraction()
-                    onSecondDpadLeft()
-                  },
-                  onCloseRight = onCloseSidebar,
-                  onFocused = onUserInteraction,
-                  testTag = "sidebar_channel_${channel.id}",
-                )
+            @OptIn(ExperimentalFoundationApi::class)
+            CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
+              LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f),
+              ) {
+                itemsIndexed(
+                  items = displayedChannels,
+                  key = { _, ch -> ch.id },
+                ) { index, channel ->
+                  val isSelected = channel.id == activeId
+                  val isAnchor = isSelected || (activeId == null && index == 0)
+                  CleanNexTvChannelRow(
+                    channelName = channel.displayName(language),
+                    logoUrl = channel.logoUrl,
+                    programTitle = programTitleProvider(channel),
+                    isSelected = isSelected,
+                    focusRequester = if (isAnchor) activeChannelFocusRequester else null,
+                    onClick = {
+                      onUserInteraction()
+                      onSelectChannelId(channel.id)
+                    },
+                    onSecondLeft = {
+                      onUserInteraction()
+                      onSecondDpadLeft()
+                    },
+                    onCloseRight = onCloseSidebar,
+                    onFocused = onUserInteraction,
+                    testTag = "sidebar_channel_${channel.id}",
+                  )
+                }
               }
             }
           }
@@ -351,7 +358,7 @@ private fun PlaylistCategoryDrawer(
       DrawerItemRow(
         label = source.name,
         isSelected = isActive,
-        icon = Icons.Rounded.PlaylistPlay,
+        iconPainter = painterResource(R.drawable.ic_playlist_play),
         focusRequester = if (isActive) drawerFocusRequester else null,
         channelListFocusRequester = channelListFocusRequester,
         onStepRight = onStepBackToChannels,
@@ -388,7 +395,9 @@ private fun PlaylistCategoryDrawer(
       DrawerItemRow(
         label = label,
         isSelected = isSelected,
-        icon = if (category == CategoryKeys.FAVORITES) Icons.Rounded.Star else null,
+        iconPainter =
+          if (category == CategoryKeys.FAVORITES) rememberVectorPainter(Icons.Rounded.Star)
+          else null,
         iconTint = if (category == CategoryKeys.FAVORITES) BroadcastAmber else Color.White,
         focusRequester = null,
         channelListFocusRequester = channelListFocusRequester,
@@ -415,7 +424,7 @@ private fun PlaylistCategoryDrawer(
 private fun DrawerItemRow(
   label: String,
   isSelected: Boolean,
-  icon: ImageVector?,
+  iconPainter: Painter?,
   iconTint: Color = Color.White,
   focusRequester: FocusRequester?,
   channelListFocusRequester: FocusRequester,
@@ -465,9 +474,9 @@ private fun DrawerItemRow(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      if (icon != null) {
+      if (iconPainter != null) {
         Icon(
-          imageVector = icon,
+          painter = iconPainter,
           contentDescription = null,
           tint = if (isSelected || isFocused) iconTint else BroadcastTextSecondary,
           modifier = Modifier.size(18.dp),

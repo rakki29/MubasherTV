@@ -20,13 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExitToApp
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,11 +43,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
@@ -123,18 +123,18 @@ fun PlayerDialogsOverlay(
           .testTag("player_osd_dialog"),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      val (titleText, icon) =
+      val (titleText, iconPainter) =
         when (activeDialog) {
-          OsdDialog.QUALITY -> strings.dialogQualityTitle to Icons.Rounded.HighQuality
-          OsdDialog.AUDIO -> strings.dialogAudioTitle to Icons.Rounded.Audiotrack
-          OsdDialog.SUBTITLES -> strings.dialogSubtitlesTitle to Icons.Rounded.Subtitles
-          OsdDialog.STREAM_INFO -> strings.dialogStreamInfoTitle to Icons.Rounded.Info
-          OsdDialog.NONE -> strings.dialogStreamInfoTitle to Icons.Rounded.Info
+          OsdDialog.QUALITY -> strings.dialogQualityTitle to painterResource(R.drawable.ic_high_quality)
+          OsdDialog.AUDIO -> strings.dialogAudioTitle to painterResource(R.drawable.ic_audiotrack)
+          OsdDialog.SUBTITLES -> strings.dialogSubtitlesTitle to painterResource(R.drawable.ic_subtitles)
+          OsdDialog.STREAM_INFO -> strings.dialogStreamInfoTitle to rememberVectorPainter(Icons.Rounded.Info)
+          OsdDialog.NONE -> strings.dialogStreamInfoTitle to rememberVectorPainter(Icons.Rounded.Info)
         }
 
       DialogHeader(
         title = titleText,
-        icon = icon,
+        iconPainter = iconPainter,
         closeFocusRequester =
           if (activeDialog == OsdDialog.STREAM_INFO) primaryFocusRequester else null,
         onClose = onDismiss,
@@ -329,7 +329,7 @@ fun ExitConfirmDialog(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Icon(
-          imageVector = Icons.Rounded.ExitToApp,
+          imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
           contentDescription = null,
           tint = Color.White,
           modifier = Modifier.size(24.dp),
@@ -410,7 +410,7 @@ fun ExitConfirmDialog(
 @Composable
 private fun DialogHeader(
   title: String,
-  icon: ImageVector,
+  iconPainter: Painter,
   closeFocusRequester: FocusRequester?,
   onClose: () -> Unit,
 ) {
@@ -427,7 +427,7 @@ private fun DialogHeader(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Icon(
-        imageVector = icon,
+        painter = iconPainter,
         contentDescription = null,
         tint = Color.White,
         modifier = Modifier.size(22.dp),

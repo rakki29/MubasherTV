@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,17 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -64,11 +58,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
@@ -105,6 +101,8 @@ fun SettingsScreenOverlay(
   onAddCustomPlaylist: (String, String) -> Boolean,
   onSwitchPlaylist: (String) -> Unit,
   onDeletePlaylist: (String) -> Unit,
+  onStartEditChannel: (Channel) -> Unit,
+  onDismissEditChannel: () -> Unit,
   onUpdateChannelUrl: (String, String) -> Boolean,
   onResetToDefault: () -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
@@ -119,12 +117,7 @@ fun SettingsScreenOverlay(
 
   val strings = LocalAppStrings.current
   var activeTab by remember { mutableStateOf(SettingsTab.LANGUAGE) }
-  var editingChannel by remember { mutableStateOf<Channel?>(null) }
   val firstTabFocusRequester = remember { FocusRequester() }
-
-  BackHandler(enabled = editingChannel != null) {
-    editingChannel = null
-  }
 
   LaunchedEffect(Unit) {
     delay(16L)
@@ -225,7 +218,7 @@ fun SettingsScreenOverlay(
             ) {
               SettingsTabChip(
                 label = strings.settingsTabLanguage,
-                icon = Icons.Rounded.Language,
+                iconPainter = painterResource(R.drawable.ic_language),
                 selected = activeTab == SettingsTab.LANGUAGE,
                 focusRequester = firstTabFocusRequester,
                 onClick = { activeTab = SettingsTab.LANGUAGE },
@@ -233,21 +226,21 @@ fun SettingsScreenOverlay(
               )
               SettingsTabChip(
                 label = strings.settingsTabPlaylists,
-                icon = Icons.Rounded.PlaylistPlay,
+                iconPainter = painterResource(R.drawable.ic_playlist_play),
                 selected = activeTab == SettingsTab.PLAYLISTS,
                 onClick = { activeTab = SettingsTab.PLAYLISTS },
                 modifier = Modifier.weight(1f),
               )
               SettingsTabChip(
                 label = strings.settingsTabRemote,
-                icon = Icons.Rounded.SettingsRemote,
+                iconPainter = painterResource(R.drawable.ic_remote),
                 selected = activeTab == SettingsTab.REMOTE,
                 onClick = { activeTab = SettingsTab.REMOTE },
                 modifier = Modifier.weight(1f),
               )
               SettingsTabChip(
                 label = strings.settingsTabDiagnostics,
-                icon = Icons.Rounded.BugReport,
+                iconPainter = painterResource(R.drawable.ic_bug_report),
                 selected = activeTab == SettingsTab.DIAGNOSTICS,
                 onClick = { activeTab = SettingsTab.DIAGNOSTICS },
                 modifier = Modifier.weight(1f),
@@ -262,7 +255,7 @@ fun SettingsScreenOverlay(
               onAddCustomPlaylist = onAddCustomPlaylist,
               onSwitchPlaylist = onSwitchPlaylist,
               onDeletePlaylist = onDeletePlaylist,
-              onEditChannel = { editingChannel = it },
+              onEditChannel = onStartEditChannel,
               onResetToDefault = onResetToDefault,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
@@ -291,7 +284,7 @@ fun SettingsScreenOverlay(
             ) {
               SettingsSidebarItem(
                 label = strings.settingsTabLanguage,
-                icon = Icons.Rounded.Language,
+                iconPainter = painterResource(R.drawable.ic_language),
                 selected = activeTab == SettingsTab.LANGUAGE,
                 focusRequester = firstTabFocusRequester,
                 onClick = { activeTab = SettingsTab.LANGUAGE },
@@ -299,21 +292,21 @@ fun SettingsScreenOverlay(
               )
               SettingsSidebarItem(
                 label = strings.settingsTabPlaylists,
-                icon = Icons.Rounded.PlaylistPlay,
+                iconPainter = painterResource(R.drawable.ic_playlist_play),
                 selected = activeTab == SettingsTab.PLAYLISTS,
                 onClick = { activeTab = SettingsTab.PLAYLISTS },
                 testTag = "settings_tab_playlists",
               )
               SettingsSidebarItem(
                 label = strings.settingsTabRemote,
-                icon = Icons.Rounded.SettingsRemote,
+                iconPainter = painterResource(R.drawable.ic_remote),
                 selected = activeTab == SettingsTab.REMOTE,
                 onClick = { activeTab = SettingsTab.REMOTE },
                 testTag = "settings_tab_remote",
               )
               SettingsSidebarItem(
                 label = strings.settingsTabDiagnostics,
-                icon = Icons.Rounded.BugReport,
+                iconPainter = painterResource(R.drawable.ic_bug_report),
                 selected = activeTab == SettingsTab.DIAGNOSTICS,
                 onClick = { activeTab = SettingsTab.DIAGNOSTICS },
                 testTag = "settings_tab_diagnostics",
@@ -328,7 +321,7 @@ fun SettingsScreenOverlay(
               onAddCustomPlaylist = onAddCustomPlaylist,
               onSwitchPlaylist = onSwitchPlaylist,
               onDeletePlaylist = onDeletePlaylist,
-              onEditChannel = { editingChannel = it },
+              onEditChannel = onStartEditChannel,
               onResetToDefault = onResetToDefault,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
@@ -342,16 +335,16 @@ fun SettingsScreenOverlay(
       }
 
       // Individual Channel URL Edit Modal
-      val targetChannel = editingChannel
+      val targetChannel = state.editingSettingsChannel
       if (targetChannel != null) {
         EditChannelLinkDialog(
           channel = targetChannel,
           onSave = { newUrl ->
             if (onUpdateChannelUrl(targetChannel.id, newUrl)) {
-              editingChannel = null
+              onDismissEditChannel()
             }
           },
-          onDismiss = { editingChannel = null },
+          onDismiss = onDismissEditChannel,
         )
       }
   }
@@ -507,7 +500,7 @@ private fun PlaylistsSettingsSection(
       border = BorderStroke(1.dp, BroadcastBorder),
       modifier = Modifier.minimumInteractiveComponentSize().testTag("reset_default_playlist_button"),
     ) {
-      Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+      Icon(painterResource(R.drawable.ic_restart_alt), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.size(6.dp))
       Text(strings.resetToDefaultButton, color = Color.White)
     }
@@ -849,7 +842,7 @@ private fun DiagnosticsSettingsSection(
       border = BorderStroke(1.dp, BroadcastBorder),
       modifier = Modifier.minimumInteractiveComponentSize().testTag("diagnostics_console_button"),
     ) {
-      Icon(Icons.Rounded.BugReport, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+      Icon(painterResource(R.drawable.ic_bug_report), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.size(6.dp))
       Text(strings.openDebugConsoleButton, color = Color.White)
     }
@@ -934,7 +927,7 @@ private fun EditChannelLinkDialog(
 @Composable
 private fun SettingsSidebarItem(
   label: String,
-  icon: ImageVector,
+  iconPainter: Painter,
   selected: Boolean,
   focusRequester: FocusRequester? = null,
   onClick: () -> Unit,
@@ -970,7 +963,7 @@ private fun SettingsSidebarItem(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Icon(
-        imageVector = icon,
+        painter = iconPainter,
         contentDescription = null,
         tint = if (isFocused || selected) BroadcastOrange else BroadcastTextSecondary,
         modifier = Modifier.size(20.dp),
@@ -989,7 +982,7 @@ private fun SettingsSidebarItem(
 @Composable
 private fun SettingsTabChip(
   label: String,
-  icon: ImageVector,
+  iconPainter: Painter,
   selected: Boolean,
   focusRequester: FocusRequester? = null,
   onClick: () -> Unit,
@@ -1021,7 +1014,7 @@ private fun SettingsTabChip(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Icon(icon, contentDescription = null, tint = if (selected) BroadcastOrange else BroadcastTextSecondary, modifier = Modifier.size(18.dp))
+      Icon(painter = iconPainter, contentDescription = null, tint = if (selected) BroadcastOrange else BroadcastTextSecondary, modifier = Modifier.size(18.dp))
       Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
