@@ -44,6 +44,8 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
       - name: Prepare debug.keystore
         run: |
@@ -64,8 +66,12 @@ jobs:
 
       - name: Run unit tests and build Debug APK
         run: |
-          chmod +x ./gradlew
-          ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+          else
+            gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Prepare MubasherTV-debug.apk artifact
         run: |
