@@ -20,14 +20,50 @@ class App : Application(), ImageLoaderFactory {
       .followSslRedirects(true)
       .addInterceptor { chain ->
         val original = chain.request()
+        val host = original.url.host.lowercase()
+        val urlStr = original.url.toString()
+
+        val targetUrl =
+          if (host.endsWith("easybroadcast.io") &&
+            host != "token.easybroadcast.io" &&
+            original.url.queryParameter("token").isNullOrBlank()
+          ) {
+            val cachedQuery = com.example.player.SnrtTokenStore.getTokenQueryFor(urlStr)
+            if (!cachedQuery.isNullOrBlank()) {
+              val existingQuery = original.url.encodedQuery
+              val mergedQuery =
+                if (existingQuery.isNullOrBlank()) cachedQuery
+                else "$existingQuery&$cachedQuery"
+              original.url.newBuilder().encodedQuery(mergedQuery).build()
+            } else {
+              original.url
+            }
+          } else {
+            original.url
+          }
+
+        val userAgent =
+          if (host.endsWith("wikimedia.org") || host.endsWith("wikipedia.org")) {
+            "MubasherTV/1.0 (https://github.com/rakkikhalid-eng/MubasherTV)"
+          } else {
+            AppConstants.STREAM_USER_AGENT
+          }
+
         val builder =
           original
             .newBuilder()
-            .header("User-Agent", AppConstants.STREAM_USER_AGENT)
-            .header("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
-        if (original.url.host.endsWith("snrtlive.ma", ignoreCase = true)) {
-          builder.header("Referer", "https://www.snrtlive.ma/")
-          builder.header("Origin", "https://www.snrtlive.ma")
+            .url(targetUrl)
+            .header("User-Agent", userAgent)
+            .header("Accept-Language", "ar,fr;q=0.9,en-US;q=0.8,en;q=0.7")
+
+        val needsSnrtHeaders =
+          host.endsWith("snrtlive.ma") ||
+            host.endsWith("easybroadcast.io") ||
+            (host.endsWith("akamaized.net") && urlStr.contains("snrt", ignoreCase = true))
+
+        if (needsSnrtHeaders) {
+          builder.header("Referer", "https://snrtlive.ma/")
+          builder.header("Origin", "https://snrtlive.ma")
         }
         chain.proceed(builder.build())
       }

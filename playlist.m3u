@@ -19,17 +19,17 @@ https://live.kwikmotion.com/alaraby1live/alaraby_abr/playlist.m3u8
 https://eazyvwqssi.erbvr.com/alghadtv/alghadtv.m3u8
 #EXTINF:-1 tvg-id="AlMayadeen.lb" tvg-name="الميادين (Al Mayadeen)" tvg-logo="https://upload.wikimedia.org/wikipedia/ar/thumb/3/39/%D9%82%D9%86%D8%A7%D8%A9_%D8%A7%D9%84%D9%85%D9%8A%D8%A7%D8%AF%D9%8A%D9%86.svg/250px-%D9%82%D9%86%D8%A7%D8%A9_%D8%A7%D9%84%D9%85%D9%8A%D8%A7%D8%AF%D9%8A%D9%86.svg.png" group-title="News",الميادين (Al Mayadeen)
 https://mdnlv.cdn.octivid.com/almayadeen/smil:almayadeen.stream.smil/chunklist.m3u8
-#EXTINF:-1 tvg-id="AlAoula.ma" tvg-name="الأولى (Al Aoula)" tvg-logo="https://www.snrtlive.ma/assets/img/channels/aoula.png" group-title="SNRT Maroc",الأولى (Al Aoula)
-https://live.snrtlive.ma/aoula/smil:aoula.smil/playlist.m3u8
-#EXTINF:-1 tvg-id="AlAoulaLaayoune.ma" tvg-name="العيون (Laayoune TV)" tvg-logo="https://www.snrtlive.ma/assets/img/channels/laayoune.png" group-title="SNRT Maroc",العيون (Laayoune TV)
-https://live.snrtlive.ma/laayoune/smil:laayoune.smil/playlist.m3u8
-#EXTINF:-1 tvg-id="AlMaghribia.ma" tvg-name="المغربية (Al Maghribia)" tvg-logo="https://www.snrtlive.ma/assets/img/channels/maghribia.png" group-title="SNRT Maroc",المغربية (Al Maghribia)
-https://live.snrtlive.ma/maghribia/smil:maghribia.smil/playlist.m3u8
-#EXTINF:-1 tvg-id="Arryadia.ma" tvg-name="الرياضية (Arryadia)" tvg-logo="https://www.snrtlive.ma/assets/img/channels/arryadia.png" group-title="SNRT Maroc",الرياضية (Arryadia)
-https://live.snrtlive.ma/arryadia/smil:arryadia.smil/playlist.m3u8
-#EXTINF:-1 tvg-id="TamazightTV.ma" tvg-name="تمازيغت (Tamazight)" tvg-logo="https://www.snrtlive.ma/assets/img/channels/tamazight.png" group-title="SNRT Maroc",تمازيغت (Tamazight)
-https://live.snrtlive.ma/tamazight/smil:tamazight.smil/playlist.m3u8
-#EXTINF:-1 tvg-id="Athaqafia.ma" tvg-name="الثقافية (Athaqafia)" tvg-logo="https://www.snrtlive.ma/assets/img/channels/athaqafia.png" group-title="SNRT Maroc",الثقافية (Athaqafia)
-https://live.snrtlive.ma/athaqafia/smil:athaqafia.smil/playlist.m3u8
-#EXTINF:-1 tvg-id="Assadissa.ma" tvg-name="السادسة (Assadissa)" tvg-logo="https://www.snrtlive.ma/assets/img/channels/assadissa.png" group-title="SNRT Maroc",السادسة (Assadissa)
-https://live.snrtlive.ma/assadissa/smil:assadissa.smil/playlist.m3u8
+#EXTINF:-1 tvg-id="AlAoula.ma" tvg-name="الأولى (Al Aoula)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/e/e4/%D8%B4%D8%B9%D8%A7%D8%B1_%D9%82%D9%86%D8%A7%D8%A9_%D8%A7%D9%84%D8%A3%D9%88%D9%84%D9%89_Al_Aoula_Tv_Logo.png" group-title="SNRT Maroc",الأولى (Al Aoula)
+https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8
+#EXTINF:-1 tvg-id="AlAoulaLaayoune.ma" tvg-name="العيون (Laayoune TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Laayoune_Tv.png?width=320" group-title="SNRT Maroc",العيون (Laayoune TV)
+https://cdn.live.easybroadcast.io/abr_corp/73_laayoune_pgagr52/playlist_dvr.m3u8
+#EXTINF:-1 tvg-id="AlMaghribia.ma" tvg-name="المغربية (Al Maghribia)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/e/e3/Almaghribiax2.png" group-title="SNRT Maroc",المغربية (Al Maghribia)
+https://cdn.live.easybroadcast.io/abr_corp/73_almaghribia_83tz85q/playlist_dvr.m3u8
+#EXTINF:-1 tvg-id="Arryadia.ma" tvg-name="الرياضية (Arryadia)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/0/03/Logo%2Barryadia%2Bmorocco.png" group-title="SNRT Maroc",الرياضية (Arryadia)
+https://cdn.live.easybroadcast.io/abr_corp/73_arryadia_k2tgcj0/playlist_dvr.m3u8
+#EXTINF:-1 tvg-id="TamazightTV.ma" tvg-name="تمازيغت (Tamazight)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Tamazight-tv-chaine.png?width=320" group-title="SNRT Maroc",تمازيغت (Tamazight)
+https://cdn.live.easybroadcast.io/abr_corp/73_tamazight_tccybxt/playlist_dvr.m3u8
+#EXTINF:-1 tvg-id="Athaqafia.ma" tvg-name="الثقافية (Athaqafia)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_tv_med_arrabia_nouveau.png?width=320" group-title="SNRT Maroc",الثقافية (Athaqafia)
+https://cdn.live.easybroadcast.io/abr_corp/73_arrabia_hthcj4p/playlist_dvr.m3u8
+#EXTINF:-1 tvg-id="Assadissa.ma" tvg-name="السادسة (Assadissa)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/7/7e/Assadissa.png" group-title="SNRT Maroc",السادسة (Assadissa)
+https://cdn.live.easybroadcast.io/abr_corp/73_assadissa_7b7u5n1/playlist_dvr.m3u8

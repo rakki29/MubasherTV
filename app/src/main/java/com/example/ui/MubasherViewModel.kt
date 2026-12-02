@@ -123,12 +123,6 @@ data class MubasherUiState(
       when {
         selectedCategory == CategoryKeys.ALL -> channels
         selectedCategory == CategoryKeys.FAVORITES -> channels.filter { it.id in favoriteIds }
-        selectedCategory.equals(CategoryKeys.NEWS, ignoreCase = true) ->
-          channels.filter {
-            val normalized = CategoryKeys.normalize(it.category)
-            normalized.equals(CategoryKeys.NEWS, ignoreCase = true) ||
-              normalized.equals(CategoryKeys.SNRT_MAROC, ignoreCase = true)
-          }
         else ->
           channels.filter {
             CategoryKeys.normalize(it.category).equals(selectedCategory, ignoreCase = true)
@@ -550,8 +544,16 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun selectCategory(category: String) {
-    _uiState.update { it.copy(selectedCategory = category) }
-    resetOsdTimers()
+    _uiState.update {
+      it.copy(
+        selectedCategory = category,
+        isSidebarVisible = true,
+        isPlaylistDrawerVisible = false,
+        focusRequestTarget = OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL,
+        focusRequestId = it.focusRequestId + 1,
+      )
+    }
+    scheduleSidebarAutoHide()
   }
 
   // --- Channel Selection & Zapping ---

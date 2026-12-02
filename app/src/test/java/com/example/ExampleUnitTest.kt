@@ -9,9 +9,12 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.EpgProgram
 import com.example.model.PlaylistData
+import com.example.player.SnrtStreamResolver
+import com.example.player.SnrtTokenStore
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,45 +69,45 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun allSevenSnrtChannelsPresentWithExactUrlsLogosAndEpgIds() {
+  fun allSevenSnrtChannelsPresentWithValidStreamsLogosAndEpgIds() {
     val snrt = PlaylistRepository.BUILT_IN_SNRT_CHANNELS
     assertEquals(7, snrt.size)
 
     val expected =
       mapOf(
         "snrt_al_aoula" to Triple(
-          "https://live.snrtlive.ma/aoula/smil:aoula.smil/playlist.m3u8",
-          "https://www.snrtlive.ma/assets/img/channels/aoula.png",
+          "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8",
+          "https://upload.wikimedia.org/wikipedia/commons/e/e4/%D8%B4%D8%B9%D8%A7%D8%B1_%D9%82%D9%86%D8%A7%D8%A9_%D8%A7%D9%84%D8%A3%D9%88%D9%84%D9%89_Al_Aoula_Tv_Logo.png",
           "AlAoula.ma",
         ),
         "snrt_laayoune" to Triple(
-          "https://live.snrtlive.ma/laayoune/smil:laayoune.smil/playlist.m3u8",
-          "https://www.snrtlive.ma/assets/img/channels/laayoune.png",
+          "https://cdn.live.easybroadcast.io/abr_corp/73_laayoune_pgagr52/playlist_dvr.m3u8",
+          "https://commons.wikimedia.org/wiki/Special:FilePath/Laayoune_Tv.png?width=320",
           "AlAoulaLaayoune.ma",
         ),
         "snrt_al_maghribia" to Triple(
-          "https://live.snrtlive.ma/maghribia/smil:maghribia.smil/playlist.m3u8",
-          "https://www.snrtlive.ma/assets/img/channels/maghribia.png",
+          "https://cdn.live.easybroadcast.io/abr_corp/73_almaghribia_83tz85q/playlist_dvr.m3u8",
+          "https://upload.wikimedia.org/wikipedia/commons/e/e3/Almaghribiax2.png",
           "AlMaghribia.ma",
         ),
         "snrt_arryadia" to Triple(
-          "https://live.snrtlive.ma/arryadia/smil:arryadia.smil/playlist.m3u8",
-          "https://www.snrtlive.ma/assets/img/channels/arryadia.png",
+          "https://cdn.live.easybroadcast.io/abr_corp/73_arryadia_k2tgcj0/playlist_dvr.m3u8",
+          "https://upload.wikimedia.org/wikipedia/commons/0/03/Logo%2Barryadia%2Bmorocco.png",
           "Arryadia.ma",
         ),
         "snrt_tamazight" to Triple(
-          "https://live.snrtlive.ma/tamazight/smil:tamazight.smil/playlist.m3u8",
-          "https://www.snrtlive.ma/assets/img/channels/tamazight.png",
+          "https://cdn.live.easybroadcast.io/abr_corp/73_tamazight_tccybxt/playlist_dvr.m3u8",
+          "https://commons.wikimedia.org/wiki/Special:FilePath/Tamazight-tv-chaine.png?width=320",
           "TamazightTV.ma",
         ),
         "snrt_athaqafia" to Triple(
-          "https://live.snrtlive.ma/athaqafia/smil:athaqafia.smil/playlist.m3u8",
-          "https://www.snrtlive.ma/assets/img/channels/athaqafia.png",
+          "https://cdn.live.easybroadcast.io/abr_corp/73_arrabia_hthcj4p/playlist_dvr.m3u8",
+          "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_tv_med_arrabia_nouveau.png?width=320",
           "Athaqafia.ma",
         ),
         "snrt_assadissa" to Triple(
-          "https://live.snrtlive.ma/assadissa/smil:assadissa.smil/playlist.m3u8",
-          "https://www.snrtlive.ma/assets/img/channels/assadissa.png",
+          "https://cdn.live.easybroadcast.io/abr_corp/73_assadissa_7b7u5n1/playlist_dvr.m3u8",
+          "https://upload.wikimedia.org/wikipedia/commons/7/7e/Assadissa.png",
           "Assadissa.ma",
         ),
       )
@@ -117,6 +120,7 @@ class ExampleUnitTest {
       assertEquals(info.third, channel.epgId)
       assertEquals(PlaylistRepository.CATEGORY_SNRT_MAROC, channel.category)
       assertEquals("MA", channel.country)
+      assertTrue(channel.backupStreamUrl.isNotBlank())
     }
 
     assertTrue(
@@ -125,36 +129,47 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun ensureBuiltInSnrtChannelsMergesMissingWithoutDuplicates() {
-    val remoteWithoutSnrt =
-      PlaylistData(
-        updatedAt = "12:00",
-        epgUrl = "",
-        channels =
-          listOf(
-            Channel(
-              number = 1,
-              id = "aljazeera_ar",
-              nameAr = "الجزيرة",
-              nameEn = "Al Jazeera",
-              logoUrl = "",
-              streamUrl = "https://live-hls-web-aja.getaj.net/AJA/index.m3u8",
-              epgId = "AlJazeera.qa",
-              category = "news",
-            )
-          ),
+  fun ensureBuiltInSnrtChannelsUpgradesStaleCacheAndAvoidsDuplicates() {
+    val staleSnrt =
+      Channel(
+        number = 11,
+        id = "snrt_al_aoula",
+        nameAr = "الأولى",
+        nameEn = "Al Aoula",
+        logoUrl = "https://www.snrtlive.ma/assets/img/channels/aoula.png",
+        streamUrl = "https://live.snrtlive.ma/aoula/smil:aoula.smil/playlist.m3u8",
+        epgId = "AlAoula.ma",
+        category = "News",
+      )
+    val newsCh =
+      Channel(
+        number = 1,
+        id = "aljazeera_ar",
+        nameAr = "الجزيرة",
+        nameEn = "Al Jazeera",
+        logoUrl = "",
+        streamUrl = "https://live-hls-web-aja.getaj.net/AJA/index.m3u8",
+        epgId = "AlJazeera.qa",
+        category = "news",
       )
 
-    val mergedOnce = PlaylistRepository.ensureBuiltInSnrtChannels(remoteWithoutSnrt)
+    val mergedOnce =
+      PlaylistRepository.ensureBuiltInSnrtChannels(
+        PlaylistData(updatedAt = "12:00", epgUrl = "", channels = listOf(newsCh, staleSnrt))
+      )
     assertEquals(8, mergedOnce.channels.size)
     assertEquals((1..8).toList(), mergedOnce.channels.map { it.number })
+    val upgradedAoula = mergedOnce.channels.first { it.id == "snrt_al_aoula" }
+    assertTrue(upgradedAoula.streamUrl.contains("easybroadcast.io"))
+    assertFalse(upgradedAoula.logoUrl.contains("assets/img/channels"))
+    assertEquals(PlaylistRepository.CATEGORY_SNRT_MAROC, upgradedAoula.category)
 
     val mergedTwice = PlaylistRepository.ensureBuiltInSnrtChannels(mergedOnce)
     assertEquals(8, mergedTwice.channels.size)
   }
 
   @Test
-  fun newsCategoryIncludesSnrtAndSnrtCategoryFiltersOnlySnrt() {
+  fun newsAndSnrtMarocCategoriesAreStrictlySeparated() {
     val state =
       MubasherUiState(
         channels = PlaylistRepository.INSTANT_FALLBACK_CHANNELS,
@@ -163,7 +178,8 @@ class ExampleUnitTest {
 
     assertTrue(CategoryKeys.NEWS in state.availableCategories)
     assertTrue(CategoryKeys.SNRT_MAROC in state.availableCategories)
-    assertEquals(12, state.sidebarChannels.size)
+    assertEquals(5, state.sidebarChannels.size)
+    assertTrue(state.sidebarChannels.none { it.id.startsWith("snrt_") })
 
     val snrtOnlyState = state.copy(selectedCategory = CategoryKeys.SNRT_MAROC)
     assertEquals(7, snrtOnlyState.sidebarChannels.size)
@@ -185,5 +201,32 @@ class ExampleUnitTest {
     AppLanguage.entries.forEach { lang ->
       assertNotNull(PlaylistRepository.snrtHourlyTitles(arryadia, lang))
     }
+  }
+
+  @Test
+  fun snrtStreamResolverExtractsPageUrlAndSignsEasyBroadcastToken() {
+    val sampleHtml =
+      """<script>var src = "https:\/\/cdn.live.easybroadcast.io\/abr_corp\/73_aloula_w1dqfwm\/playlist_dvr.m3u8";</script>"""
+    val extracted = SnrtStreamResolver.extractM3u8FromHtml(sampleHtml)
+    assertEquals(
+      "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8",
+      extracted,
+    )
+
+    val signed =
+      SnrtStreamResolver.applyTokenResponse(
+        extracted!!,
+        "token=abc123xyz&expires=1893456000",
+      )
+    assertEquals(
+      "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8?token=abc123xyz&expires=1893456000",
+      signed,
+    )
+
+    val childQuery =
+      SnrtTokenStore.getTokenQueryFor(
+        "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/corp/73_aloula_w1dqfwm_720p/chunks_dvr.m3u8"
+      )
+    assertEquals("token=abc123xyz&expires=1893456000", childQuery)
   }
 }

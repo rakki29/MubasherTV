@@ -92,7 +92,11 @@ class MubasherPlayerManager(
   val playerReadyTick: StateFlow<Int> = _playerReadyTick.asStateFlow()
 
   private var currentChannel: Channel? = null
+  private var resolvedPrimaryUrl: String = ""
+  private var resolvedBackupUrl: String = ""
   private var activeUrlIndex = 0
+  private var tuneGeneration = 0L
+  private var resolveJob: Job? = null
   private var reconnectJob: Job? = null
   private var reconnectAttempt = 0
 
@@ -197,10 +201,11 @@ class MubasherPlayerManager(
 
           // Try backup URL immediately if available and not yet tried
           val ch = currentChannel
-          if (ch != null && activeUrlIndex == 0 && ch.backupStreamUrl.isNotBlank()) {
+          val backup = resolvedBackupUrl.ifBlank { ch?.backupStreamUrl.orEmpty() }.trim()
+          if (ch != null && activeUrlIndex == 0 && backup.isNotEmpty()) {
             activeUrlIndex = 1
             AppLogger.log("Switching to backup HLS URL for ${ch.nameEn}")
-            startStreamInternal(ch.backupStreamUrl)
+            startStreamInternal(backup)
             return
           }
 
@@ -213,13 +218,17 @@ class MubasherPlayerManager(
 
   fun playChannel(channel: Channel) {
     try {
+      resolveJob?.cancel()
       reconnectJob?.cancel()
       reconnectAttempt = 0
       activeUrlIndex = 0
+      tuneGeneration += 1L
+      val expectedGen = tuneGeneration
       currentChannel = channel
+      resolvedPrimaryUrl = channel.streamUrl.ifBlank { channel.backupStreamUrl }.trim()
+      resolvedBackupUrl = channel.backupStreamUrl.trim()
 
-      val targetUrl =
-        channel.streamUrl.ifBlank { channel.backupStreamUrl }.trim()
+      val targetUrl = resolvedPrimaryUrl
       if (targetUrl.isEmpty()) {
         val msg = "لا يوجد رابط بث مباشر متاح لهذه القناة"
         _status.value = PlaybackStatus.Error(msg)
@@ -227,8 +236,34 @@ class MubasherPlayerManager(
         return
       }
 
-      AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $targetUrl")
-      startStreamInternal(targetUrl)
+      if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
+        _status.value = PlaybackStatus.Buffering
+        _telemetry.value =
+          StreamTelemetry(streamUrl = targetUrl, bufferStateLabel = "Acquiring SNRT stream token...")
+        AppLogger.log("Resolving SNRT stream for #${channel.number} ${channel.nameEn}...")
+        resolveJob =
+          scope.launch {
+            try {
+              val resolved =
+                SnrtStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = false)
+              if (tuneGeneration != expectedGen || currentChannel?.id != channel.id) {
+                return@launch
+              }
+              resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
+              resolvedBackupUrl = resolved.fallbackUrl
+              AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $resolvedPrimaryUrl")
+              startStreamInternal(resolvedPrimaryUrl)
+            } catch (t: Throwable) {
+              if (tuneGeneration == expectedGen && currentChannel?.id == channel.id) {
+                AppLogger.logError("resolveStream(${channel.nameEn})", t)
+                startStreamInternal(targetUrl)
+              }
+            }
+          }
+      } else {
+        AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $targetUrl")
+        startStreamInternal(targetUrl)
+      }
     } catch (t: Throwable) {
       AppLogger.logError("playChannel(${channel.nameEn})", t)
       _status.value = PlaybackStatus.Error(t.message ?: "Playback error")
@@ -237,6 +272,9 @@ class MubasherPlayerManager(
 
   fun retryCurrent() {
     val channel = currentChannel ?: return
+    if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
+      SnrtTokenStore.clearFor(channel.streamUrl)
+    }
     playChannel(channel)
   }
 
@@ -576,16 +614,27 @@ class MubasherPlayerManager(
     _status.value = PlaybackStatus.Reconnecting(attempt, AppConstants.RECONNECT_MAX_ATTEMPTS)
 
     reconnectJob?.cancel()
+    val expectedGen = tuneGeneration
     reconnectJob =
       scope.launch {
         try {
           val backoffMs = AppConstants.RECONNECT_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(3))
           AppLogger.log("Reconnecting #$attempt/${AppConstants.RECONNECT_MAX_ATTEMPTS} in ${backoffMs}ms")
           delay(backoffMs)
-          if (currentChannel?.id == channel.id) {
+          if (tuneGeneration == expectedGen && currentChannel?.id == channel.id) {
+            val backup = resolvedBackupUrl.ifBlank { channel.backupStreamUrl }.trim()
             val url =
-              if (activeUrlIndex == 1 && channel.backupStreamUrl.isNotBlank()) channel.backupStreamUrl
-              else channel.streamUrl.ifBlank { channel.backupStreamUrl }
+              if (activeUrlIndex == 1 && backup.isNotEmpty()) {
+                backup
+              } else if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel)) {
+                val refreshed =
+                  SnrtStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
+                resolvedPrimaryUrl = refreshed.primaryUrl
+                resolvedBackupUrl = refreshed.fallbackUrl
+                refreshed.primaryUrl.ifBlank { backup }
+              } else {
+                channel.streamUrl.ifBlank { backup }
+              }
             if (url.isNotBlank()) {
               startStreamInternal(url)
             }
@@ -598,6 +647,7 @@ class MubasherPlayerManager(
 
   fun release() {
     try {
+      resolveJob?.cancel()
       reconnectJob?.cancel()
       exoPlayerInstance?.removeListener(playerListener)
       exoPlayerInstance?.release()

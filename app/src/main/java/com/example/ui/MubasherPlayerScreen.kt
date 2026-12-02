@@ -40,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,10 +111,11 @@ fun MubasherPlayerScreen(
               state.sidebarChannels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
             val isAlreadyVisible =
               sidebarListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
-            if (!isAlreadyVisible) {
+            if (idx == 0 || !isAlreadyVisible) {
               sidebarListState.scrollToItem((idx - 1).coerceAtLeast(0))
             }
-            delay(16L)
+            withFrameNanos { }
+            delay(24L)
             sidebarActiveFocusRequester.requestFocus()
           }
         }

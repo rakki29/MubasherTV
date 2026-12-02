@@ -823,9 +823,9 @@ class PlaylistRepository(private val context: Context) {
           id = "snrt_al_aoula",
           nameAr = "الأولى",
           nameEn = "Al Aoula",
-          logoUrl = "https://www.snrtlive.ma/assets/img/channels/aoula.png",
-          streamUrl = "https://live.snrtlive.ma/aoula/smil:aoula.smil/playlist.m3u8",
-          backupStreamUrl = "",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/e/e4/%D8%B4%D8%B9%D8%A7%D8%B1_%D9%82%D9%86%D8%A7%D8%A9_%D8%A7%D9%84%D8%A3%D9%88%D9%84%D9%89_Al_Aoula_Tv_Logo.png",
+          streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8",
+          backupStreamUrl = "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/al_aoula_inter/hls_snrt/al_aoula_inter.m3u8",
           programTitle = "الأخبار والبرامج الوطنية المغربية",
           epgId = "AlAoula.ma",
           category = CATEGORY_SNRT_MAROC,
@@ -837,9 +837,9 @@ class PlaylistRepository(private val context: Context) {
           id = "snrt_laayoune",
           nameAr = "العيون",
           nameEn = "Laayoune TV",
-          logoUrl = "https://www.snrtlive.ma/assets/img/channels/laayoune.png",
-          streamUrl = "https://live.snrtlive.ma/laayoune/smil:laayoune.smil/playlist.m3u8",
-          backupStreamUrl = "",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Laayoune_Tv.png?width=320",
+          streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_laayoune_pgagr52/playlist_dvr.m3u8",
+          backupStreamUrl = "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/al_aoula_laayoune/hls_snrt/index.m3u8",
           programTitle = "أخبار الأقاليم الجنوبية",
           epgId = "AlAoulaLaayoune.ma",
           category = CATEGORY_SNRT_MAROC,
@@ -851,9 +851,9 @@ class PlaylistRepository(private val context: Context) {
           id = "snrt_al_maghribia",
           nameAr = "المغربية",
           nameEn = "Al Maghribia",
-          logoUrl = "https://www.snrtlive.ma/assets/img/channels/maghribia.png",
-          streamUrl = "https://live.snrtlive.ma/maghribia/smil:maghribia.smil/playlist.m3u8",
-          backupStreamUrl = "",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/e/e3/Almaghribiax2.png",
+          streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_almaghribia_83tz85q/playlist_dvr.m3u8",
+          backupStreamUrl = "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/al_maghribia_snrt/hls_snrt/index.m3u8",
           programTitle = "النشرات الإخبارية المغربية",
           epgId = "AlMaghribia.ma",
           category = CATEGORY_SNRT_MAROC,
@@ -865,9 +865,9 @@ class PlaylistRepository(private val context: Context) {
           id = "snrt_arryadia",
           nameAr = "الرياضية",
           nameEn = "Arryadia",
-          logoUrl = "https://www.snrtlive.ma/assets/img/channels/arryadia.png",
-          streamUrl = "https://live.snrtlive.ma/arryadia/smil:arryadia.smil/playlist.m3u8",
-          backupStreamUrl = "",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/0/03/Logo%2Barryadia%2Bmorocco.png",
+          streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_arryadia_k2tgcj0/playlist_dvr.m3u8",
+          backupStreamUrl = "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/arriadia/hls_snrt/index.m3u8",
           programTitle = "الأخبار والتغطية الرياضية المباشرة",
           epgId = "Arryadia.ma",
           category = CATEGORY_SNRT_MAROC,
@@ -879,9 +879,9 @@ class PlaylistRepository(private val context: Context) {
           id = "snrt_tamazight",
           nameAr = "تمازيغت",
           nameEn = "Tamazight",
-          logoUrl = "https://www.snrtlive.ma/assets/img/channels/tamazight.png",
-          streamUrl = "https://live.snrtlive.ma/tamazight/smil:tamazight.smil/playlist.m3u8",
-          backupStreamUrl = "",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Tamazight-tv-chaine.png?width=320",
+          streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_tamazight_tccybxt/playlist_dvr.m3u8",
+          backupStreamUrl = "https://cdn.live.easybroadcast.io/ts_corp/73_tamazight_tccybxt/playlist_dvr.m3u8",
           programTitle = "النشرة الإخبارية والثقافة الأمازيغية",
           epgId = "TamazightTV.ma",
           category = CATEGORY_SNRT_MAROC,
@@ -893,9 +893,9 @@ class PlaylistRepository(private val context: Context) {
           id = "snrt_athaqafia",
           nameAr = "الثقافية",
           nameEn = "Athaqafia",
-          logoUrl = "https://www.snrtlive.ma/assets/img/channels/athaqafia.png",
-          streamUrl = "https://live.snrtlive.ma/athaqafia/smil:athaqafia.smil/playlist.m3u8",
-          backupStreamUrl = "",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_tv_med_arrabia_nouveau.png?width=320",
+          streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_arrabia_hthcj4p/playlist_dvr.m3u8",
+          backupStreamUrl = "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/arrabiaa/hls_snrt/index.m3u8",
           programTitle = "البرامج الثقافية والوثائقية",
           epgId = "Athaqafia.ma",
           category = CATEGORY_SNRT_MAROC,
@@ -907,9 +907,9 @@ class PlaylistRepository(private val context: Context) {
           id = "snrt_assadissa",
           nameAr = "السادسة",
           nameEn = "Assadissa",
-          logoUrl = "https://www.snrtlive.ma/assets/img/channels/assadissa.png",
-          streamUrl = "https://live.snrtlive.ma/assadissa/smil:assadissa.smil/playlist.m3u8",
-          backupStreamUrl = "",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/7/7e/Assadissa.png",
+          streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/73_assadissa_7b7u5n1/playlist_dvr.m3u8",
+          backupStreamUrl = "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/assadissa/hls_snrt/index.m3u8",
           programTitle = "تلاوات قرآنية وبرامج دينية",
           epgId = "Assadissa.ma",
           category = CATEGORY_SNRT_MAROC,
@@ -993,13 +993,39 @@ class PlaylistRepository(private val context: Context) {
       }
 
     fun ensureBuiltInSnrtChannels(data: PlaylistData): PlaylistData {
+      val snrtById = BUILT_IN_SNRT_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
+      val snrtByEpg = BUILT_IN_SNRT_CHANNELS.associateBy { it.epgId.trim().lowercase(Locale.US) }
+
+      val upgradedExisting =
+        data.channels.map { existing ->
+          val canonical =
+            snrtById[existing.id.trim().lowercase(Locale.US)]
+              ?: snrtByEpg[existing.epgId.trim().lowercase(Locale.US)]
+          if (canonical != null) {
+            val hasBrokenSnrtStream =
+              existing.streamUrl.contains("live.snrtlive.ma", ignoreCase = true) ||
+                existing.streamUrl.isBlank()
+            val hasBrokenSnrtLogo =
+              existing.logoUrl.contains("snrtlive.ma/assets/img/channels", ignoreCase = true) ||
+                existing.logoUrl.isBlank()
+            existing.copy(
+              streamUrl = if (hasBrokenSnrtStream) canonical.streamUrl else existing.streamUrl,
+              backupStreamUrl = existing.backupStreamUrl.ifBlank { canonical.backupStreamUrl },
+              logoUrl = if (hasBrokenSnrtLogo) canonical.logoUrl else existing.logoUrl,
+              category = canonical.category,
+            )
+          } else {
+            existing
+          }
+        }
+
       val existingUrls =
-        data.channels
+        upgradedExisting
           .map { normalizeStreamUrl(it.streamUrl) }
           .filter { it.isNotEmpty() }
           .toSet()
       val existingIds =
-        data.channels
+        upgradedExisting
           .flatMap { listOf(it.id.trim().lowercase(Locale.US), it.epgId.trim().lowercase(Locale.US)) }
           .filter { it.isNotEmpty() }
           .toSet()
@@ -1012,10 +1038,8 @@ class PlaylistRepository(private val context: Context) {
           normUrl !in existingUrls && normId !in existingIds && normEpg !in existingIds
         }
 
-      if (missingSnrt.isEmpty()) return data
-
       val merged =
-        (data.channels + missingSnrt).mapIndexed { idx, channel ->
+        (upgradedExisting + missingSnrt).mapIndexed { idx, channel ->
           channel.copy(number = idx + 1)
         }
       return data.copy(channels = merged)

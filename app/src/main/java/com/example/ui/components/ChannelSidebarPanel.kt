@@ -157,6 +157,10 @@ fun ChannelSidebarPanel(
               .testTag("channel_sidebar_panel"),
         ) {
           val activeId = state.currentChannel?.id
+          val hasActiveInList =
+            remember(displayedChannels, activeId) {
+              activeId != null && displayedChannels.any { it.id == activeId }
+            }
           if (displayedChannels.isEmpty()) {
             Box(
               modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
@@ -182,7 +186,7 @@ fun ChannelSidebarPanel(
                   key = { _, ch -> ch.id },
                 ) { index, channel ->
                   val isSelected = channel.id == activeId
-                  val isAnchor = isSelected || (activeId == null && index == 0)
+                  val isAnchor = if (hasActiveInList) isSelected else index == 0
                   CleanNexTvChannelRow(
                     channelName = channel.displayName(language),
                     logoUrl = channel.logoUrl,
