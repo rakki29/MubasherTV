@@ -52,6 +52,21 @@ enum class OsdFocusTarget {
 object CategoryKeys {
   const val ALL = "__ALL__"
   const val FAVORITES = "__FAV__"
+  const val NEWS = PlaylistRepository.CATEGORY_NEWS
+  const val SNRT_MAROC = PlaylistRepository.CATEGORY_SNRT_MAROC
+
+  fun normalize(raw: String): String {
+    val trimmed = raw.trim()
+    return when {
+      trimmed.equals(NEWS, ignoreCase = true) ||
+        trimmed.equals("الأخبار", ignoreCase = true) ||
+        trimmed.equals("actualités", ignoreCase = true) -> NEWS
+      trimmed.equals(SNRT_MAROC, ignoreCase = true) ||
+        trimmed.equals("snrt", ignoreCase = true) ||
+        trimmed.equals("maroc", ignoreCase = true) -> SNRT_MAROC
+      else -> trimmed
+    }
+  }
 }
 
 data class MubasherUiState(
@@ -95,16 +110,29 @@ data class MubasherUiState(
 
   val availableCategories: List<String>
     get() {
-      val groups = channels.map { it.category.trim() }.filter { it.isNotEmpty() }.distinct()
+      val groups =
+        channels
+          .map { CategoryKeys.normalize(it.category) }
+          .filter { it.isNotEmpty() }
+          .distinctBy { it.lowercase() }
       return listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES) + groups
     }
 
   val sidebarChannels: List<Channel>
     get() =
-      when (selectedCategory) {
-        CategoryKeys.ALL -> channels
-        CategoryKeys.FAVORITES -> channels.filter { it.id in favoriteIds }
-        else -> channels.filter { it.category.equals(selectedCategory, ignoreCase = true) }
+      when {
+        selectedCategory == CategoryKeys.ALL -> channels
+        selectedCategory == CategoryKeys.FAVORITES -> channels.filter { it.id in favoriteIds }
+        selectedCategory.equals(CategoryKeys.NEWS, ignoreCase = true) ->
+          channels.filter {
+            val normalized = CategoryKeys.normalize(it.category)
+            normalized.equals(CategoryKeys.NEWS, ignoreCase = true) ||
+              normalized.equals(CategoryKeys.SNRT_MAROC, ignoreCase = true)
+          }
+        else ->
+          channels.filter {
+            CategoryKeys.normalize(it.category).equals(selectedCategory, ignoreCase = true)
+          }
       }
 }
 
@@ -258,7 +286,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     epgMap: Map<String, ChannelEpg>,
     language: AppLanguage,
   ): ChannelEpg {
-    val xmlEpg = epgMap[channel.epgId] ?: epgMap[channel.id]
+    val xmlEpg = PlaylistRepository.findEpgForChannel(channel, epgMap)
     if (xmlEpg != null) return xmlEpg
     val cacheKey = "${channel.id}:${channel.programTitle}:${language.code}"
     return generatedEpgCache.getOrPut(cacheKey) {
@@ -267,7 +295,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun fastProgramTitle(channel: Channel, fallback: String): String {
-    val xmlEpg = _uiState.value.epgMap[channel.epgId] ?: _uiState.value.epgMap[channel.id]
+    val xmlEpg = PlaylistRepository.findEpgForChannel(channel, _uiState.value.epgMap)
     return xmlEpg?.current?.title ?: channel.programTitle.ifBlank { fallback }
   }
 

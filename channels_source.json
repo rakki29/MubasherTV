@@ -130,6 +130,97 @@
       "epg_id": "AlMayadeen.lb",
       "category": "News",
       "country": "LB"
+    },
+    {
+      "number": 11,
+      "id": "snrt_al_aoula",
+      "name_ar": "الأولى",
+      "name_en": "Al Aoula",
+      "logo_url": "https://www.snrtlive.ma/assets/img/channels/aoula.png",
+      "stream_url": "https://live.snrtlive.ma/aoula/smil:aoula.smil/playlist.m3u8",
+      "backup_stream_url": "",
+      "program_title": "الأخبار والبرامج الوطنية المغربية",
+      "epg_id": "AlAoula.ma",
+      "category": "SNRT Maroc",
+      "country": "MA"
+    },
+    {
+      "number": 12,
+      "id": "snrt_laayoune",
+      "name_ar": "العيون",
+      "name_en": "Laayoune TV",
+      "logo_url": "https://www.snrtlive.ma/assets/img/channels/laayoune.png",
+      "stream_url": "https://live.snrtlive.ma/laayoune/smil:laayoune.smil/playlist.m3u8",
+      "backup_stream_url": "",
+      "program_title": "أخبار الأقاليم الجنوبية",
+      "epg_id": "AlAoulaLaayoune.ma",
+      "category": "SNRT Maroc",
+      "country": "MA"
+    },
+    {
+      "number": 13,
+      "id": "snrt_al_maghribia",
+      "name_ar": "المغربية",
+      "name_en": "Al Maghribia",
+      "logo_url": "https://www.snrtlive.ma/assets/img/channels/maghribia.png",
+      "stream_url": "https://live.snrtlive.ma/maghribia/smil:maghribia.smil/playlist.m3u8",
+      "backup_stream_url": "",
+      "program_title": "النشرات الإخبارية المغربية",
+      "epg_id": "AlMaghribia.ma",
+      "category": "SNRT Maroc",
+      "country": "MA"
+    },
+    {
+      "number": 14,
+      "id": "snrt_arryadia",
+      "name_ar": "الرياضية",
+      "name_en": "Arryadia",
+      "logo_url": "https://www.snrtlive.ma/assets/img/channels/arryadia.png",
+      "stream_url": "https://live.snrtlive.ma/arryadia/smil:arryadia.smil/playlist.m3u8",
+      "backup_stream_url": "",
+      "program_title": "الأخبار والتغطية الرياضية المباشرة",
+      "epg_id": "Arryadia.ma",
+      "category": "SNRT Maroc",
+      "country": "MA"
+    },
+    {
+      "number": 15,
+      "id": "snrt_tamazight",
+      "name_ar": "تمازيغت",
+      "name_en": "Tamazight",
+      "logo_url": "https://www.snrtlive.ma/assets/img/channels/tamazight.png",
+      "stream_url": "https://live.snrtlive.ma/tamazight/smil:tamazight.smil/playlist.m3u8",
+      "backup_stream_url": "",
+      "program_title": "النشرة الإخبارية والثقافة الأمازيغية",
+      "epg_id": "TamazightTV.ma",
+      "category": "SNRT Maroc",
+      "country": "MA"
+    },
+    {
+      "number": 16,
+      "id": "snrt_athaqafia",
+      "name_ar": "الثقافية",
+      "name_en": "Athaqafia",
+      "logo_url": "https://www.snrtlive.ma/assets/img/channels/athaqafia.png",
+      "stream_url": "https://live.snrtlive.ma/athaqafia/smil:athaqafia.smil/playlist.m3u8",
+      "backup_stream_url": "",
+      "program_title": "البرامج الثقافية والوثائقية",
+      "epg_id": "Athaqafia.ma",
+      "category": "SNRT Maroc",
+      "country": "MA"
+    },
+    {
+      "number": 17,
+      "id": "snrt_assadissa",
+      "name_ar": "السادسة",
+      "name_en": "Assadissa",
+      "logo_url": "https://www.snrtlive.ma/assets/img/channels/assadissa.png",
+      "stream_url": "https://live.snrtlive.ma/assadissa/smil:assadissa.smil/playlist.m3u8",
+      "backup_stream_url": "",
+      "program_title": "تلاوات قرآنية وبرامج دينية",
+      "epg_id": "Assadissa.ma",
+      "category": "SNRT Maroc",
+      "country": "MA"
     }
   ]
 }

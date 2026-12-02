@@ -346,13 +346,15 @@ class PlaylistRepository(private val context: Context) {
 
   suspend fun loadCachedOrBundledPlaylist(playlistId: String = getActivePlaylistId()): PlaylistData =
     withContext(Dispatchers.IO) {
+      val isDefault = playlistId == AppConstants.DEFAULT_PLAYLIST_ID
       try {
         val cachedRaw = prefs.getString("${AppConstants.KEY_CACHED_PLAYLIST_RAW}$playlistId", null)
         if (!cachedRaw.isNullOrBlank()) {
           val parsed = parsePlaylistContent(cachedRaw)
           if (parsed.channels.isNotEmpty()) {
-            AppLogger.log("Loaded ${parsed.channels.size} channels from cache ($playlistId)")
-            return@withContext applyChannelOverrides(parsed)
+            val normalized = if (isDefault) ensureBuiltInSnrtChannels(parsed) else parsed
+            AppLogger.log("Loaded ${normalized.channels.size} channels from cache ($playlistId)")
+            return@withContext applyChannelOverrides(normalized)
           }
         }
       } catch (t: Throwable) {
@@ -365,8 +367,9 @@ class PlaylistRepository(private val context: Context) {
             it.readText()
           }
         val bundled = parsePlaylistContent(bundledJson)
-        AppLogger.log("Loaded ${bundled.channels.size} fallback channels from default_playlist.json")
-        applyChannelOverrides(bundled)
+        val normalized = if (isDefault) ensureBuiltInSnrtChannels(bundled) else bundled
+        AppLogger.log("Loaded ${normalized.channels.size} fallback channels from default_playlist.json")
+        applyChannelOverrides(normalized)
       } catch (t: Throwable) {
         AppLogger.logError("loadBundledPlaylist", t)
         PlaylistData(updatedAt = "", epgUrl = "", channels = INSTANT_FALLBACK_CHANNELS)
@@ -409,13 +412,20 @@ class PlaylistRepository(private val context: Context) {
             return@withContext Result.failure(IllegalStateException(msg))
           }
 
+          val normalized =
+            if (source.id == AppConstants.DEFAULT_PLAYLIST_ID) {
+              ensureBuiltInSnrtChannels(parsed)
+            } else {
+              parsed
+            }
+
           prefs
             .edit()
             .putString("${AppConstants.KEY_CACHED_PLAYLIST_RAW}${source.id}", body)
             .apply()
 
-          AppLogger.log("Synced '${source.name}' (${parsed.channels.size} channels)")
-          Result.success(applyChannelOverrides(parsed))
+          AppLogger.log("Synced '${source.name}' (${normalized.channels.size} channels)")
+          Result.success(applyChannelOverrides(normalized))
         }
       } catch (t: Throwable) {
         AppLogger.logError("fetchPlaylist(${source.name})", t)
@@ -481,7 +491,7 @@ class PlaylistRepository(private val context: Context) {
     val currentHourIndex = ((nowMillis - dayStart) / hourMs).toInt().coerceIn(0, 23)
 
     val epgKey = channel.epgId.ifBlank { channel.id }
-    val titles = strings.epgHourlyTitles
+    val titles = snrtHourlyTitles(channel, language) ?: strings.epgHourlyTitles
     val channelsSlotOffset = (channel.number - 1).coerceAtLeast(0)
 
     val fullDaySchedule =
@@ -513,7 +523,7 @@ class PlaylistRepository(private val context: Context) {
       } else {
         EpgProgram(
           channelId = epgKey,
-          title = titles[(channelsSlotOffset) % titles.size],
+          title = titles[channelsSlotOffset % titles.size],
           description = strings.defaultNextDesc,
           startMillis = dayStart + 24 * hourMs,
           endMillis = dayStart + 25 * hourMs,
@@ -792,7 +802,123 @@ class PlaylistRepository(private val context: Context) {
   }
 
   companion object {
-    val INSTANT_FALLBACK_CHANNELS: List<Channel> =
+    const val CATEGORY_NEWS = "News"
+    const val CATEGORY_SNRT_MAROC = "SNRT Maroc"
+
+    private val EPG_TVG_ALIASES: Map<String, List<String>> =
+      mapOf(
+        "AlAoula.ma" to listOf("AlAoula.ma", "AlAoulaHD.ma", "AlAoulaInter.ma", "AlAoulaEurope.ma", "snrt_al_aoula"),
+        "AlAoulaLaayoune.ma" to listOf("AlAoulaLaayoune.ma", "LaayouneTV.ma", "Laayoune.ma", "snrt_laayoune"),
+        "AlMaghribia.ma" to listOf("AlMaghribia.ma", "AlMaghribiya.ma", "snrt_al_maghribia"),
+        "Arryadia.ma" to listOf("Arryadia.ma", "Arriyadia.ma", "ArryadiaLive.ma", "ArryadiaHD.ma", "snrt_arryadia"),
+        "TamazightTV.ma" to listOf("TamazightTV.ma", "Tamazight.ma", "snrt_tamazight"),
+        "Athaqafia.ma" to listOf("Athaqafia.ma", "Arrabiaa.ma", "AlThaqafia.ma", "snrt_athaqafia"),
+        "Assadissa.ma" to listOf("Assadissa.ma", "AlSadissa.ma", "snrt_assadissa"),
+      )
+
+    val BUILT_IN_SNRT_CHANNELS: List<Channel> =
+      listOf(
+        Channel(
+          number = 11,
+          id = "snrt_al_aoula",
+          nameAr = "الأولى",
+          nameEn = "Al Aoula",
+          logoUrl = "https://www.snrtlive.ma/assets/img/channels/aoula.png",
+          streamUrl = "https://live.snrtlive.ma/aoula/smil:aoula.smil/playlist.m3u8",
+          backupStreamUrl = "",
+          programTitle = "الأخبار والبرامج الوطنية المغربية",
+          epgId = "AlAoula.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+        Channel(
+          number = 12,
+          id = "snrt_laayoune",
+          nameAr = "العيون",
+          nameEn = "Laayoune TV",
+          logoUrl = "https://www.snrtlive.ma/assets/img/channels/laayoune.png",
+          streamUrl = "https://live.snrtlive.ma/laayoune/smil:laayoune.smil/playlist.m3u8",
+          backupStreamUrl = "",
+          programTitle = "أخبار الأقاليم الجنوبية",
+          epgId = "AlAoulaLaayoune.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+        Channel(
+          number = 13,
+          id = "snrt_al_maghribia",
+          nameAr = "المغربية",
+          nameEn = "Al Maghribia",
+          logoUrl = "https://www.snrtlive.ma/assets/img/channels/maghribia.png",
+          streamUrl = "https://live.snrtlive.ma/maghribia/smil:maghribia.smil/playlist.m3u8",
+          backupStreamUrl = "",
+          programTitle = "النشرات الإخبارية المغربية",
+          epgId = "AlMaghribia.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+        Channel(
+          number = 14,
+          id = "snrt_arryadia",
+          nameAr = "الرياضية",
+          nameEn = "Arryadia",
+          logoUrl = "https://www.snrtlive.ma/assets/img/channels/arryadia.png",
+          streamUrl = "https://live.snrtlive.ma/arryadia/smil:arryadia.smil/playlist.m3u8",
+          backupStreamUrl = "",
+          programTitle = "الأخبار والتغطية الرياضية المباشرة",
+          epgId = "Arryadia.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+        Channel(
+          number = 15,
+          id = "snrt_tamazight",
+          nameAr = "تمازيغت",
+          nameEn = "Tamazight",
+          logoUrl = "https://www.snrtlive.ma/assets/img/channels/tamazight.png",
+          streamUrl = "https://live.snrtlive.ma/tamazight/smil:tamazight.smil/playlist.m3u8",
+          backupStreamUrl = "",
+          programTitle = "النشرة الإخبارية والثقافة الأمازيغية",
+          epgId = "TamazightTV.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+        Channel(
+          number = 16,
+          id = "snrt_athaqafia",
+          nameAr = "الثقافية",
+          nameEn = "Athaqafia",
+          logoUrl = "https://www.snrtlive.ma/assets/img/channels/athaqafia.png",
+          streamUrl = "https://live.snrtlive.ma/athaqafia/smil:athaqafia.smil/playlist.m3u8",
+          backupStreamUrl = "",
+          programTitle = "البرامج الثقافية والوثائقية",
+          epgId = "Athaqafia.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+        Channel(
+          number = 17,
+          id = "snrt_assadissa",
+          nameAr = "السادسة",
+          nameEn = "Assadissa",
+          logoUrl = "https://www.snrtlive.ma/assets/img/channels/assadissa.png",
+          streamUrl = "https://live.snrtlive.ma/assadissa/smil:assadissa.smil/playlist.m3u8",
+          backupStreamUrl = "",
+          programTitle = "تلاوات قرآنية وبرامج دينية",
+          epgId = "Assadissa.ma",
+          category = CATEGORY_SNRT_MAROC,
+          country = "MA",
+          status = "online",
+        ),
+      )
+
+    private val BASE_NEWS_CHANNELS: List<Channel> =
       listOf(
         Channel(
           number = 1,
@@ -804,7 +930,8 @@ class PlaylistRepository(private val context: Context) {
           backupStreamUrl = "https://live-hls-web-aja-cdn.getaj.net/AJA/index.m3u8",
           programTitle = "24/7 Live News Coverage",
           epgId = "AlJazeera.qa",
-          category = "News",
+          category = CATEGORY_NEWS,
+          country = "QA",
         ),
         Channel(
           number = 2,
@@ -816,7 +943,8 @@ class PlaylistRepository(private val context: Context) {
           backupStreamUrl = "https://live.alarabiya.net/alarabiapublish/alarabiya.smil/playlist_1080p.m3u8",
           programTitle = "Main News Bulletin",
           epgId = "AlArabiya.ae",
-          category = "News",
+          category = CATEGORY_NEWS,
+          country = "SA",
         ),
         Channel(
           number = 3,
@@ -828,7 +956,8 @@ class PlaylistRepository(private val context: Context) {
           backupStreamUrl = "https://live.alarabiya.net/alarabiapublish/alhadath.smil/playlist.m3u8",
           programTitle = "Breaking News & Analysis",
           epgId = "AlHadath.ae",
-          category = "News",
+          category = CATEGORY_NEWS,
+          country = "SA",
         ),
         Channel(
           number = 4,
@@ -840,7 +969,8 @@ class PlaylistRepository(private val context: Context) {
           backupStreamUrl = "https://live-stream.skynewsarabia.com/c-horizontal-channel/horizontal-stream/index.m3u8",
           programTitle = "Live Newsroom",
           epgId = "SkyNewsArabia.ae",
-          category = "News",
+          category = CATEGORY_NEWS,
+          country = "AE",
         ),
         Channel(
           number = 5,
@@ -852,8 +982,116 @@ class PlaylistRepository(private val context: Context) {
           backupStreamUrl = "https://cdn.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8",
           programTitle = "World News 24/7",
           epgId = "France24Arabic.fr",
-          category = "News",
+          category = CATEGORY_NEWS,
+          country = "FR",
         ),
       )
+
+    val INSTANT_FALLBACK_CHANNELS: List<Channel> =
+      (BASE_NEWS_CHANNELS + BUILT_IN_SNRT_CHANNELS).mapIndexed { index, ch ->
+        ch.copy(number = index + 1)
+      }
+
+    fun ensureBuiltInSnrtChannels(data: PlaylistData): PlaylistData {
+      val existingUrls =
+        data.channels
+          .map { normalizeStreamUrl(it.streamUrl) }
+          .filter { it.isNotEmpty() }
+          .toSet()
+      val existingIds =
+        data.channels
+          .flatMap { listOf(it.id.trim().lowercase(Locale.US), it.epgId.trim().lowercase(Locale.US)) }
+          .filter { it.isNotEmpty() }
+          .toSet()
+
+      val missingSnrt =
+        BUILT_IN_SNRT_CHANNELS.filter { snrt ->
+          val normUrl = normalizeStreamUrl(snrt.streamUrl)
+          val normId = snrt.id.trim().lowercase(Locale.US)
+          val normEpg = snrt.epgId.trim().lowercase(Locale.US)
+          normUrl !in existingUrls && normId !in existingIds && normEpg !in existingIds
+        }
+
+      if (missingSnrt.isEmpty()) return data
+
+      val merged =
+        (data.channels + missingSnrt).mapIndexed { idx, channel ->
+          channel.copy(number = idx + 1)
+        }
+      return data.copy(channels = merged)
+    }
+
+    fun findEpgForChannel(
+      channel: Channel,
+      epgMap: Map<String, ChannelEpg>,
+    ): ChannelEpg? {
+      if (epgMap.isEmpty()) return null
+
+      val candidates = buildList {
+        if (channel.epgId.isNotBlank()) add(channel.epgId)
+        if (channel.id.isNotBlank()) add(channel.id)
+        EPG_TVG_ALIASES[channel.epgId]?.let { addAll(it) }
+      }.distinct()
+
+      for (key in candidates) {
+        epgMap[key]?.let { return it }
+      }
+
+      val normalizedMap = epgMap.entries.associateBy { it.key.trim().lowercase(Locale.US) }
+      for (key in candidates) {
+        normalizedMap[key.trim().lowercase(Locale.US)]?.value?.let { return it }
+      }
+      return null
+    }
+
+    fun snrtHourlyTitles(channel: Channel, language: AppLanguage): List<String>? {
+      val isSnrt =
+        channel.id.startsWith("snrt_") ||
+          channel.category.equals(CATEGORY_SNRT_MAROC, ignoreCase = true) ||
+          channel.streamUrl.contains("snrtlive.ma", ignoreCase = true)
+      if (!isSnrt) return null
+
+      return when (channel.id) {
+        "snrt_arryadia" ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("موجز الأخبار الرياضية", "ستوديو البطولة الاحترافية", "ملخص الملاعب المغربية", "تحليل دوري أبطال أفريقيا", "الرياضة اليوم مباشرة")
+            AppLanguage.FRENCH -> listOf("Journal sportif", "Botola Pro Live", "Analyse football marocain", "Compétitions africaines", "Arryadia Direct")
+            AppLanguage.ENGLISH -> listOf("Sports News Bulletin", "Botola Pro Coverage", "Moroccan League Highlights", "African Football Desk", "Arryadia Live Sports")
+          }
+        "snrt_assadissa" ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("تلاوات قرآنية برواية ورش", "الدروس الحسنية والحديث النبوي", "الفقه وأصوله", "السيرة النبوية المباركة", "برامج التوجيه الديني")
+            AppLanguage.FRENCH -> listOf("Récitation du Saint Coran", "Sciences religieuses", "Fiqh et jurisprudence", "Biographie du Prophète", "Assadissa Direct")
+            AppLanguage.ENGLISH -> listOf("Holy Quran Recitation", "Islamic Studies", "Fiqh & Jurisprudence", "Prophetic Biography", "Assadissa Live")
+          }
+        "snrt_athaqafia" ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("أفلام وثائقية مغربية", "منابر الفكر والثقافة", "تراث وحضارة المغرب", "دروس جامعية ومحاضرات", "مجلة الإبداع والفنون")
+            AppLanguage.FRENCH -> listOf("Documentaires marocains", "Débats culturels", "Patrimoine et histoire", "Conférences universitaires", "Arts et création")
+            AppLanguage.ENGLISH -> listOf("Moroccan Documentaries", "Culture & Ideas Forum", "Heritage & Civilization", "Academic Lectures", "Arts & Literature")
+          }
+        "snrt_tamazight" ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("النشرة الإخبارية الأمازيغية", "شؤون جهوية ومحلية", "التراث والثقافة الأمازيغية", "برامج المجتمع والتنمية", "مساء تمازيغت المباشر")
+            AppLanguage.FRENCH -> listOf("Journal en amazigh", "Chroniques régionales", "Patrimoine amazigh", "Société et développement", "Tamazight Direct")
+            AppLanguage.ENGLISH -> listOf("Amazigh News Bulletin", "Regional Affairs", "Amazigh Culture & Heritage", "Society & Development", "Tamazight Live")
+          }
+        "snrt_laayoune" ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("نشرة أخبار الأقاليم الجنوبية", "قضايا التنمية بالصحراء المغربية", "بانوراما الصحراء", "التراث الحساني الأصيل", "مباشر من العيون")
+            AppLanguage.FRENCH -> listOf("Journal des provinces du Sud", "Développement régional", "Panorama du Sahara", "Patrimoine hassani", "En direct de Laâyoune")
+            AppLanguage.ENGLISH -> listOf("Southern Provinces News", "Regional Development Focus", "Sahara Panorama", "Hassani Heritage", "Live from Laayoune")
+          }
+        else ->
+          when (language) {
+            AppLanguage.ARABIC -> listOf("النشرة الإخبارية الرئيسية", "موجز أنباء المغرب", "ملفات وطنية ودولية", "التغطية الاقتصادية والمجتمعية", "البث المباشر للأولى والمغربية")
+            AppLanguage.FRENCH -> listOf("Journal télévisé principal", "Flash info Maroc", "Dossiers nationaux", "Économie et société", "SNRT En Direct")
+            AppLanguage.ENGLISH -> listOf("Main National News Bulletin", "Morocco News Briefing", "National & World Affairs", "Economy & Society Report", "SNRT Live Broadcast")
+          }
+      }
+    }
+
+    private fun normalizeStreamUrl(url: String): String =
+      url.trim().lowercase(Locale.US).trimEnd('/')
   }
 }

@@ -19,14 +19,17 @@ class App : Application(), ImageLoaderFactory {
       .followRedirects(true)
       .followSslRedirects(true)
       .addInterceptor { chain ->
-        val request =
-          chain
-            .request()
+        val original = chain.request()
+        val builder =
+          original
             .newBuilder()
             .header("User-Agent", AppConstants.STREAM_USER_AGENT)
             .header("Accept-Language", "ar,en-US;q=0.9,en;q=0.8")
-            .build()
-        chain.proceed(request)
+        if (original.url.host.endsWith("snrtlive.ma", ignoreCase = true)) {
+          builder.header("Referer", "https://www.snrtlive.ma/")
+          builder.header("Origin", "https://www.snrtlive.ma")
+        }
+        chain.proceed(builder.build())
       }
       .build()
   }
