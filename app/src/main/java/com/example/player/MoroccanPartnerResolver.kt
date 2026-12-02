@@ -11,8 +11,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URI
 import java.util.Base64
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class ResolvedMoroccanPartnerStream(
@@ -24,8 +26,8 @@ data class ResolvedMoroccanPartnerStream(
 /**
  * Dynamic HLS stream resolver & official-source auto-updater for free Moroccan national channels
  * outside SNRT:
- * - 2M Maroc (`2m.ma` official live portal, `my2m` API/player hints, Globecast/Akamai & ma.m3u)
- * - Medi1 TV (`medi1tv.com` official live portal, EasyBroadcast `83_medi1tv*` token signing, and origin HLS)
+ * - 2M Maroc (`r.eu.cdn-redge.media` HD, `cdn-globecast.akamaized.net` with `radio2m.ma` referer, CloudFront 1080p, `2m.ma`)
+ * - Medi1 TV (`83_medi1tv-arabic_g90v4ec/playlist.m3u8` fast live-edge EasyBroadcast token signing & `medi1tv.com`)
  */
 object MoroccanPartnerResolver {
   const val KEY_2M = "ma_2m"
@@ -33,23 +35,29 @@ object MoroccanPartnerResolver {
 
   const val REFERER_2M = "https://www.2m.ma/"
   const val ORIGIN_2M = "https://www.2m.ma"
+  const val REFERER_RADIO2M = "http://www.radio2m.ma/"
+  const val ORIGIN_RADIO2M = "http://www.radio2m.ma"
   const val REFERER_MEDI1TV = "https://www.medi1tv.com/"
   const val ORIGIN_MEDI1TV = "https://www.medi1tv.com"
 
   const val CANONICAL_2M_PRIMARY =
-    "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8"
-  const val CANONICAL_2M_BACKUP =
+    "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8"
+  const val CANONICAL_2M_GLOBECAST_EDS =
     "https://cdn-globecast.akamaized.net/live/eds/2m_monde/hls_video_ts_tuhawxpiemz257adfc/2m_monde.m3u8"
+  const val CANONICAL_2M_CLOUDFRONT =
+    "https://d2qh3gh0k5vp3v.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-n6pess5lwbghr/2M_ES.m3u8"
+  const val CANONICAL_2M_BACKUP = CANONICAL_2M_GLOBECAST_EDS
 
+  // Live-edge `playlist.m3u8` avoids downloading a huge multi-hour DVR index so Medi1 TV opens in <1.5s
   const val CANONICAL_MEDI1TV_PRIMARY =
-    "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8"
+    "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8"
   const val CANONICAL_MEDI1TV_BACKUP =
-    "https://streaming1.medi1tv.com/live/smil:medi1ar.smil/playlist.m3u8"
+    "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8"
 
   private val TWO_M_PAGE_URLS =
     listOf(
-      "https://www.2m.ma/ar/live",
       "https://www.2m.ma/fr/live",
+      "https://www.2m.ma/ar/live",
       "https://www.2m.ma/",
       "https://my2m.ma/",
     )
@@ -65,24 +73,35 @@ object MoroccanPartnerResolver {
   private val TWO_M_FALLBACK_CANDIDATES =
     listOf(
       CANONICAL_2M_PRIMARY,
-      CANONICAL_2M_BACKUP,
-      "http://livecdnh2.tvanywhere.ae/hls/2m_maroc/04.m3u8",
+      CANONICAL_2M_GLOBECAST_EDS,
+      CANONICAL_2M_CLOUDFRONT,
+      "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8",
+      "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/index.m3u8",
     )
 
   private val MEDI1_FALLBACK_CANDIDATES =
     listOf(
       CANONICAL_MEDI1TV_PRIMARY,
-      "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8",
-      "https://cdn.live.easybroadcast.io/ts_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8",
       CANONICAL_MEDI1TV_BACKUP,
+      "https://cdn.live.easybroadcast.io/ts_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8",
+      "https://streaming1.medi1tv.com/live/smil:medi1ar.smil/playlist.m3u8",
       "https://streaming.medi1tv.com/live/Medi1tvArabia.sdp/playlist.m3u8",
-      "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-maghreb_jnbspmg/playlist_dvr.m3u8",
-      "https://streaming2.medi1tv.com/live/smil:medi1fr.smil/playlist.m3u8",
+      "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-maghreb_jnbspmg/playlist.m3u8",
+      "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-afrique_tm7tu45/playlist.m3u8",
     )
 
   private const val IPTV_ORG_MA_M3U_URL = SnrtStreamResolver.IPTV_ORG_MA_M3U_URL
   private const val M3U_CACHE_TTL_MS = 10L * 60L * 1000L
+  private const val RESOLVED_CACHE_TTL_MS = 10L * 60L * 1000L
 
+  private data class CachedResolution(
+    val stream: ResolvedMoroccanPartnerStream,
+    val timestampMs: Long,
+  )
+
+  private val resolvedCache = ConcurrentHashMap<String, CachedResolution>()
+
+  private val RAW_IP_HOST_REGEX = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
   private val M3U8_REGEX =
     Regex("""https?://[^\s"'<>\\]+\.m3u8(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
   private val PROTOCOL_REL_M3U8_REGEX =
@@ -128,6 +147,7 @@ object MoroccanPartnerResolver {
       epg.startsWith("2mmaroc") ||
       url.contains("2m_monde") ||
       url.contains("2m_maroc") ||
+      url.contains("2m_es") ||
       url.contains("2m.ma") ||
       backup.contains("2m_monde") ||
       nameEn == "2m" ||
@@ -158,6 +178,33 @@ object MoroccanPartnerResolver {
 
   fun needsDynamicResolution(channel: Channel): Boolean = canonicalKeyFor(channel) != null
 
+  fun isStalePartnerUrl(key: String, url: String): Boolean {
+    val lower = url.trim().lowercase(Locale.US)
+    if (lower.isBlank()) return true
+    if (isRawIpUrl(lower)) return true
+    return when (key) {
+      KEY_2M ->
+        lower.contains("live.snrtlive.ma") ||
+          lower.contains("tvanywhere.ae") ||
+          lower.contains("185.9.2.18")
+      KEY_MEDI1TV ->
+        lower.contains("83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8")
+      else -> false
+    }
+  }
+
+  fun clearCacheFor(channel: Channel) {
+    canonicalKeyFor(channel)?.let { resolvedCache.remove(it) }
+  }
+
+  internal fun isRawIpUrl(url: String): Boolean {
+    val host =
+      runCatching { URI(url).host.orEmpty() }
+        .getOrDefault("")
+        .ifBlank { url.substringAfter("://", "").substringBefore("/").substringBefore(":") }
+    return RAW_IP_HOST_REGEX.matches(host)
+  }
+
   private fun unescapeText(raw: String): String =
     raw
       .replace("\\/", "/")
@@ -171,7 +218,9 @@ object MoroccanPartnerResolver {
   private fun isPlayableVideoHls(url: String): Boolean {
     val lower = url.lowercase(Locale.US)
     if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
-    if (lower.contains("radio") || lower.contains(".mp3") || lower.contains(".aac")) return false
+    if (isRawIpUrl(lower)) return false // Reject broken/silent raw-IP restreamers
+    if (lower.contains("radio") && !lower.contains("radio2m")) return false
+    if (lower.contains(".mp3") || lower.contains(".aac")) return false
     return lower.contains(".m3u8")
   }
 
@@ -213,9 +262,10 @@ object MoroccanPartnerResolver {
       direct.sortedBy { url ->
         val l = url.lowercase(Locale.US)
         when {
-          l.contains("2m_monde") || l.contains("2m_maroc") -> 0
-          l.contains("globecast") || l.contains("soread") || l.contains("2m") -> 1
-          else -> 2
+          l.contains("cdn-redge.media") || l.contains("cloudfront.net") -> 0
+          l.contains("2m_monde") || l.contains("2m_maroc") -> 1
+          l.contains("globecast") || l.contains("soread") || l.contains("2m") -> 2
+          else -> 3
         }
       }
 
@@ -290,6 +340,7 @@ object MoroccanPartnerResolver {
     EASYBROADCAST_ID_REGEX.findAll(unescaped).forEach { m ->
       val streamId = m.groupValues[1].trim()
       if (streamId.contains("medi1", ignoreCase = true) && !streamId.contains("radio", ignoreCase = true)) {
+        direct.add("https://cdn.live.easybroadcast.io/abr_corp/$streamId/playlist.m3u8")
         SnrtStreamResolver.buildArryadiaStyleUrls(streamId).forEach { direct.add(it) }
       }
     }
@@ -298,10 +349,11 @@ object MoroccanPartnerResolver {
       direct.sortedBy { url ->
         val l = url.lowercase(Locale.US)
         when {
-          l.contains("medi1tv-arabic") || l.contains("medi1ar") || l.contains("arabia") -> 0
-          l.contains("easybroadcast.io") -> 1
-          l.contains("medi1tv") -> 2
-          else -> 3
+          l.contains("medi1tv-arabic") && l.endsWith("/playlist.m3u8") -> 0
+          l.contains("medi1tv-arabic") || l.contains("medi1ar") || l.contains("arabia") -> 1
+          l.contains("easybroadcast.io") -> 2
+          l.contains("medi1tv") -> 3
+          else -> 4
         }
       }
 
@@ -371,6 +423,7 @@ object MoroccanPartnerResolver {
               if (matchedKey == KEY_MEDI1TV && streamUrl.contains("easybroadcast.io", ignoreCase = true)) {
                 val streamId = SnrtTokenStore.extractStreamKey(streamUrl)
                 if (streamId.matches(Regex("""^\d+_[a-z0-9-]+_[a-z0-9-]+$""", RegexOption.IGNORE_CASE))) {
+                  bucket.add("https://cdn.live.easybroadcast.io/abr_corp/$streamId/playlist.m3u8")
                   bucket.addAll(SnrtStreamResolver.buildArryadiaStyleUrls(streamId))
                 }
               }
@@ -399,6 +452,7 @@ object MoroccanPartnerResolver {
       normId.startsWith("2mmaroc") ||
       normUrl.contains("2m_monde") ||
       normUrl.contains("2m_maroc") ||
+      normUrl.contains("2m_es") ||
       normName == "2m" ||
       normName.startsWith("2m ") ||
       normName.contains("دوزيم")
@@ -436,71 +490,162 @@ object MoroccanPartnerResolver {
         )
       }
 
-      if (forceRefresh && key == KEY_MEDI1TV) {
-        SnrtTokenStore.clearFor(configuredPrimary)
-        SnrtTokenStore.clearFor(CANONICAL_MEDI1TV_PRIMARY)
+      if (!forceRefresh) {
+        val cached = resolvedCache[key]
+        if (cached != null && System.currentTimeMillis() - cached.timestampMs <= RESOLVED_CACHE_TTL_MS) {
+          val stream = cached.stream
+          // Check token isn't missing for EasyBroadcast
+          if (key != KEY_MEDI1TV ||
+            !stream.primaryUrl.contains("easybroadcast.io", ignoreCase = true) ||
+            SnrtTokenStore.getTokenQueryFor(stream.primaryUrl) != null
+          ) {
+            return@withContext stream
+          }
+        }
+      } else {
+        resolvedCache.remove(key)
+        if (key == KEY_MEDI1TV) {
+          SnrtTokenStore.clearFor(configuredPrimary)
+          SnrtTokenStore.clearFor(CANONICAL_MEDI1TV_PRIMARY)
+        }
       }
 
       val probeClient =
         client.newBuilder()
-          .connectTimeout(5, TimeUnit.SECONDS)
-          .readTimeout(7, TimeUnit.SECONDS)
+          .connectTimeout(4, TimeUnit.SECONDS)
+          .readTimeout(5, TimeUnit.SECONDS)
           .build()
+
+      // FAST-PATH FOR MEDI1 TV (matches SNRT Arryadia ~0.5s instant open!):
+      // Never block interactive channel zapping by scraping 4 webpages when EasyBroadcast ID is known.
+      if (key == KEY_MEDI1TV && !forceRefresh) {
+        val easyTarget =
+          if (configuredPrimary.contains("easybroadcast.io", ignoreCase = true)) {
+            if (configuredPrimary.endsWith("playlist_dvr.m3u8", ignoreCase = true)) {
+              CANONICAL_MEDI1TV_PRIMARY
+            } else {
+              configuredPrimary
+            }
+          } else {
+            CANONICAL_MEDI1TV_PRIMARY
+          }
+        val signedFast =
+          SnrtStreamResolver.signEasyBroadcastUrl(
+            streamUrl = easyTarget,
+            client = probeClient,
+            forceFreshToken = false,
+            referer = REFERER_MEDI1TV,
+            origin = ORIGIN_MEDI1TV,
+          )
+        if (signedFast.contains("token=", ignoreCase = true)) {
+          val fastResult =
+            ResolvedMoroccanPartnerStream(
+              primaryUrl = signedFast,
+              fallbackUrl = CANONICAL_MEDI1TV_BACKUP,
+              discoveredBaseUrl = easyTarget,
+            )
+          resolvedCache[key] = CachedResolution(fastResult, System.currentTimeMillis())
+          return@withContext fastResult
+        }
+      }
 
       val candidates = LinkedHashSet<String>()
       when (key) {
         KEY_2M -> {
-          withTimeoutOrNull(4_500L) { gather2mCandidates(probeClient) }
-            ?.forEach { candidates.add(it) }
-          if (configuredPrimary.isNotBlank()) candidates.add(configuredPrimary)
+          // 1. Prioritize direct fast official CDNs in parallel FIRST (avoid wasting 4.5s scraping 2m.ma SPA)
           TWO_M_FALLBACK_CANDIDATES.forEach { candidates.add(it) }
-          if (configuredBackup.isNotBlank()) candidates.add(configuredBackup)
+          if (configuredPrimary.isNotBlank() && isPlayableVideoHls(configuredPrimary)) {
+            candidates.add(configuredPrimary)
+          }
+          if (configuredBackup.isNotBlank() && isPlayableVideoHls(configuredBackup)) {
+            candidates.add(configuredBackup)
+          }
         }
 
         KEY_MEDI1TV -> {
-          withTimeoutOrNull(4_500L) { gatherMedi1Candidates(probeClient) }
-            ?.forEach { candidates.add(it) }
-          if (configuredPrimary.isNotBlank()) candidates.add(configuredPrimary)
+          if (configuredPrimary.isNotBlank() && isPlayableVideoHls(configuredPrimary)) {
+            candidates.add(configuredPrimary)
+          }
           MEDI1_FALLBACK_CANDIDATES.forEach { candidates.add(it) }
-          if (configuredBackup.isNotBlank()) candidates.add(configuredBackup)
+          if (configuredBackup.isNotBlank() && isPlayableVideoHls(configuredBackup)) {
+            candidates.add(configuredBackup)
+          }
         }
       }
 
-      val (referer, origin) = refererOriginFor(key)
-      val verified = probeCandidateList(candidates.toList(), probeClient, referer, origin, forceRefresh)
-      if (verified != null) {
-        val fallback =
-          candidates.firstOrNull { !it.substringBefore("?").equals(verified.cleanBaseUrl, ignoreCase = true) }
-            ?: configuredBackup
-        AppLogger.log("Resolved $key official stream -> ${verified.cleanBaseUrl}")
-        return@withContext ResolvedMoroccanPartnerStream(
-          primaryUrl = verified.signedUrl,
-          fallbackUrl = fallback,
-          discoveredBaseUrl = verified.cleanBaseUrl,
+      // Parallel race of top direct official CDN candidates (< 2.5s total)
+      val parallelWinner =
+        probeCandidateListParallel(
+          candidates = candidates.toList(),
+          client = probeClient,
+          key = key,
+          forceRefresh = forceRefresh,
+          timeoutMs = 2_800L,
         )
+      if (parallelWinner != null) {
+        val fallback =
+          candidates.firstOrNull { !it.substringBefore("?").equals(parallelWinner.cleanBaseUrl, ignoreCase = true) }
+            ?: configuredBackup
+        val res =
+          ResolvedMoroccanPartnerStream(
+            primaryUrl = parallelWinner.signedUrl,
+            fallbackUrl = fallback,
+            discoveredBaseUrl = parallelWinner.cleanBaseUrl,
+          )
+        resolvedCache[key] = CachedResolution(res, System.currentTimeMillis())
+        AppLogger.log("Resolved $key fast official CDN -> ${parallelWinner.cleanBaseUrl}")
+        return@withContext res
       }
 
-      // Secondary fallback from iptv-org Morocco playlist
-      val maCandidates =
-        withTimeoutOrNull(4_500L) {
-          fetchMaM3uUpdatesCached(probeClient)[key].orEmpty()
-        }.orEmpty()
-      if (maCandidates.isNotEmpty()) {
-        val verifiedMa = probeCandidateList(maCandidates, probeClient, referer, origin, forceRefresh = true)
-        if (verifiedMa != null) {
-          val fallback =
-            candidates.firstOrNull { !it.substringBefore("?").equals(verifiedMa.cleanBaseUrl, ignoreCase = true) }
-              ?: configuredBackup
-          AppLogger.log("Resolved $key from ma.m3u -> ${verifiedMa.cleanBaseUrl}")
-          return@withContext ResolvedMoroccanPartnerStream(
-            primaryUrl = verifiedMa.signedUrl,
-            fallbackUrl = fallback,
-            discoveredBaseUrl = verifiedMa.cleanBaseUrl,
-          )
+      // Secondary phase: official webpage scraping + iptv-org ma.m3u (filtering out raw-IP third-party streams)
+      val scrapedAndM3u = LinkedHashSet<String>()
+      coroutineScope {
+        val pageJob = async {
+          when (key) {
+            KEY_2M -> gather2mCandidates(probeClient)
+            else -> gatherMedi1Candidates(probeClient)
+          }
+        }
+        val m3uJob = async {
+          withTimeoutOrNull(3_500L) {
+            fetchMaM3uUpdatesCached(probeClient)[key].orEmpty()
+          }.orEmpty()
+        }
+        withTimeoutOrNull(4_200L) {
+          pageJob.await().forEach { scrapedAndM3u.add(it) }
+          m3uJob.await().forEach { scrapedAndM3u.add(it) }
         }
       }
 
-      val bestDirect = candidates.firstOrNull().orEmpty().ifBlank { configuredPrimary }
+      if (scrapedAndM3u.isNotEmpty()) {
+        val verifiedSecondary =
+          probeCandidateListParallel(
+            candidates = scrapedAndM3u.toList(),
+            client = probeClient,
+            key = key,
+            forceRefresh = true,
+            timeoutMs = 2_800L,
+          )
+        if (verifiedSecondary != null) {
+          val fallback =
+            candidates.firstOrNull { !it.substringBefore("?").equals(verifiedSecondary.cleanBaseUrl, ignoreCase = true) }
+              ?: configuredBackup
+          val res =
+            ResolvedMoroccanPartnerStream(
+              primaryUrl = verifiedSecondary.signedUrl,
+              fallbackUrl = fallback,
+              discoveredBaseUrl = verifiedSecondary.cleanBaseUrl,
+            )
+          resolvedCache[key] = CachedResolution(res, System.currentTimeMillis())
+          AppLogger.log("Resolved $key via official portal/M3U -> ${verifiedSecondary.cleanBaseUrl}")
+          return@withContext res
+        }
+      }
+
+      val bestDirect =
+        candidates.firstOrNull { isPlayableVideoHls(it) }
+          ?: if (key == KEY_2M) CANONICAL_2M_PRIMARY else CANONICAL_MEDI1TV_PRIMARY
+      val (referer, origin) = refererOriginForUrl(bestDirect, key)
       val signedFallback =
         if (bestDirect.contains("easybroadcast.io", ignoreCase = true) && !bestDirect.contains("token=", ignoreCase = true)) {
           SnrtStreamResolver.signEasyBroadcastUrl(
@@ -515,7 +660,8 @@ object MoroccanPartnerResolver {
         }
       ResolvedMoroccanPartnerStream(
         primaryUrl = signedFallback,
-        fallbackUrl = configuredBackup,
+        fallbackUrl = configuredBackup.takeIf { isPlayableVideoHls(it) }
+          ?: if (key == KEY_2M) CANONICAL_2M_BACKUP else CANONICAL_MEDI1TV_BACKUP,
       )
     }
 
@@ -526,8 +672,8 @@ object MoroccanPartnerResolver {
     withContext(Dispatchers.IO) {
       val probeClient =
         client.newBuilder()
-          .connectTimeout(5, TimeUnit.SECONDS)
-          .readTimeout(7, TimeUnit.SECONDS)
+          .connectTimeout(4, TimeUnit.SECONDS)
+          .readTimeout(6, TimeUnit.SECONDS)
           .build()
 
       val targets = listOf(KEY_2M, KEY_MEDI1TV)
@@ -537,7 +683,7 @@ object MoroccanPartnerResolver {
           .toMap()
 
       val maM3uMap =
-        withTimeoutOrNull(5_000L) {
+        withTimeoutOrNull(4_500L) {
           fetchMaM3uUpdatesCached(probeClient, forceRefresh = true)
         }.orEmpty()
 
@@ -548,26 +694,39 @@ object MoroccanPartnerResolver {
               val candidates = LinkedHashSet<String>()
               when (key) {
                 KEY_2M -> {
-                  withTimeoutOrNull(4_000L) { gather2mCandidates(probeClient) }
-                    ?.forEach { candidates.add(it) }
-                  byKey[key]?.streamUrl?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
                   TWO_M_FALLBACK_CANDIDATES.forEach { candidates.add(it) }
+                  withTimeoutOrNull(3_000L) { gather2mCandidates(probeClient) }
+                    ?.forEach { candidates.add(it) }
                 }
 
                 KEY_MEDI1TV -> {
-                  withTimeoutOrNull(4_000L) { gatherMedi1Candidates(probeClient) }
-                    ?.forEach { candidates.add(it) }
-                  byKey[key]?.streamUrl?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
                   MEDI1_FALLBACK_CANDIDATES.forEach { candidates.add(it) }
+                  withTimeoutOrNull(3_000L) { gatherMedi1Candidates(probeClient) }
+                    ?.forEach { candidates.add(it) }
                 }
               }
 
               maM3uMap[key]?.forEach { candidates.add(it) }
-              byKey[key]?.backupStreamUrl?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
+              byKey[key]?.backupStreamUrl?.takeIf { isPlayableVideoHls(it) }?.let { candidates.add(it) }
 
-              val (referer, origin) = refererOriginFor(key)
-              val verified = probeCandidateList(candidates.toList(), probeClient, referer, origin, forceRefresh = false)
+              val verified =
+                probeCandidateListParallel(
+                  candidates = candidates.toList(),
+                  client = probeClient,
+                  key = key,
+                  forceRefresh = false,
+                  timeoutMs = 3_200L,
+                )
               if (verified != null) {
+                resolvedCache[key] =
+                  CachedResolution(
+                    ResolvedMoroccanPartnerStream(
+                      primaryUrl = verified.signedUrl,
+                      fallbackUrl = candidates.firstOrNull { it != verified.cleanBaseUrl }.orEmpty(),
+                      discoveredBaseUrl = verified.cleanBaseUrl,
+                    ),
+                    System.currentTimeMillis(),
+                  )
                 AppLogger.log("Moroccan partner sync verified $key -> ${verified.cleanBaseUrl}")
                 key to verified.cleanBaseUrl
               } else {
@@ -582,11 +741,16 @@ object MoroccanPartnerResolver {
       }
     }
 
-  private fun refererOriginFor(key: String): Pair<String, String> =
-    when (key) {
-      KEY_MEDI1TV -> REFERER_MEDI1TV to ORIGIN_MEDI1TV
+  internal fun refererOriginForUrl(url: String, key: String): Pair<String, String> {
+    val lower = url.lowercase(Locale.US)
+    return when {
+      key == KEY_MEDI1TV || lower.contains("medi1") || lower.contains("83_medi1") ->
+        REFERER_MEDI1TV to ORIGIN_MEDI1TV
+      lower.contains("cdn-globecast.akamaized.net") ->
+        REFERER_RADIO2M to ORIGIN_RADIO2M
       else -> REFERER_2M to ORIGIN_2M
     }
+  }
 
   private fun gather2mCandidates(client: OkHttpClient): List<String> {
     val found = LinkedHashSet<String>()
@@ -694,58 +858,51 @@ object MoroccanPartnerResolver {
     val cleanBaseUrl: String,
   )
 
-  private fun probeCandidateList(
+  private suspend fun probeCandidateListParallel(
     candidates: List<String>,
     client: OkHttpClient,
-    referer: String,
-    origin: String,
+    key: String,
     forceRefresh: Boolean,
+    timeoutMs: Long,
   ): VerifiedPartnerCandidate? {
     val deduped =
       candidates
         .map { it.trim() }
-        .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+        .filter { isPlayableVideoHls(it) }
         .distinctBy { it.substringBefore("?").lowercase(Locale.US) }
+    if (deduped.isEmpty()) return null
 
-    for (candidate in deduped) {
-      val cleanBase = candidate.substringBefore("?")
-      val isEasyBroadcast = candidate.contains("easybroadcast.io", ignoreCase = true)
-      val signedUrl =
-        if (isEasyBroadcast && !candidate.contains("token=", ignoreCase = true)) {
-          SnrtStreamResolver.signEasyBroadcastUrl(
-            streamUrl = candidate,
-            client = client,
-            forceFreshToken = forceRefresh,
-            referer = referer,
-            origin = origin,
-          )
-        } else {
-          candidate
-        }
-
-      if (probeHlsManifest(signedUrl, client, referer, origin)) {
-        return VerifiedPartnerCandidate(signedUrl = signedUrl, cleanBaseUrl = cleanBase)
-      }
-
-      if (isEasyBroadcast && !forceRefresh) {
-        SnrtTokenStore.clearFor(candidate)
-        val freshSigned =
-          SnrtStreamResolver.signEasyBroadcastUrl(
-            streamUrl = cleanBase,
-            client = client,
-            forceFreshToken = true,
-            referer = referer,
-            origin = origin,
-          )
-        if (freshSigned != signedUrl && probeHlsManifest(freshSigned, client, referer, origin)) {
-          return VerifiedPartnerCandidate(signedUrl = freshSigned, cleanBaseUrl = cleanBase)
-        }
+    return withTimeoutOrNull(timeoutMs) {
+      coroutineScope {
+        deduped.take(5).mapIndexed { index, candidate ->
+          async {
+            val cleanBase = candidate.substringBefore("?")
+            val (referer, origin) = refererOriginForUrl(cleanBase, key)
+            val isEasyBroadcast = candidate.contains("easybroadcast.io", ignoreCase = true)
+            val signedUrl =
+              if (isEasyBroadcast && !candidate.contains("token=", ignoreCase = true)) {
+                SnrtStreamResolver.signEasyBroadcastUrl(
+                  streamUrl = candidate,
+                  client = client,
+                  forceFreshToken = forceRefresh,
+                  referer = referer,
+                  origin = origin,
+                )
+              } else {
+                candidate
+              }
+            if (probeHlsManifestQuick(signedUrl, client, referer, origin)) {
+              index to VerifiedPartnerCandidate(signedUrl = signedUrl, cleanBaseUrl = cleanBase)
+            } else {
+              null
+            }
+          }
+        }.awaitAll().filterNotNull().minByOrNull { it.first }?.second
       }
     }
-    return null
   }
 
-  private fun probeHlsManifest(
+  private fun probeHlsManifestQuick(
     manifestUrl: String,
     client: OkHttpClient,
     referer: String,
@@ -767,45 +924,10 @@ object MoroccanPartnerResolver {
           return false
         }
         val body = resp.body?.string().orEmpty()
-        if (!body.contains("#EXTM3U", ignoreCase = true)) return false
-
-        val firstVariant = extractFirstVariantUri(body)
-        if (!firstVariant.isNullOrBlank()) {
-          val resolvedChild = resp.request.url.resolve(firstVariant)?.toString()
-          if (!resolvedChild.isNullOrBlank()) {
-            val childReq =
-              Request.Builder()
-                .url(resolvedChild)
-                .header("User-Agent", AppConstants.STREAM_USER_AGENT)
-                .header("Referer", referer)
-                .header("Origin", origin)
-                .build()
-            client.newCall(childReq).execute().use { childResp ->
-              if (!childResp.isSuccessful) return false
-              return childResp.body?.string().orEmpty().contains("#EXTM3U", ignoreCase = true)
-            }
-          }
-        }
-        true
+        body.contains("#EXTM3U", ignoreCase = true)
       }
     } catch (_: Throwable) {
       false
     }
-  }
-
-  private fun extractFirstVariantUri(masterPlaylist: String): String? {
-    var expectUriNext = false
-    for (raw in masterPlaylist.lines()) {
-      val line = raw.trim()
-      if (line.isEmpty()) continue
-      if (line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) {
-        expectUriNext = true
-        continue
-      }
-      if (expectUriNext && !line.startsWith("#")) {
-        return line
-      }
-    }
-    return null
   }
 }

@@ -9,6 +9,7 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.EpgProgram
 import com.example.model.PlaylistData
+import com.example.player.FranceTntStreamResolver
 import com.example.player.MoroccanPartnerResolver
 import com.example.player.NewsStreamResolver
 import com.example.player.SnrtStreamResolver
@@ -143,6 +144,28 @@ class ExampleUnitTest {
         epgId = "AlAoula.ma",
         category = "News",
       )
+    val stale2m =
+      Channel(
+        number = 18,
+        id = "ma_2m",
+        nameAr = "دوزيم 2M",
+        nameEn = "2M TV",
+        logoUrl = "",
+        streamUrl = "http://185.9.2.18/chid_218/index.m3u8",
+        epgId = "2M.ma",
+        category = "SNRT Maroc",
+      )
+    val slowMedi1 =
+      Channel(
+        number = 19,
+        id = "ma_medi1tv",
+        nameAr = "ميدي 1 تيفي",
+        nameEn = "Medi1 TV",
+        logoUrl = "",
+        streamUrl = "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8",
+        epgId = "Medi1TV.ma",
+        category = "SNRT Maroc",
+      )
     val newsCh =
       Channel(
         number = 1,
@@ -157,21 +180,32 @@ class ExampleUnitTest {
 
     val mergedOnce =
       PlaylistRepository.ensureBuiltInSnrtChannels(
-        PlaylistData(updatedAt = "12:00", epgUrl = "", channels = listOf(newsCh, staleSnrt))
+        PlaylistData(
+          updatedAt = "12:00",
+          epgUrl = "",
+          channels = listOf(newsCh, staleSnrt, stale2m, slowMedi1),
+        )
       )
-    assertEquals(10, mergedOnce.channels.size)
-    assertEquals((1..10).toList(), mergedOnce.channels.map { it.number })
+    assertEquals(20, mergedOnce.channels.size)
+    assertEquals((1..20).toList(), mergedOnce.channels.map { it.number })
     val upgradedAoula = mergedOnce.channels.first { it.id == "snrt_al_aoula" }
     assertTrue(upgradedAoula.streamUrl.contains("easybroadcast.io"))
     assertFalse(upgradedAoula.logoUrl.contains("assets/img/channels"))
     assertEquals(PlaylistRepository.CATEGORY_SNRT_MAROC, upgradedAoula.category)
 
+    val upgraded2m = mergedOnce.channels.first { it.id == "ma_2m" }
+    assertEquals(MoroccanPartnerResolver.CANONICAL_2M_PRIMARY, upgraded2m.streamUrl)
+    assertFalse(MoroccanPartnerResolver.isRawIpUrl(upgraded2m.streamUrl))
+
+    val upgradedMedi1 = mergedOnce.channels.first { it.id == "ma_medi1tv" }
+    assertEquals(MoroccanPartnerResolver.CANONICAL_MEDI1TV_PRIMARY, upgradedMedi1.streamUrl)
+
     val mergedTwice = PlaylistRepository.ensureBuiltInSnrtChannels(mergedOnce)
-    assertEquals(10, mergedTwice.channels.size)
+    assertEquals(20, mergedTwice.channels.size)
   }
 
   @Test
-  fun newsAndSnrtMarocCategoriesAreStrictlySeparated() {
+  fun newsAndSnrtMarocAndFranceTntCategoriesAreStrictlySeparated() {
     val state =
       MubasherUiState(
         channels = PlaylistRepository.INSTANT_FALLBACK_CHANNELS,
@@ -180,8 +214,13 @@ class ExampleUnitTest {
 
     assertTrue(CategoryKeys.NEWS in state.availableCategories)
     assertTrue(CategoryKeys.SNRT_MAROC in state.availableCategories)
+    assertTrue(CategoryKeys.FRANCE_TNT in state.availableCategories)
     assertEquals(5, state.sidebarChannels.size)
-    assertTrue(state.sidebarChannels.none { it.id.startsWith("snrt_") || it.id.startsWith("ma_") })
+    assertTrue(
+      state.sidebarChannels.none {
+        it.id.startsWith("snrt_") || it.id.startsWith("ma_") || it.id.startsWith("fr_")
+      }
+    )
 
     val snrtOnlyState = state.copy(selectedCategory = CategoryKeys.SNRT_MAROC)
     assertEquals(9, snrtOnlyState.sidebarChannels.size)
@@ -190,6 +229,15 @@ class ExampleUnitTest {
     )
     assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_2m" })
     assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_medi1tv" })
+
+    val franceOnlyState = state.copy(selectedCategory = CategoryKeys.FRANCE_TNT)
+    assertEquals(10, franceOnlyState.sidebarChannels.size)
+    assertTrue(
+      franceOnlyState.sidebarChannels.all { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
+    )
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_france24" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_arte" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_franceinfo" })
   }
 
   @Test
@@ -443,7 +491,7 @@ class ExampleUnitTest {
       """.trimIndent()
     val medi1Hints = MoroccanPartnerResolver.extractMedi1PageHints(medi1Html)
     assertTrue(
-      "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8" in
+      "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8" in
         medi1Hints.directM3u8s
     )
     assertTrue(
@@ -451,17 +499,93 @@ class ExampleUnitTest {
         medi1Hints.directM3u8s
     )
 
+    assertTrue(MoroccanPartnerResolver.isRawIpUrl("http://185.9.2.18/chid_218/index.m3u8"))
+    assertFalse(MoroccanPartnerResolver.isRawIpUrl(MoroccanPartnerResolver.CANONICAL_2M_PRIMARY))
+    assertTrue(
+      MoroccanPartnerResolver.isStalePartnerUrl(
+        MoroccanPartnerResolver.KEY_2M,
+        "http://185.9.2.18/chid_218/index.m3u8",
+      )
+    )
+    assertTrue(
+      MoroccanPartnerResolver.isStalePartnerUrl(
+        MoroccanPartnerResolver.KEY_MEDI1TV,
+        "https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8",
+      )
+    )
+    assertEquals(
+      "http://www.radio2m.ma/",
+      MoroccanPartnerResolver.refererOriginForUrl(
+        MoroccanPartnerResolver.CANONICAL_2M_GLOBECAST_EDS,
+        MoroccanPartnerResolver.KEY_2M,
+      ).first,
+    )
+
     val m3u =
       """
       #EXTM3U
       #EXTINF:-1 tvg-id="2M.ma",2M Monde
-      https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8
+      http://185.9.2.18/chid_218/index.m3u8
+      #EXTINF:-1 tvg-id="2M.ma",2M Monde Official
+      https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8
       #EXTINF:-1 tvg-id="Medi1TV.ma",Medi1 TV
-      https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8
+      https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8
       """.trimIndent()
     val parsed = MoroccanPartnerResolver.parsePartnerUpdatesFromM3u(m3u)
-    assertEquals(1, parsed[MoroccanPartnerResolver.KEY_2M]?.size)
+    assertEquals(
+      listOf(MoroccanPartnerResolver.CANONICAL_2M_PRIMARY),
+      parsed[MoroccanPartnerResolver.KEY_2M],
+    )
     assertTrue((parsed[MoroccanPartnerResolver.KEY_MEDI1TV]?.size ?: 0) >= 1)
+  }
+
+  @Test
+  fun franceTntStreamResolverExtractsHintsParsesM3uAndBlocksRawIps() {
+    val arte = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_arte" }
+    val franceinfo = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_franceinfo" }
+    val france24Ar = PlaylistRepository.INSTANT_FALLBACK_CHANNELS.first { it.id == "france24_ar" }
+
+    assertEquals(FranceTntStreamResolver.KEY_ARTE_FR, FranceTntStreamResolver.canonicalKeyFor(arte))
+    assertEquals(FranceTntStreamResolver.KEY_FRANCEINFO, FranceTntStreamResolver.canonicalKeyFor(franceinfo))
+    // Arabic France 24 must NOT collide with French TNT France 24
+    assertEquals(null, FranceTntStreamResolver.canonicalKeyFor(france24Ar))
+
+    val pageHtml =
+      """
+      <script>cfg = {hls: "https:\/\/artesimulcast.akamaized.net\/hls\/live\/2031003\/artelive_fr\/index.m3u8"};</script>
+      <iframe src="https://www.dailymotion.com/embed/video/x4rdeu6"></iframe>
+      """.trimIndent()
+    val hints = FranceTntStreamResolver.extractPageHints(pageHtml)
+    assertEquals(
+      listOf("https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8"),
+      hints.directM3u8s,
+    )
+    assertEquals(listOf("x4rdeu6"), hints.dailymotionIds)
+
+    val frM3u =
+      """
+      #EXTM3U
+      #EXTINF:-1 tvg-id="BFMTV.fr",BFMTV
+      http://198.51.100.12/bfmtv/index.m3u8
+      #EXTINF:-1 tvg-id="BFMTV.fr",BFMTV Official
+      https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE${'$'}BFM_TV/index.m3u8
+      #EXTINF:-1 tvg-id="Arte.fr",ARTE Français
+      https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8
+      """.trimIndent()
+    val updates = FranceTntStreamResolver.parseFranceUpdatesFromM3u(frM3u)
+    assertEquals(
+      listOf("https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE\$BFM_TV/index.m3u8"),
+      updates[FranceTntStreamResolver.KEY_BFMTV],
+    )
+    assertEquals(
+      listOf("https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8"),
+      updates[FranceTntStreamResolver.KEY_ARTE_FR],
+    )
+
+    AppLanguage.entries.forEach { lang ->
+      assertNotNull(PlaylistRepository.snrtHourlyTitles(arte, lang))
+      assertNotNull(PlaylistRepository.snrtHourlyTitles(franceinfo, lang))
+    }
   }
 
   @Test
@@ -486,5 +610,8 @@ class ExampleUnitTest {
     assertEquals("ma_medi1tv", marocOrdered[1].id)
     assertEquals("snrt_arryadia", marocOrdered[2].id)
     assertEquals(9, marocOrdered.size)
+
+    val franceOrdered = reordered.filter { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
+    assertEquals(10, franceOrdered.size)
   }
 }

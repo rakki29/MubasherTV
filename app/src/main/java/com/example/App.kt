@@ -61,14 +61,19 @@ class App : Application(), ImageLoaderFactory {
           host.endsWith("medi1tv.com") ||
             urlStr.contains("83_medi1", ignoreCase = true) ||
             urlStr.contains("medi1tv", ignoreCase = true)
+        val needsRadio2mGlobecastHeaders =
+          host.equals("cdn-globecast.akamaized.net", ignoreCase = true) &&
+            (urlStr.contains("2m_monde", ignoreCase = true) || urlStr.contains("2m_maroc", ignoreCase = true))
         val needs2mHeaders =
-          host.endsWith("2m.ma") ||
-            host.endsWith("my2m.ma") ||
-            host.endsWith("soread.ma") ||
-            (host.endsWith("akamaized.net") && (
-              urlStr.contains("2m_monde", ignoreCase = true) ||
-                urlStr.contains("2m_maroc", ignoreCase = true)
-              ))
+          !needsRadio2mGlobecastHeaders && (
+            host.endsWith("2m.ma") ||
+              host.endsWith("my2m.ma") ||
+              host.endsWith("soread.ma") ||
+              (host.endsWith("akamaized.net") && (
+                urlStr.contains("2m_monde", ignoreCase = true) ||
+                  urlStr.contains("2m_maroc", ignoreCase = true)
+                ))
+            )
         val needsSnrtHeaders =
           !needsMedi1Headers && (
             host.endsWith("snrtlive.ma") ||
@@ -84,7 +89,16 @@ class App : Application(), ImageLoaderFactory {
             )
         val needsFrance24Headers =
           host.endsWith("france24.com") ||
-            urlStr.contains("F24_AR", ignoreCase = true)
+            urlStr.contains("F24_AR", ignoreCase = true) ||
+            urlStr.contains("F24_FR", ignoreCase = true)
+        val needsArteHeaders =
+          host.endsWith("arte.tv") || urlStr.contains("artelive_fr", ignoreCase = true)
+        val needsTv5Headers =
+          host.endsWith("tv5monde.com") || urlStr.contains("tv5_monde", ignoreCase = true)
+        val needsBfmHeaders =
+          host.endsWith("bfmtv.com") || host.endsWith("sfr.net") || urlStr.contains("BFM_TV", ignoreCase = true)
+        val needsFranceInfoHeaders =
+          host.endsWith("francetvinfo.fr") || urlStr.contains("France_Info", ignoreCase = true)
         val needsBbcHeaders =
           host.endsWith("bbc.com") ||
             host.endsWith("bbc.co.uk") ||
@@ -100,6 +114,10 @@ class App : Application(), ImageLoaderFactory {
               builder.header("Referer", "https://www.medi1tv.com/")
               builder.header("Origin", "https://www.medi1tv.com")
             }
+            needsRadio2mGlobecastHeaders -> {
+              builder.header("Referer", "http://www.radio2m.ma/")
+              builder.header("Origin", "http://www.radio2m.ma")
+            }
             needs2mHeaders -> {
               builder.header("Referer", "https://www.2m.ma/")
               builder.header("Origin", "https://www.2m.ma")
@@ -111,6 +129,22 @@ class App : Application(), ImageLoaderFactory {
             needsFrance24Headers -> {
               builder.header("Referer", "https://www.france24.com/")
               builder.header("Origin", "https://www.france24.com")
+            }
+            needsArteHeaders -> {
+              builder.header("Referer", "https://www.arte.tv/")
+              builder.header("Origin", "https://www.arte.tv")
+            }
+            needsTv5Headers -> {
+              builder.header("Referer", "https://www.tv5monde.com/")
+              builder.header("Origin", "https://www.tv5monde.com")
+            }
+            needsBfmHeaders -> {
+              builder.header("Referer", "https://www.bfmtv.com/")
+              builder.header("Origin", "https://www.bfmtv.com")
+            }
+            needsFranceInfoHeaders -> {
+              builder.header("Referer", "https://www.francetvinfo.fr/")
+              builder.header("Origin", "https://www.francetvinfo.fr")
             }
             needsBbcHeaders -> {
               builder.header("Referer", "https://www.bbc.com/")

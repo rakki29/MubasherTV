@@ -34,6 +34,26 @@ https://cdn.live.easybroadcast.io/abr_corp/73_arrabia_hthcj4p/playlist_dvr.m3u8
 #EXTINF:-1 tvg-id="Assadissa.ma" tvg-name="السادسة (Assadissa)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/7/7e/Assadissa.png" group-title="SNRT Maroc",السادسة (Assadissa)
 https://cdn.live.easybroadcast.io/abr_corp/73_assadissa_7b7u5n1/playlist_dvr.m3u8
 #EXTINF:-1 tvg-id="2M.ma" tvg-name="دوزيم 2M (2M TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/2M_TV_logo.png?width=320" group-title="SNRT Maroc",دوزيم 2M (2M TV)
-https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8
+https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="Medi1TV.ma" tvg-name="ميدي 1 تيفي (Medi1 TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Medi_1_TV_logo.png?width=320" group-title="SNRT Maroc",ميدي 1 تيفي (Medi1 TV)
-https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist_dvr.m3u8
+https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8
+#EXTINF:-1 tvg-id="France24French.fr" tvg-name="فرانس 24 (فرنسية) (France 24 Français)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png" group-title="France TNT",فرانس 24 (فرنسية) (France 24 Français)
+https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8
+#EXTINF:-1 tvg-id="Arte.fr" tvg-name="آرتي (ARTE الفرنسية) (ARTE Français)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Arte_Logo_2017.png?width=320" group-title="France TNT",آرتي (ARTE الفرنسية) (ARTE Français)
+https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8
+#EXTINF:-1 tvg-id="TV5MondeFBS.fr" tvg-name="TV5 موند (فرنسا بلجيكا سويسرا) (TV5Monde FBS)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_logo_2021.png?width=320" group-title="France TNT",TV5 موند (فرنسا بلجيكا سويسرا) (TV5Monde FBS)
+https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/tv5_monde_fbs/live.livx/playlist.m3u8
+#EXTINF:-1 tvg-id="TV5MondeInfo.fr" tvg-name="TV5 موند إخبارية (TV5Monde Info)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_Info_logo.png?width=320" group-title="France TNT",TV5 موند إخبارية (TV5Monde Info)
+https://ott.tv5monde.com/Content/HLS/Live/channel(info)/variant.m3u8
+#EXTINF:-1 tvg-id="FranceInfo.fr" tvg-name="فرانس أنفو (franceinfo:)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Franceinfo_logo_2016.png?width=320" group-title="France TNT",فرانس أنفو (franceinfo:)
+https://www.dailymotion.com/embed/video/x4rdeu6
+#EXTINF:-1 tvg-id="BFMTV.fr" tvg-name="بي إف إم تيفي (BFMTV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/BFMTV_2019.png?width=320" group-title="France TNT",بي إف إم تيفي (BFMTV)
+https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE$BFM_TV/index.m3u8
+#EXTINF:-1 tvg-id="CNews.fr" tvg-name="سي نيوز (CNEWS)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/CNews_logo_2017.png?width=320" group-title="France TNT",سي نيوز (CNEWS)
+https://www.cnews.fr/le-direct
+#EXTINF:-1 tvg-id="LCP.fr" tvg-name="البرلمان الفرنسي (LCP)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/LCP_logo_2021.png?width=320" group-title="France TNT",البرلمان الفرنسي (LCP)
+https://lcp.fr/
+#EXTINF:-1 tvg-id="PublicSenat.fr" tvg-name="مجلس الشيوخ (Public Sénat)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Public_Senat_logo_2019.png?width=320" group-title="France TNT",مجلس الشيوخ (Public Sénat)
+https://www.publicsenat.fr/direct
+#EXTINF:-1 tvg-id="EuronewsFrench.fr" tvg-name="يورونيوز (فرنسية) (Euronews Français)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Euronews._2016_alternative_logo.png?width=320" group-title="France TNT",يورونيوز (فرنسية) (Euronews Français)
+https://fr.euronews.com/live

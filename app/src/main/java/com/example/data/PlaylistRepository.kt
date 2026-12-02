@@ -319,7 +319,11 @@ class PlaylistRepository(private val context: Context) {
       val map = mutableMapOf<String, String>()
       obj.keys().forEach { key ->
         val value = obj.optString(key, "").trim()
-        if (value.isNotEmpty() && !value.contains("live.snrtlive.ma", ignoreCase = true)) {
+        if (
+          value.isNotEmpty() &&
+            !value.contains("live.snrtlive.ma", ignoreCase = true) &&
+            !com.example.player.MoroccanPartnerResolver.isRawIpUrl(value)
+        ) {
           map[key] = value
         }
       }
@@ -332,7 +336,13 @@ class PlaylistRepository(private val context: Context) {
 
   fun saveDiscoveredSnrtUrl(channelId: String, newStreamUrl: String) {
     val clean = newStreamUrl.trim().substringBefore("?")
-    if (clean.isEmpty() || clean.contains("live.snrtlive.ma", ignoreCase = true)) return
+    if (
+      clean.isEmpty() ||
+        clean.contains("live.snrtlive.ma", ignoreCase = true) ||
+        com.example.player.MoroccanPartnerResolver.isRawIpUrl(clean)
+    ) {
+      return
+    }
     saveDiscoveredSnrtUrls(mapOf(channelId to clean))
   }
 
@@ -342,7 +352,11 @@ class PlaylistRepository(private val context: Context) {
       val merged = getDiscoveredSnrtUrls().toMutableMap()
       updates.forEach { (id, url) ->
         val clean = url.trim().substringBefore("?")
-        if (clean.isNotEmpty() && !clean.contains("live.snrtlive.ma", ignoreCase = true)) {
+        if (
+          clean.isNotEmpty() &&
+            !clean.contains("live.snrtlive.ma", ignoreCase = true) &&
+            !com.example.player.MoroccanPartnerResolver.isRawIpUrl(clean)
+        ) {
           merged[id] = clean
         }
       }
@@ -427,7 +441,8 @@ class PlaylistRepository(private val context: Context) {
       val hasSnrt = channels.any { com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(it) }
       val hasPartners = channels.any { com.example.player.MoroccanPartnerResolver.needsDynamicResolution(it) }
       val hasDynamicNews = channels.any { com.example.player.NewsStreamResolver.needsDynamicResolution(it) }
-      if (!hasSnrt && !hasPartners && !hasDynamicNews) return@withContext channels
+      val hasFranceTnt = channels.any { com.example.player.FranceTntStreamResolver.needsDynamicResolution(it) }
+      if (!hasSnrt && !hasPartners && !hasDynamicNews && !hasFranceTnt) return@withContext channels
 
       val now = System.currentTimeMillis()
       val lastSync =
@@ -469,8 +484,17 @@ class PlaylistRepository(private val context: Context) {
           } else {
             emptyMap()
           }
+        val franceUpdates =
+          if (hasFranceTnt) {
+            com.example.player.FranceTntStreamResolver.fetchLatestFranceUpdatesFromSources(
+              client = httpClient,
+              currentChannels = channels,
+            )
+          } else {
+            emptyMap()
+          }
 
-        val updates = snrtUpdates + partnerUpdates + newsUpdates
+        val updates = snrtUpdates + partnerUpdates + newsUpdates + franceUpdates
         prefs.edit().putLong(AppConstants.KEY_SNRT_LAST_SYNC_MS, now).apply()
         if (updates.isEmpty()) return@withContext channels
 
@@ -480,10 +504,12 @@ class PlaylistRepository(private val context: Context) {
           val manual = manualOverrides[ch.id]
           val canonicalPartnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(ch)
           val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
+          val canonicalFranceKey = com.example.player.FranceTntStreamResolver.canonicalKeyFor(ch)
           val fresh =
             updates[ch.id]
               ?: canonicalPartnerKey?.let { updates[it] }
               ?: canonicalNewsKey?.let { updates[it] }
+              ?: canonicalFranceKey?.let { updates[it] }
           when {
             !manual.isNullOrBlank() -> ch.copy(streamUrl = manual)
             !fresh.isNullOrBlank() && fresh != ch.streamUrl -> ch.copy(streamUrl = fresh)
@@ -509,10 +535,18 @@ class PlaylistRepository(private val context: Context) {
           val manualOverride = overrides[ch.id]
           val canonicalPartnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(ch)
           val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
-          val autoDiscovered =
+          val canonicalFranceKey = com.example.player.FranceTntStreamResolver.canonicalKeyFor(ch)
+          val rawAutoDiscovered =
             discovered[ch.id]
               ?: canonicalPartnerKey?.let { discovered[it] }
               ?: canonicalNewsKey?.let { discovered[it] }
+              ?: canonicalFranceKey?.let { discovered[it] }
+          val autoDiscovered =
+            rawAutoDiscovered?.takeUnless { candidate ->
+              com.example.player.MoroccanPartnerResolver.isRawIpUrl(candidate) ||
+                (canonicalPartnerKey != null &&
+                  com.example.player.MoroccanPartnerResolver.isStalePartnerUrl(canonicalPartnerKey, candidate))
+            }
           when {
             !manualOverride.isNullOrBlank() -> ch.copy(streamUrl = manualOverride)
             !autoDiscovered.isNullOrBlank() -> ch.copy(streamUrl = autoDiscovered)
@@ -1008,6 +1042,7 @@ class PlaylistRepository(private val context: Context) {
   companion object {
     const val CATEGORY_NEWS = "News"
     const val CATEGORY_SNRT_MAROC = "SNRT Maroc"
+    const val CATEGORY_FRANCE_TNT = "France TNT"
 
     private val EPG_TVG_ALIASES: Map<String, List<String>> =
       mapOf(
@@ -1020,6 +1055,16 @@ class PlaylistRepository(private val context: Context) {
         "Assadissa.ma" to listOf("Assadissa.ma", "AlSadissa.ma", "snrt_assadissa"),
         "2M.ma" to listOf("2M.ma", "2MMonde.ma", "2MMaroc.ma", "ma_2m"),
         "Medi1TV.ma" to listOf("Medi1TV.ma", "Medi1TVArabic.ma", "Medi1TVMaghreb.ma", "ma_medi1tv"),
+        "France24French.fr" to listOf("France24French.fr", "France24.fr", "fr_france24"),
+        "Arte.fr" to listOf("Arte.fr", "ARTE.fr", "fr_arte"),
+        "TV5MondeFBS.fr" to listOf("TV5MondeFBS.fr", "TV5Monde.fr", "TV5MondeEurope.fr", "fr_tv5monde_fbs"),
+        "TV5MondeInfo.fr" to listOf("TV5MondeInfo.fr", "fr_tv5monde_info"),
+        "FranceInfo.fr" to listOf("FranceInfo.fr", "franceinfo.fr", "fr_franceinfo"),
+        "BFMTV.fr" to listOf("BFMTV.fr", "BFMTV.mc", "fr_bfmtv"),
+        "CNews.fr" to listOf("CNews.fr", "CNEWS.fr", "fr_cnews"),
+        "LCP.fr" to listOf("LCP.fr", "LCPAN.fr", "fr_lcp"),
+        "PublicSenat.fr" to listOf("PublicSenat.fr", "PublicSénat.fr", "fr_publicsenat"),
+        "EuronewsFrench.fr" to listOf("EuronewsFrench.fr", "Euronews.fr", "fr_euronews"),
       )
 
     val BUILT_IN_SNRT_CHANNELS: List<Channel> =
@@ -1159,6 +1204,150 @@ class PlaylistRepository(private val context: Context) {
     val ALL_BUILT_IN_MOROCCAN_CHANNELS: List<Channel> =
       BUILT_IN_SNRT_CHANNELS + BUILT_IN_MOROCCAN_PARTNER_CHANNELS
 
+    val BUILT_IN_FRANCE_TNT_CHANNELS: List<Channel> =
+      listOf(
+        Channel(
+          number = 20,
+          id = "fr_france24",
+          nameAr = "فرانس 24 (فرنسية)",
+          nameEn = "France 24 Français",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE24_FR_PRIMARY,
+          backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE24_FR_BACKUP,
+          programTitle = "L'information mondiale en direct",
+          epgId = "France24French.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 21,
+          id = "fr_arte",
+          nameAr = "آرتي (ARTE الفرنسية)",
+          nameEn = "ARTE Français",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Arte_Logo_2017.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_ARTE_FR_PRIMARY,
+          backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_ARTE_FR_BACKUP,
+          programTitle = "Culture, documentaires et cinéma",
+          epgId = "Arte.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 22,
+          id = "fr_tv5monde_fbs",
+          nameAr = "TV5 موند (فرنسا بلجيكا سويسرا)",
+          nameEn = "TV5Monde FBS",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_logo_2021.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_FBS_PRIMARY,
+          backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_FBS_BACKUP,
+          programTitle = "La chaîne francophone internationale",
+          epgId = "TV5MondeFBS.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 23,
+          id = "fr_tv5monde_info",
+          nameAr = "TV5 موند إخبارية",
+          nameEn = "TV5Monde Info",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_Info_logo.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_INFO_PRIMARY,
+          backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TV5_INFO_BACKUP,
+          programTitle = "Le journal continu TV5Monde",
+          epgId = "TV5MondeInfo.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 24,
+          id = "fr_franceinfo",
+          nameAr = "فرانس أنفو (franceinfo:)",
+          nameEn = "franceinfo:",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Franceinfo_logo_2016.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCEINFO_PRIMARY,
+          backupStreamUrl = "https://www.francetvinfo.fr/en-direct/tv.html",
+          programTitle = "L'actualité en temps réel • France Télévisions",
+          epgId = "FranceInfo.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 25,
+          id = "fr_bfmtv",
+          nameAr = "بي إف إم تيفي (BFMTV)",
+          nameEn = "BFMTV",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/BFMTV_2019.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_BFMTV_PRIMARY,
+          backupStreamUrl = "https://www.bfmtv.com/mediaplayer/live-video/",
+          programTitle = "Première chaîne d'information de France",
+          epgId = "BFMTV.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 26,
+          id = "fr_cnews",
+          nameAr = "سي نيوز (CNEWS)",
+          nameEn = "CNEWS",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/CNews_logo_2017.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_CNEWS_PRIMARY,
+          backupStreamUrl = "https://www.dailymotion.com/CNEWS",
+          programTitle = "Le direct CNEWS",
+          epgId = "CNews.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 27,
+          id = "fr_lcp",
+          nameAr = "البرلمان الفرنسي (LCP)",
+          nameEn = "LCP",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/LCP_logo_2021.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_LCP_PRIMARY,
+          backupStreamUrl = "https://lcp.fr/direct",
+          programTitle = "La Chaîne Parlementaire • Débats en direct",
+          epgId = "LCP.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 28,
+          id = "fr_publicsenat",
+          nameAr = "مجلس الشيوخ (Public Sénat)",
+          nameEn = "Public Sénat",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Public_Senat_logo_2019.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_PUBLIC_SENAT_PRIMARY,
+          backupStreamUrl = "https://www.publicsenat.fr/",
+          programTitle = "Débats parlementaires et société",
+          epgId = "PublicSenat.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 29,
+          id = "fr_euronews",
+          nameAr = "يورونيوز (فرنسية)",
+          nameEn = "Euronews Français",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Euronews._2016_alternative_logo.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_EURONEWS_FR_PRIMARY,
+          backupStreamUrl = "https://fr.euronews.com/",
+          programTitle = "L'actualité européenne en français",
+          epgId = "EuronewsFrench.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+      )
+
     private val BASE_NEWS_CHANNELS: List<Channel> =
       listOf(
         Channel(
@@ -1229,9 +1418,10 @@ class PlaylistRepository(private val context: Context) {
       )
 
     val INSTANT_FALLBACK_CHANNELS: List<Channel> =
-      (BASE_NEWS_CHANNELS + ALL_BUILT_IN_MOROCCAN_CHANNELS).mapIndexed { index, ch ->
-        ch.copy(number = index + 1)
-      }
+      (BASE_NEWS_CHANNELS + ALL_BUILT_IN_MOROCCAN_CHANNELS + BUILT_IN_FRANCE_TNT_CHANNELS)
+        .mapIndexed { index, ch ->
+          ch.copy(number = index + 1)
+        }
 
     fun normalizeCategoryKey(raw: String): String {
       val trimmed = raw.trim()
@@ -1245,6 +1435,10 @@ class PlaylistRepository(private val context: Context) {
           trimmed.equals("moroccan tv", ignoreCase = true) ||
           trimmed.equals("chaînes maroc", ignoreCase = true) ||
           trimmed.equals("القنوات المغربية", ignoreCase = true) -> CATEGORY_SNRT_MAROC
+        trimmed.equals(CATEGORY_FRANCE_TNT, ignoreCase = true) ||
+          trimmed.equals("tnt", ignoreCase = true) ||
+          trimmed.equals("tnt france", ignoreCase = true) ||
+          trimmed.equals("tnt الفرنسية", ignoreCase = true) -> CATEGORY_FRANCE_TNT
         else -> trimmed
       }
     }
@@ -1313,6 +1507,8 @@ class PlaylistRepository(private val context: Context) {
     fun ensureBuiltInSnrtChannels(data: PlaylistData): PlaylistData {
       val moroccanById = ALL_BUILT_IN_MOROCCAN_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
       val moroccanByEpg = ALL_BUILT_IN_MOROCCAN_CHANNELS.associateBy { it.epgId.trim().lowercase(Locale.US) }
+      val franceById = BUILT_IN_FRANCE_TNT_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
+      val franceByEpg = BUILT_IN_FRANCE_TNT_CHANNELS.associateBy { it.epgId.trim().lowercase(Locale.US) }
 
       val upgradedExisting =
         data.channels.map { existing ->
@@ -1320,55 +1516,83 @@ class PlaylistRepository(private val context: Context) {
             moroccanById[existing.id.trim().lowercase(Locale.US)]
               ?: moroccanByEpg[existing.epgId.trim().lowercase(Locale.US)]
           if (canonical != null) {
+            val partnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(existing)
+            val isStalePartner =
+              partnerKey != null &&
+                com.example.player.MoroccanPartnerResolver.isStalePartnerUrl(partnerKey, existing.streamUrl)
+            val isStalePartnerBackup =
+              partnerKey != null &&
+                com.example.player.MoroccanPartnerResolver.isStalePartnerUrl(partnerKey, existing.backupStreamUrl)
             val hasBrokenSnrtStream =
               existing.streamUrl.contains("live.snrtlive.ma", ignoreCase = true) ||
-                existing.streamUrl.isBlank()
+                existing.streamUrl.isBlank() ||
+                isStalePartner
             val hasBrokenSnrtLogo =
               existing.logoUrl.contains("snrtlive.ma/assets/img/channels", ignoreCase = true) ||
                 existing.logoUrl.isBlank()
             existing.copy(
               streamUrl = if (hasBrokenSnrtStream) canonical.streamUrl else existing.streamUrl,
-              backupStreamUrl = existing.backupStreamUrl.ifBlank { canonical.backupStreamUrl },
+              backupStreamUrl =
+                if (existing.backupStreamUrl.isBlank() || isStalePartnerBackup) {
+                  canonical.backupStreamUrl
+                } else {
+                  existing.backupStreamUrl
+                },
               logoUrl = if (hasBrokenSnrtLogo) canonical.logoUrl else existing.logoUrl,
               category = canonical.category,
             )
           } else {
-            when (com.example.player.NewsStreamResolver.canonicalKeyFor(existing)) {
-              com.example.player.NewsStreamResolver.KEY_BBC_ARABIC -> {
-                val isStaleBbc = com.example.player.NewsStreamResolver.isStaleBbcUrl(existing.streamUrl)
-                existing.copy(
-                  streamUrl =
-                    if (isStaleBbc || existing.streamUrl.isBlank()) {
-                      com.example.player.NewsStreamResolver.BBC_CANONICAL_PRIMARY
-                    } else {
-                      existing.streamUrl
-                    },
-                  backupStreamUrl =
-                    existing.backupStreamUrl.ifBlank {
-                      com.example.player.NewsStreamResolver.BBC_CANONICAL_BACKUP
-                    },
-                )
-              }
+            val frCanonical =
+              franceById[existing.id.trim().lowercase(Locale.US)]
+                ?: franceByEpg[existing.epgId.trim().lowercase(Locale.US)]
+            if (frCanonical != null) {
+              val hasBrokenFrStream =
+                existing.streamUrl.isBlank() ||
+                  com.example.player.MoroccanPartnerResolver.isRawIpUrl(existing.streamUrl)
+              existing.copy(
+                streamUrl = if (hasBrokenFrStream) frCanonical.streamUrl else existing.streamUrl,
+                backupStreamUrl = existing.backupStreamUrl.ifBlank { frCanonical.backupStreamUrl },
+                logoUrl = existing.logoUrl.ifBlank { frCanonical.logoUrl },
+                category = frCanonical.category,
+              )
+            } else {
+              when (com.example.player.NewsStreamResolver.canonicalKeyFor(existing)) {
+                com.example.player.NewsStreamResolver.KEY_BBC_ARABIC -> {
+                  val isStaleBbc = com.example.player.NewsStreamResolver.isStaleBbcUrl(existing.streamUrl)
+                  existing.copy(
+                    streamUrl =
+                      if (isStaleBbc || existing.streamUrl.isBlank()) {
+                        com.example.player.NewsStreamResolver.BBC_CANONICAL_PRIMARY
+                      } else {
+                        existing.streamUrl
+                      },
+                    backupStreamUrl =
+                      existing.backupStreamUrl.ifBlank {
+                        com.example.player.NewsStreamResolver.BBC_CANONICAL_BACKUP
+                      },
+                  )
+                }
 
-              com.example.player.NewsStreamResolver.KEY_FRANCE24_AR -> {
-                val isStaleF24 =
-                  existing.streamUrl.contains("master_5000.m3u8", ignoreCase = true) ||
-                    existing.streamUrl.isBlank()
-                existing.copy(
-                  streamUrl =
-                    if (isStaleF24) {
-                      com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_PRIMARY
-                    } else {
-                      existing.streamUrl
-                    },
-                  backupStreamUrl =
-                    existing.backupStreamUrl.ifBlank {
-                      com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_BACKUP
-                    },
-                )
-              }
+                com.example.player.NewsStreamResolver.KEY_FRANCE24_AR -> {
+                  val isStaleF24 =
+                    existing.streamUrl.contains("master_5000.m3u8", ignoreCase = true) ||
+                      existing.streamUrl.isBlank()
+                  existing.copy(
+                    streamUrl =
+                      if (isStaleF24) {
+                        com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_PRIMARY
+                      } else {
+                        existing.streamUrl
+                      },
+                    backupStreamUrl =
+                      existing.backupStreamUrl.ifBlank {
+                        com.example.player.NewsStreamResolver.FRANCE24_CANONICAL_BACKUP
+                      },
+                  )
+                }
 
-              else -> existing
+                else -> existing
+              }
             }
           }
         }
@@ -1392,8 +1616,16 @@ class PlaylistRepository(private val context: Context) {
           normUrl !in existingUrls && normId !in existingIds && normEpg !in existingIds
         }
 
+      val missingFranceTnt =
+        BUILT_IN_FRANCE_TNT_CHANNELS.filter { ch ->
+          val normUrl = normalizeStreamUrl(ch.streamUrl)
+          val normId = ch.id.trim().lowercase(Locale.US)
+          val normEpg = ch.epgId.trim().lowercase(Locale.US)
+          normUrl !in existingUrls && normId !in existingIds && normEpg !in existingIds
+        }
+
       val merged =
-        (upgradedExisting + missingMoroccan).mapIndexed { idx, channel ->
+        (upgradedExisting + missingMoroccan + missingFranceTnt).mapIndexed { idx, channel ->
           channel.copy(number = idx + 1)
         }
       return data.copy(channels = merged)
@@ -1423,6 +1655,32 @@ class PlaylistRepository(private val context: Context) {
     }
 
     fun snrtHourlyTitles(channel: Channel, language: AppLanguage): List<String>? {
+      val isFranceTnt =
+        channel.id.startsWith("fr_") ||
+          channel.category.equals(CATEGORY_FRANCE_TNT, ignoreCase = true)
+      if (isFranceTnt) {
+        return when (channel.id) {
+          "fr_arte" ->
+            when (language) {
+              AppLanguage.ARABIC -> listOf("مجلة الثقافة والفنون", "وثائقيات آرتي الخاصة", "أخبار المساء الأوروبية 28 دقيقة", "سينما ومسرح", "الاكتشافات العلمية")
+              AppLanguage.FRENCH -> listOf("ARTE Journal", "28 Minutes", "Documentaire Découverte", "Cinéma d'auteur", "Invitation au Voyage")
+              AppLanguage.ENGLISH -> listOf("ARTE Journal", "28 Minutes Debate", "ARTE Documentary", "European Cinema", "Arts & Culture")
+            }
+          "fr_lcp", "fr_publicsenat" ->
+            when (language) {
+              AppLanguage.ARABIC -> listOf("جلسة البرلمان المباشرة", "حوار السياسة والمجتمع", "ملفات التشريع", "الصحافة والبرلمان", "مباشر المؤسسات")
+              AppLanguage.FRENCH -> listOf("Questions au Gouvernement", "Débat Parlementaire", "Sens Public", "Ça Vous Regarde", "Direct Assemblée / Sénat")
+              AppLanguage.ENGLISH -> listOf("Parliament Live Session", "Public Debate", "Legislative Affairs", "Press & Politics", "Direct Broadcast")
+            }
+          else ->
+            when (language) {
+              AppLanguage.ARABIC -> listOf("نشرة الأخبار المباشرة", "تحليلات الساعة", "اقتصاد وأسواق فرنسا وأوروبا", "العناوين العاجلة", "النشرة المسائية الفرنسية")
+              AppLanguage.FRENCH -> listOf("Le Journal en direct", "L'info en continu", "Édition spéciale & débats", "Économie & France", "Le Grand Soir")
+              AppLanguage.ENGLISH -> listOf("France TNT Live News", "Continuous News Desk", "French & European Affairs", "Economy & Society", "Evening Edition")
+            }
+        }
+      }
+
       val isMoroccan =
         channel.id.startsWith("snrt_") ||
           channel.id.startsWith("ma_") ||

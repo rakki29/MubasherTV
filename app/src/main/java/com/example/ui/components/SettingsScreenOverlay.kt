@@ -511,6 +511,8 @@ private fun ChannelOrderSettingsSection(
               categoryKey.equals(CategoryKeys.NEWS, ignoreCase = true) -> strings.newsCategory
               categoryKey.equals(CategoryKeys.SNRT_MAROC, ignoreCase = true) ->
                 strings.snrtMarocCategory
+              categoryKey.equals(CategoryKeys.FRANCE_TNT, ignoreCase = true) ->
+                strings.franceTntCategory
               else -> categoryKey
             }
           Surface(

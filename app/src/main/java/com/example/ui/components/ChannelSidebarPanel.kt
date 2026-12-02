@@ -396,6 +396,7 @@ private fun PlaylistCategoryDrawer(
           CategoryKeys.FAVORITES -> strings.favoritesCategory
           CategoryKeys.NEWS -> strings.newsCategory
           CategoryKeys.SNRT_MAROC -> strings.snrtMarocCategory
+          CategoryKeys.FRANCE_TNT -> strings.franceTntCategory
           else -> category
         }
       DrawerItemRow(

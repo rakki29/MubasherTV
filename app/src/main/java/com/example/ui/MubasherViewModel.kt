@@ -54,6 +54,7 @@ object CategoryKeys {
   const val FAVORITES = "__FAV__"
   const val NEWS = PlaylistRepository.CATEGORY_NEWS
   const val SNRT_MAROC = PlaylistRepository.CATEGORY_SNRT_MAROC
+  const val FRANCE_TNT = PlaylistRepository.CATEGORY_FRANCE_TNT
 
   fun normalize(raw: String): String = PlaylistRepository.normalizeCategoryKey(raw)
 }
@@ -362,19 +363,29 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   private fun handleDiscoveredSnrtSource(channelId: String, discoveredBaseUrl: String) {
     val clean = discoveredBaseUrl.trim().substringBefore("?")
-    if (clean.isEmpty()) return
+    if (
+      clean.isEmpty() ||
+        com.example.player.MoroccanPartnerResolver.isRawIpUrl(clean) ||
+        !clean.contains(".m3u8", ignoreCase = true)
+    ) {
+      return
+    }
     viewModelScope.launch(Dispatchers.IO) {
       val hasManualOverride = repository.getChannelOverrides().containsKey(channelId)
       if (hasManualOverride) return@launch
       val matchingChannel = _uiState.value.channels.firstOrNull { it.id == channelId }
       val canonicalPartnerKey = matchingChannel?.let { com.example.player.MoroccanPartnerResolver.canonicalKeyFor(it) }
       val canonicalNewsKey = matchingChannel?.let { com.example.player.NewsStreamResolver.canonicalKeyFor(it) }
+      val canonicalFranceKey = matchingChannel?.let { com.example.player.FranceTntStreamResolver.canonicalKeyFor(it) }
       repository.saveDiscoveredSnrtUrl(channelId, clean)
       if (!canonicalPartnerKey.isNullOrBlank() && canonicalPartnerKey != channelId) {
         repository.saveDiscoveredSnrtUrl(canonicalPartnerKey, clean)
       }
       if (!canonicalNewsKey.isNullOrBlank() && canonicalNewsKey != channelId) {
         repository.saveDiscoveredSnrtUrl(canonicalNewsKey, clean)
+      }
+      if (!canonicalFranceKey.isNullOrBlank() && canonicalFranceKey != channelId) {
+        repository.saveDiscoveredSnrtUrl(canonicalFranceKey, clean)
       }
       _uiState.update { st ->
         val updated =
@@ -405,12 +416,31 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             (
               com.example.player.MoroccanPartnerResolver.needsDynamicResolution(active) ||
                 com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(active) ||
-                com.example.player.NewsStreamResolver.needsDynamicResolution(active)
+                com.example.player.NewsStreamResolver.needsDynamicResolution(active) ||
+                com.example.player.FranceTntStreamResolver.needsDynamicResolution(active)
               ) &&
             _uiState.value.playbackStatus !is PlaybackStatus.Playing
           ) {
             playerManager.playChannel(active)
           }
+        }
+
+        // Pre-warm dynamic channels in background so switching to 2M / Medi1 TV / France TNT opens instantaneously
+        launch(Dispatchers.IO) {
+          val client = App.sharedClient(appContext)
+          val prewarmIds = setOf("ma_2m", "ma_medi1tv", "fr_franceinfo", "fr_bfmtv", "fr_cnews")
+          _uiState.value.channels
+            .filter { it.id in prewarmIds }
+            .forEach { ch ->
+              runCatching {
+                when {
+                  com.example.player.MoroccanPartnerResolver.needsDynamicResolution(ch) ->
+                    com.example.player.MoroccanPartnerResolver.resolveStream(ch, client, forceRefresh = false)
+                  com.example.player.FranceTntStreamResolver.needsDynamicResolution(ch) ->
+                    com.example.player.FranceTntStreamResolver.resolveStream(ch, client, forceRefresh = false)
+                }
+              }
+            }
         }
       } catch (t: Throwable) {
         AppLogger.logError("syncSnrtSourcesInBackground", t)

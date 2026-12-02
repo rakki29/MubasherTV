@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -19,6 +20,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
@@ -74,7 +76,7 @@ class MubasherPlayerManager(
 
   private val hlsMediaSourceFactory by lazy {
     HlsMediaSource.Factory(dataSourceFactory)
-      .setAllowChunklessPreparation(false)
+      .setAllowChunklessPreparation(true)
   }
 
   private var exoPlayerInstance: ExoPlayer? = null
@@ -118,11 +120,27 @@ class MubasherPlayerManager(
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
-            /* minBufferMs = */ 10_000,
-            /* maxBufferMs = */ 30_000,
-            /* bufferForPlaybackMs = */ 1_200,
-            /* bufferForPlaybackAfterRebufferMs = */ 2_500,
+            /* minBufferMs = */ 6_000,
+            /* maxBufferMs = */ 24_000,
+            /* bufferForPlaybackMs = */ 700,
+            /* bufferForPlaybackAfterRebufferMs = */ 1_500,
           )
+          .build()
+
+      val trackSelector =
+        DefaultTrackSelector(appContext).apply {
+          parameters =
+            buildUponParameters()
+              .setAllowAudioMixedMimeTypeAdaptiveness(true)
+              .setAllowAudioMixedSampleRateAdaptiveness(true)
+              .setAllowAudioMixedChannelCountAdaptiveness(true)
+              .build()
+        }
+
+      val audioAttributes =
+        AudioAttributes.Builder()
+          .setUsage(C.USAGE_MEDIA)
+          .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
           .build()
 
       val renderersFactory =
@@ -147,8 +165,10 @@ class MubasherPlayerManager(
         }.setEnableDecoderFallback(true)
 
       ExoPlayer.Builder(appContext, renderersFactory)
+        .setTrackSelector(trackSelector)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
         .setLoadControl(loadControl)
+        .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
         .apply {
@@ -376,6 +396,39 @@ class MubasherPlayerManager(
               }
             }
           }
+      } else if (FranceTntStreamResolver.needsDynamicResolution(channel)) {
+        _status.value = PlaybackStatus.Buffering
+        _telemetry.value =
+          StreamTelemetry(streamUrl = targetUrl, bufferStateLabel = "Resolving France TNT stream...")
+        AppLogger.log("Resolving France TNT stream for #${channel.number} ${channel.nameEn}...")
+        resolveJob =
+          scope.launch {
+            try {
+              val resolved =
+                withTimeoutOrNull(9_000L) {
+                  FranceTntStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = false)
+                }
+              if (tuneGeneration != expectedGen || currentChannel?.id != channel.id) {
+                return@launch
+              }
+              if (resolved != null) {
+                resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
+                resolvedBackupUrl = resolved.fallbackUrl
+                if (resolved.discoveredBaseUrl.isNotBlank() &&
+                  resolved.discoveredBaseUrl != channel.streamUrl
+                ) {
+                  onSnrtSourceDiscovered?.invoke(channel.id, resolved.discoveredBaseUrl)
+                }
+              }
+              AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $resolvedPrimaryUrl")
+              startStreamInternal(resolvedPrimaryUrl)
+            } catch (t: Throwable) {
+              if (tuneGeneration == expectedGen && currentChannel?.id == channel.id) {
+                AppLogger.logError("resolveFranceTntStream(${channel.nameEn})", t)
+                startStreamInternal(targetUrl)
+              }
+            }
+          }
       } else {
         AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $targetUrl")
         startStreamInternal(targetUrl)
@@ -393,6 +446,8 @@ class MubasherPlayerManager(
     ) {
       SnrtTokenStore.clearFor(channel.streamUrl)
     }
+    MoroccanPartnerResolver.clearCacheFor(channel)
+    FranceTntStreamResolver.clearCacheFor(channel)
     playChannel(channel)
   }
 
@@ -777,6 +832,23 @@ class MubasherPlayerManager(
                 val refreshed =
                   withTimeoutOrNull(9_000L) {
                     NewsStreamResolver.resolveStream(channel, okHttpClient)
+                  }
+                if (refreshed != null) {
+                  resolvedPrimaryUrl = refreshed.primaryUrl
+                  resolvedBackupUrl = refreshed.fallbackUrl
+                  if (refreshed.discoveredBaseUrl.isNotBlank() &&
+                    refreshed.discoveredBaseUrl != channel.streamUrl
+                  ) {
+                    onSnrtSourceDiscovered?.invoke(channel.id, refreshed.discoveredBaseUrl)
+                  }
+                  refreshed.primaryUrl.ifBlank { backup }
+                } else {
+                  backup.ifBlank { channel.streamUrl }
+                }
+              } else if (FranceTntStreamResolver.needsDynamicResolution(channel)) {
+                val refreshed =
+                  withTimeoutOrNull(9_000L) {
+                    FranceTntStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
                   }
                 if (refreshed != null) {
                   resolvedPrimaryUrl = refreshed.primaryUrl
