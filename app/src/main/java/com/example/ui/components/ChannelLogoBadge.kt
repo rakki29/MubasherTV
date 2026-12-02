@@ -8,17 +8,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -26,12 +25,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.i18n.LocalAppStrings
-import com.example.ui.theme.BroadcastCrimson
-import com.example.ui.theme.BroadcastOrange
-import com.example.ui.theme.BroadcastSurface
+import com.example.ui.theme.BroadcastBorder
+import com.example.ui.theme.BroadcastSurfaceElevated
 
 @Composable
 fun ChannelLogoBadge(
@@ -43,12 +41,17 @@ fun ChannelLogoBadge(
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalAppStrings.current
-  val shape = if (isCircular) CircleShape else RoundedCornerShape(12.dp)
-  val borderBrush =
-    if (isHighlighted) {
-      Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange))
-    } else {
-      Brush.linearGradient(listOf(Color(0xFFE2E8F0), Color(0xFFCBD5E1)))
+  val context = LocalContext.current
+  val shape = if (isCircular) CircleShape else RoundedCornerShape(14.dp)
+  val borderColor = if (isHighlighted) Color.White else BroadcastBorder
+  var loadFailed by remember(logoUrl) { mutableStateOf(false) }
+
+  val imageRequest =
+    remember(logoUrl, context) {
+      ImageRequest.Builder(context)
+        .data(logoUrl)
+        .crossfade(false)
+        .build()
     }
 
   Box(
@@ -57,70 +60,36 @@ fun ChannelLogoBadge(
         .size(size)
         .clip(shape)
         .background(Color.White)
-        .border(if (isHighlighted) 2.dp else 1.dp, borderBrush, shape)
-        .padding(5.dp),
+        .border(if (isHighlighted) 2.dp else 1.dp, borderColor, shape)
+        .padding(4.dp),
     contentAlignment = Alignment.Center,
   ) {
-    if (logoUrl.isNotBlank()) {
-      SubcomposeAsyncImage(
-        model =
-          ImageRequest.Builder(LocalContext.current)
-            .data(logoUrl)
-            .crossfade(true)
-            .build(),
+    if (logoUrl.isNotBlank() && !loadFailed) {
+      AsyncImage(
+        model = imageRequest,
         contentDescription = "${strings.appName} - $channelName",
         contentScale = ContentScale.Fit,
+        onError = { loadFailed = true },
         modifier = Modifier.fillMaxSize().clip(shape),
-        loading = {
-          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(size * 0.35f),
-              strokeWidth = 2.dp,
-              color = BroadcastCrimson,
-            )
-          }
-        },
-        error = {
-          BrandedLogoFallback(channelName = channelName, size = size)
-        },
       )
     } else {
-      BrandedLogoFallback(channelName = channelName, size = size)
-    }
-  }
-}
-
-@Composable
-private fun BrandedLogoFallback(
-  channelName: String,
-  size: Dp,
-) {
-  val shortLabel = channelName.trim().take(2).uppercase()
-  Box(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .clip(RoundedCornerShape(8.dp))
-        .background(
-          Brush.linearGradient(listOf(BroadcastSurface, Color(0xFF1E293B)))
-        ),
-    contentAlignment = Alignment.Center,
-  ) {
-    if (shortLabel.isNotEmpty()) {
-      Text(
-        text = shortLabel,
-        style = MaterialTheme.typography.labelMedium,
-        color = Color.White,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-      )
-    } else {
-      Icon(
-        imageVector = Icons.Rounded.LiveTv,
-        contentDescription = null,
-        tint = BroadcastCrimson,
-        modifier = Modifier.size(size * 0.45f),
-      )
+      val shortLabel = channelName.trim().take(2).uppercase()
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(8.dp))
+            .background(BroadcastSurfaceElevated),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = shortLabel.ifEmpty { "TV" },
+          style = MaterialTheme.typography.labelMedium,
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          textAlign = TextAlign.Center,
+        )
+      }
     }
   }
 }

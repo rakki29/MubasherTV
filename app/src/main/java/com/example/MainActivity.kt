@@ -47,26 +47,42 @@ class MainActivity : ComponentActivity() {
       MubasherTvTheme {
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-        BackHandler(enabled = uiState.isDebugLogVisible) {
+        // 1. Back dismisses Exit Confirmation Dialog if currently open
+        BackHandler(enabled = uiState.isExitConfirmVisible) {
+          viewModel.dismissExitConfirmation()
+        }
+
+        // 2. Back closes Debug Console
+        BackHandler(enabled = !uiState.isExitConfirmVisible && uiState.isDebugLogVisible) {
           viewModel.hideDebugLog()
         }
 
-        BackHandler(enabled = !uiState.isDebugLogVisible && uiState.activeDialog != OsdDialog.NONE) {
+        // 3. Back closes Audio / Subtitles / Quality / Info dialogs
+        BackHandler(
+          enabled =
+            !uiState.isExitConfirmVisible &&
+              !uiState.isDebugLogVisible &&
+              uiState.activeDialog != OsdDialog.NONE
+        ) {
           viewModel.closeDialog()
         }
 
+        // 4. Back closes Settings Screen
         BackHandler(
           enabled =
-            !uiState.isDebugLogVisible &&
+            !uiState.isExitConfirmVisible &&
+              !uiState.isDebugLogVisible &&
               uiState.activeDialog == OsdDialog.NONE &&
               uiState.isSettingsVisible
         ) {
           viewModel.closeSettingsScreen()
         }
 
+        // 5. Back closes EPG Screen
         BackHandler(
           enabled =
-            !uiState.isDebugLogVisible &&
+            !uiState.isExitConfirmVisible &&
+              !uiState.isDebugLogVisible &&
               uiState.activeDialog == OsdDialog.NONE &&
               !uiState.isSettingsVisible &&
               uiState.isEpgScreenVisible
@@ -74,9 +90,11 @@ class MainActivity : ComponentActivity() {
           viewModel.closeEpgScreen()
         }
 
+        // 6. Back closes Secondary Playlist/Category Drawer back to Channel List
         BackHandler(
           enabled =
-            !uiState.isDebugLogVisible &&
+            !uiState.isExitConfirmVisible &&
+              !uiState.isDebugLogVisible &&
               uiState.activeDialog == OsdDialog.NONE &&
               !uiState.isSettingsVisible &&
               !uiState.isEpgScreenVisible &&
@@ -85,9 +103,11 @@ class MainActivity : ComponentActivity() {
           viewModel.focusChannelSidebarFromDrawer()
         }
 
+        // 7. Back closes Channel Sidebar
         BackHandler(
           enabled =
-            !uiState.isDebugLogVisible &&
+            !uiState.isExitConfirmVisible &&
+              !uiState.isDebugLogVisible &&
               uiState.activeDialog == OsdDialog.NONE &&
               !uiState.isSettingsVisible &&
               !uiState.isEpgScreenVisible &&
@@ -97,9 +117,11 @@ class MainActivity : ComponentActivity() {
           viewModel.hideSidebarAndDrawer()
         }
 
+        // 8. Back hides Bottom InfoBar
         BackHandler(
           enabled =
-            !uiState.isDebugLogVisible &&
+            !uiState.isExitConfirmVisible &&
+              !uiState.isDebugLogVisible &&
               uiState.activeDialog == OsdDialog.NONE &&
               !uiState.isSettingsVisible &&
               !uiState.isEpgScreenVisible &&
@@ -109,8 +131,23 @@ class MainActivity : ComponentActivity() {
           viewModel.hideBottomBar()
         }
 
+        // 9. When screen is completely empty, Back prompts for Exit confirmation
+        BackHandler(
+          enabled =
+            !uiState.isExitConfirmVisible &&
+              !uiState.isDebugLogVisible &&
+              uiState.activeDialog == OsdDialog.NONE &&
+              !uiState.isSettingsVisible &&
+              !uiState.isEpgScreenVisible &&
+              !uiState.isSidebarVisible &&
+              !uiState.isBottomBarVisible
+        ) {
+          viewModel.showExitConfirmation()
+        }
+
         MubasherPlayerScreen(
           viewModel = viewModel,
+          onExitApp = { finish() },
           modifier = Modifier.fillMaxSize(),
         )
       }
@@ -160,7 +197,9 @@ class MainActivity : ComponentActivity() {
           return true
         }
 
-        if (state.isDebugLogVisible ||
+        // Let modal overlays, dialogs, EPG, Settings, Exit Confirmation, and Debug Console handle D-Pad/Back natively
+        if (state.isExitConfirmVisible ||
+          state.isDebugLogVisible ||
           state.activeDialog != OsdDialog.NONE ||
           state.isSettingsVisible ||
           state.isEpgScreenVisible
@@ -171,14 +210,14 @@ class MainActivity : ComponentActivity() {
         val isBottomActionsFocused =
           state.isBottomBarVisible && state.focusRequestTarget == OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE
 
-        // While Sidebar or Playlist Drawer is open, let Compose focus system handle D-Pad
+        // While Sidebar or Playlist Drawer is open, Compose focus system handles D-Pad smoothly
         if (state.isSidebarVisible) {
           viewModel.resetOsdTimers()
           return super.dispatchKeyEvent(event)
         }
 
         // While Bottom InfoBar quick actions are actively focused, DPAD_UP dismisses focus
-        // while Left/Right/OK navigate and click the quick action buttons naturally.
+        // while Left/Right/OK navigate and click the quick action buttons.
         if (isBottomActionsFocused) {
           viewModel.resetOsdTimers()
           if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
@@ -188,7 +227,17 @@ class MainActivity : ComponentActivity() {
           return super.dispatchKeyEvent(event)
         }
 
-        // Fullscreen playback remote navigation
+        // Screen is completely empty ONLY when no overlay (including BottomInfoBar) is on screen
+        val isScreenCompletelyEmpty =
+          !state.isBottomBarVisible &&
+            !state.isSidebarVisible &&
+            !state.isPlaylistDrawerVisible &&
+            !state.isEpgScreenVisible &&
+            !state.isSettingsVisible &&
+            !state.isDebugLogVisible &&
+            !state.isExitConfirmVisible &&
+            state.activeDialog == OsdDialog.NONE
+
         val remotePrefs = state.remotePreferences
         when (event.keyCode) {
           KeyEvent.KEYCODE_CHANNEL_UP -> {
@@ -210,7 +259,12 @@ class MainActivity : ComponentActivity() {
             return true
           }
           KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            viewModel.openEpgScreen()
+            // Strictly open EPG ONLY when the screen is completely empty!
+            if (isScreenCompletelyEmpty) {
+              viewModel.openEpgScreen()
+            } else if (state.isBottomBarVisible) {
+              viewModel.openBottomBar(focusActions = true)
+            }
             return true
           }
           KeyEvent.KEYCODE_DPAD_CENTER,

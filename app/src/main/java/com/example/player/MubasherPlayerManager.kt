@@ -15,10 +15,12 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.example.App
 import com.example.config.AppConstants
 import com.example.model.Channel
 import com.example.model.MediaTrackOption
 import com.example.model.StreamTelemetry
+import com.example.model.VideoQualityOption
 import com.example.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -29,7 +31,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 sealed interface PlaybackStatus {
   data object Idle : PlaybackStatus
@@ -48,12 +49,7 @@ class MubasherPlayerManager(
   private val appContext = context.applicationContext
 
   private val okHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-      .connectTimeout(12, TimeUnit.SECONDS)
-      .readTimeout(20, TimeUnit.SECONDS)
-      .followRedirects(true)
-      .followSslRedirects(true)
-      .build()
+    App.sharedClient(appContext)
   }
 
   private val dataSourceFactory by lazy {
@@ -80,6 +76,9 @@ class MubasherPlayerManager(
   private val _isPlaying = MutableStateFlow(false)
   val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
+  private val _videoQualities = MutableStateFlow<List<VideoQualityOption>>(emptyList())
+  val videoQualities: StateFlow<List<VideoQualityOption>> = _videoQualities.asStateFlow()
+
   private val _audioTracks = MutableStateFlow<List<MediaTrackOption>>(emptyList())
   val audioTracks: StateFlow<List<MediaTrackOption>> = _audioTracks.asStateFlow()
 
@@ -101,10 +100,10 @@ class MubasherPlayerManager(
       val loadControl =
         DefaultLoadControl.Builder()
           .setBufferDurationsMs(
-            /* minBufferMs = */ 4_000,
-            /* maxBufferMs = */ 18_000,
-            /* bufferForPlaybackMs = */ 1_000,
-            /* bufferForPlaybackAfterRebufferMs = */ 2_000,
+            /* minBufferMs = */ 3_000,
+            /* maxBufferMs = */ 15_000,
+            /* bufferForPlaybackMs = */ 550,
+            /* bufferForPlaybackAfterRebufferMs = */ 1_200,
           )
           .build()
 
@@ -273,6 +272,28 @@ class MubasherPlayerManager(
     }
   }
 
+  fun selectVideoQuality(option: VideoQualityOption) {
+    val player = exoPlayerInstance ?: return
+    try {
+      val builder = player.trackSelectionParameters.buildUpon()
+      if (option.isAutoOption) {
+        builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        AppLogger.log("Video quality set to Auto (Adaptive)")
+      } else {
+        val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+        builder.setOverrideForType(
+          TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex))
+        )
+        AppLogger.log("Video quality set to: ${option.label}")
+      }
+      player.trackSelectionParameters = builder.build()
+      parseTracks(player.currentTracks)
+      refreshTrackAndTelemetryInfo()
+    } catch (t: Throwable) {
+      AppLogger.logError("selectVideoQuality", t)
+    }
+  }
+
   fun selectAudioTrack(option: MediaTrackOption) {
     val player = exoPlayerInstance ?: return
     try {
@@ -335,7 +356,7 @@ class MubasherPlayerManager(
           .setUri(streamUrl)
           .setLiveConfiguration(
             MediaItem.LiveConfiguration.Builder()
-              .setTargetOffsetMs(3_500L)
+              .setTargetOffsetMs(2_500L)
               .build()
           )
 
@@ -357,18 +378,55 @@ class MubasherPlayerManager(
   }
 
   private fun parseTracks(tracks: Tracks) {
+    val videoList = mutableListOf<VideoQualityOption>()
     val audioList = mutableListOf<MediaTrackOption>()
     val textList = mutableListOf<MediaTrackOption>()
     var anyTextSelected = false
 
+    val hasVideoOverride =
+      exoPlayerInstance?.trackSelectionParameters?.overrides?.values?.any {
+        it.type == C.TRACK_TYPE_VIDEO
+      } == true
+
     tracks.groups.forEachIndexed { groupIdx, group ->
       when (group.type) {
+        C.TRACK_TYPE_VIDEO -> {
+          for (i in 0 until group.length) {
+            if (!group.isTrackSupported(i)) continue
+            val format = group.getTrackFormat(i)
+            val height = format.height.coerceAtLeast(0)
+            val bitrate = format.bitrate.coerceAtLeast(0)
+            val resPart = if (height > 0) "${height}p" else if (format.width > 0) "${format.width}w" else "Stream #${videoList.size + 1}"
+            val ratePart =
+              when {
+                bitrate >= 1_000_000 -> String.format(Locale.US, "%.1f Mbps", bitrate / 1_000_000f)
+                bitrate > 0 -> "${bitrate / 1000} kbps"
+                else -> ""
+              }
+            val fpsPart = if (format.frameRate >= 45f) "${format.frameRate.toInt()}fps" else ""
+            val label = listOf(resPart, ratePart, fpsPart).filter { it.isNotBlank() }.joinToString(" • ")
+
+            videoList.add(
+              VideoQualityOption(
+                id = "video_${groupIdx}_$i",
+                label = label,
+                height = height,
+                bitrate = bitrate,
+                isSelected = hasVideoOverride && group.isTrackSelected(i),
+                groupIndex = groupIdx,
+                trackIndex = i,
+                isAutoOption = false,
+              )
+            )
+          }
+        }
+
         C.TRACK_TYPE_AUDIO -> {
           for (i in 0 until group.length) {
             if (!group.isTrackSupported(i)) continue
             val format = group.getTrackFormat(i)
             val lang = format.language?.let { Locale.forLanguageTag(it).displayLanguage }
-              ?.takeIf { it.isNotBlank() } ?: "العربية / افتراضي"
+              ?.takeIf { it.isNotBlank() } ?: "Default Audio"
             val chCount = if (format.channelCount > 0) "${format.channelCount}ch" else ""
             val kbps = if (format.bitrate > 0) "${format.bitrate / 1000} kbps" else ""
             val details = listOfNotNull(
@@ -381,7 +439,7 @@ class MubasherPlayerManager(
             audioList.add(
               MediaTrackOption(
                 id = "audio_${groupIdx}_$i",
-                label = details.ifBlank { "مسار صوتي #${audioList.size + 1}" },
+                label = details.ifBlank { "Audio #${audioList.size + 1}" },
                 language = format.language ?: "ar",
                 isSelected = group.isTrackSelected(i),
                 groupIndex = groupIdx,
@@ -407,7 +465,7 @@ class MubasherPlayerManager(
             textList.add(
               MediaTrackOption(
                 id = "text_${groupIdx}_$i",
-                label = label.ifBlank { "ترجمة #${textList.size + 1}" },
+                label = label.ifBlank { "Subtitle #${textList.size + 1}" },
                 language = format.language ?: "und",
                 isSelected = selected,
                 groupIndex = groupIdx,
@@ -419,10 +477,31 @@ class MubasherPlayerManager(
       }
     }
 
+    val sortedQualities =
+      videoList.sortedWith(compareByDescending<VideoQualityOption> { it.height }.thenByDescending { it.bitrate })
+
+    _videoQualities.value =
+      if (sortedQualities.size > 1) {
+        val autoOption =
+          VideoQualityOption(
+            id = "video_auto",
+            label = "Auto (Adaptive)",
+            height = Int.MAX_VALUE,
+            bitrate = Int.MAX_VALUE,
+            isSelected = !hasVideoOverride,
+            groupIndex = -1,
+            trackIndex = -1,
+            isAutoOption = true,
+          )
+        listOf(autoOption) + sortedQualities
+      } else {
+        sortedQualities
+      }
+
     val offOption =
       MediaTrackOption(
         id = "text_off",
-        label = "إيقاف الترجمة (Off)",
+        label = "Off",
         language = "off",
         isSelected = !anyTextSelected,
         groupIndex = -1,

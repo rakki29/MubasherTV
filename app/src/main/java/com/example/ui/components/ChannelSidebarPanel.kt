@@ -1,7 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -54,9 +54,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -78,10 +77,7 @@ import com.example.ui.MubasherUiState
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
-import com.example.ui.theme.BroadcastCrimson
-import com.example.ui.theme.BroadcastCrimsonBright
 import com.example.ui.theme.BroadcastEmerald
-import com.example.ui.theme.BroadcastOrange
 import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
@@ -105,12 +101,14 @@ fun ChannelSidebarPanel(
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  if (!visible) return
+
   val strings = LocalAppStrings.current
   val language = LocalAppLanguage.current
   val displayedChannels = state.sidebarChannels
 
   // Anchor physically on the LEFT side of the screen regardless of RTL/LTR locale,
-  // while restoring the user's selected language LayoutDirection inside rows/cards.
+  // while preserving the user's selected language LayoutDirection inside rows/cards.
   CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Row(
       modifier = modifier.fillMaxHeight(),
@@ -118,9 +116,9 @@ fun ChannelSidebarPanel(
     ) {
       // Secondary Playlist & Category Drawer (slides in behind/beside channel list on 2nd DPAD_LEFT)
       AnimatedVisibility(
-        visible = visible && drawerVisible,
-        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+        visible = drawerVisible,
+        enter = slideInHorizontally(tween(110), initialOffsetX = { -it }) + fadeIn(tween(110)),
+        exit = slideOutHorizontally(tween(90), targetOffsetX = { -it }) + fadeOut(tween(90)),
         modifier = Modifier.fillMaxHeight(),
       ) {
         CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
@@ -141,77 +139,62 @@ fun ChannelSidebarPanel(
 
       // Clean Primary Vertical Channel List (1st DPAD_LEFT)
       // Strictly clean: ONLY Channel Logo, Channel Name, and Current Program underneath.
-      AnimatedVisibility(
-        visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
-        modifier = Modifier.fillMaxHeight(),
-      ) {
-        CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
-          Column(
-            modifier =
-              Modifier
-                .widthIn(min = 290.dp, max = 355.dp)
-                .fillMaxHeight()
-                .background(
-                  Brush.verticalGradient(
-                    colors =
-                      listOf(
-                        Color(0xF2070A12),
-                        BroadcastSurfaceGlass.copy(alpha = 0.94f),
-                      )
-                  )
+      CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
+        Column(
+          modifier =
+            Modifier
+              .widthIn(min = 280.dp, max = 340.dp)
+              .fillMaxHeight()
+              .background(BroadcastSurfaceGlass)
+              .border(1.dp, BroadcastBorder)
+              .windowInsetsPadding(WindowInsets.safeDrawing)
+              .padding(horizontal = 10.dp, vertical = 12.dp)
+              .focusGroup()
+              .testTag("channel_sidebar_panel"),
+        ) {
+          val activeId = state.currentChannel?.id
+          if (displayedChannels.isEmpty()) {
+            Box(
+              modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = strings.favoritesCategory,
+                style = MaterialTheme.typography.bodyMedium,
+                color = BroadcastTextSecondary,
+              )
+            }
+          } else {
+            LazyColumn(
+              state = listState,
+              contentPadding = PaddingValues(vertical = 4.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.fillMaxWidth().weight(1f),
+            ) {
+              itemsIndexed(
+                items = displayedChannels,
+                key = { _, ch -> ch.id },
+              ) { index, channel ->
+                val isSelected = channel.id == activeId
+                val isAnchor = isSelected || (activeId == null && index == 0)
+                CleanNexTvChannelRow(
+                  channelName = channel.displayName(language),
+                  logoUrl = channel.logoUrl,
+                  programTitle = programTitleProvider(channel),
+                  isSelected = isSelected,
+                  focusRequester = if (isAnchor) activeChannelFocusRequester else null,
+                  onClick = {
+                    onUserInteraction()
+                    onSelectChannelId(channel.id)
+                  },
+                  onSecondLeft = {
+                    onUserInteraction()
+                    onSecondDpadLeft()
+                  },
+                  onCloseRight = onCloseSidebar,
+                  onFocused = onUserInteraction,
+                  testTag = "sidebar_channel_${channel.id}",
                 )
-                .border(1.dp, BroadcastBorder.copy(alpha = 0.7f))
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 14.dp)
-                .focusGroup()
-                .testTag("channel_sidebar_panel"),
-          ) {
-            val activeId = state.currentChannel?.id
-            if (displayedChannels.isEmpty()) {
-              Box(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                Text(
-                  text = strings.favoritesCategory,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = BroadcastTextSecondary,
-                )
-              }
-            } else {
-              LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f),
-              ) {
-                itemsIndexed(
-                  items = displayedChannels,
-                  key = { _, ch -> ch.id },
-                ) { index, channel ->
-                  val isSelected = channel.id == activeId
-                  val isAnchor = isSelected || (activeId == null && index == 0)
-                  CleanNexTvChannelRow(
-                    channelName = channel.displayName(language),
-                    logoUrl = channel.logoUrl,
-                    programTitle = programTitleProvider(channel),
-                    isSelected = isSelected,
-                    focusRequester = if (isAnchor) activeChannelFocusRequester else null,
-                    onClick = {
-                      onUserInteraction()
-                      onSelectChannelId(channel.id)
-                    },
-                    onSecondLeft = {
-                      onUserInteraction()
-                      onSecondDpadLeft()
-                    },
-                    onCloseRight = onCloseSidebar,
-                    onFocused = onUserInteraction,
-                    testTag = "sidebar_channel_${channel.id}",
-                  )
-                }
               }
             }
           }
@@ -235,21 +218,19 @@ private fun CleanNexTvChannelRow(
   testTag: String,
 ) {
   var isFocused by remember { mutableStateOf(false) }
-  val scale by animateFloatAsState(if (isFocused) 1.03f else 1.0f, label = "clean_row_scale")
-  val isHighlighted = isFocused || isSelected
 
-  val borderBrush =
+  val borderColor =
     when {
-      isFocused -> Brush.linearGradient(listOf(BroadcastCrimsonBright, BroadcastOrange))
-      isSelected -> Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange))
-      else -> Brush.linearGradient(listOf(BroadcastBorder.copy(alpha = 0.4f), BroadcastBorder.copy(alpha = 0.4f)))
+      isFocused -> Color.White
+      isSelected -> Color.White.copy(alpha = 0.65f)
+      else -> BroadcastBorder.copy(alpha = 0.45f)
     }
 
   val containerColor =
     when {
       isFocused -> BroadcastCardFocused
-      isSelected -> BroadcastCrimson.copy(alpha = 0.18f)
-      else -> BroadcastSurfaceElevated.copy(alpha = 0.52f)
+      isSelected -> Color.White.copy(alpha = 0.10f)
+      else -> BroadcastSurfaceElevated.copy(alpha = 0.60f)
     }
 
   Row(
@@ -257,10 +238,6 @@ private fun CleanNexTvChannelRow(
       Modifier
         .fillMaxWidth()
         .minimumInteractiveComponentSize()
-        .graphicsLayer {
-          scaleX = scale
-          scaleY = scale
-        }
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .onFocusChanged {
           isFocused = it.isFocused
@@ -295,11 +272,11 @@ private fun CleanNexTvChannelRow(
           }
         }
         .focusable()
-        .clip(RoundedCornerShape(14.dp))
+        .clip(RoundedCornerShape(12.dp))
         .background(containerColor)
-        .border(if (isHighlighted) 2.dp else 1.dp, borderBrush, RoundedCornerShape(14.dp))
+        .border(if (isFocused) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
         .clickable(onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 10.dp)
+        .padding(horizontal = 10.dp, vertical = 9.dp)
         .testTag(testTag),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -307,24 +284,24 @@ private fun CleanNexTvChannelRow(
     ChannelLogoBadge(
       logoUrl = logoUrl,
       channelName = channelName,
-      size = 46.dp,
+      size = 44.dp,
       isCircular = true,
-      isHighlighted = isHighlighted,
+      isHighlighted = isFocused || isSelected,
     )
 
     Column(modifier = Modifier.weight(1f)) {
       Text(
         text = channelName,
         style = MaterialTheme.typography.titleMedium,
-        color = BroadcastTextPrimary,
+        color = Color.White,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
         text = programTitle,
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (isHighlighted) BroadcastOrange.copy(alpha = 0.94f) else BroadcastTextSecondary,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (isFocused) Color.White.copy(alpha = 0.88f) else BroadcastTextSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -350,21 +327,21 @@ private fun PlaylistCategoryDrawer(
   Column(
     modifier =
       Modifier
-        .widthIn(min = 240.dp, max = 285.dp)
+        .widthIn(min = 230.dp, max = 275.dp)
         .fillMaxHeight()
-        .background(Color(0xF705080F))
+        .background(Color(0xF5090A0D))
         .border(1.dp, BroadcastBorder)
         .windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(horizontal = 12.dp, vertical = 16.dp)
+        .padding(horizontal = 12.dp, vertical = 14.dp)
         .verticalScroll(rememberScrollState())
         .focusGroup()
         .testTag("playlist_category_drawer"),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
     Text(
       text = strings.customPlaylistsHeader,
       style = MaterialTheme.typography.labelMedium,
-      color = BroadcastOrange,
+      color = Color.White,
       fontWeight = FontWeight.Bold,
       modifier = Modifier.padding(horizontal = 6.dp),
     )
@@ -388,7 +365,7 @@ private fun PlaylistCategoryDrawer(
     }
 
     HorizontalDivider(
-      color = BroadcastBorder.copy(alpha = 0.6f),
+      color = BroadcastBorder,
       modifier = Modifier.padding(vertical = 6.dp),
     )
 
@@ -412,7 +389,7 @@ private fun PlaylistCategoryDrawer(
         label = label,
         isSelected = isSelected,
         icon = if (category == CategoryKeys.FAVORITES) Icons.Rounded.Star else null,
-        iconTint = if (category == CategoryKeys.FAVORITES) BroadcastAmber else BroadcastEmerald,
+        iconTint = if (category == CategoryKeys.FAVORITES) BroadcastAmber else Color.White,
         focusRequester = null,
         channelListFocusRequester = channelListFocusRequester,
         onStepRight = onStepBackToChannels,
@@ -428,8 +405,8 @@ private fun PlaylistCategoryDrawer(
     Text(
       text = strings.drawerHint,
       style = MaterialTheme.typography.labelSmall,
-      color = BroadcastTextSecondary.copy(alpha = 0.75f),
-      modifier = Modifier.padding(top = 8.dp, start = 6.dp, end = 6.dp),
+      color = BroadcastTextSecondary,
+      modifier = Modifier.padding(top = 6.dp, start = 6.dp, end = 6.dp),
     )
   }
 }
@@ -438,8 +415,8 @@ private fun PlaylistCategoryDrawer(
 private fun DrawerItemRow(
   label: String,
   isSelected: Boolean,
-  icon: androidx.compose.ui.graphics.vector.ImageVector?,
-  iconTint: Color = BroadcastOrange,
+  icon: ImageVector?,
+  iconTint: Color = Color.White,
   focusRequester: FocusRequester?,
   channelListFocusRequester: FocusRequester,
   onStepRight: () -> Unit,
@@ -451,17 +428,17 @@ private fun DrawerItemRow(
 
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(10.dp),
     color =
       when {
         isFocused -> BroadcastCardFocused
-        isSelected -> BroadcastCrimson.copy(alpha = 0.22f)
-        else -> BroadcastSurfaceElevated.copy(alpha = 0.65f)
+        isSelected -> Color.White.copy(alpha = 0.14f)
+        else -> BroadcastSurfaceElevated
       },
     border =
       BorderStroke(
         width = if (isFocused || isSelected) 1.5.dp else 1.dp,
-        color = if (isFocused) BroadcastOrange else if (isSelected) BroadcastCrimson else BroadcastBorder,
+        color = if (isFocused) Color.White else if (isSelected) Color.White.copy(alpha = 0.65f) else BroadcastBorder,
       ),
     modifier =
       Modifier
@@ -492,7 +469,7 @@ private fun DrawerItemRow(
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = if (isSelected) iconTint else BroadcastTextSecondary,
+          tint = if (isSelected || isFocused) iconTint else BroadcastTextSecondary,
           modifier = Modifier.size(18.dp),
         )
       }

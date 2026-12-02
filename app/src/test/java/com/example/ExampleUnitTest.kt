@@ -49,4 +49,12 @@ class ExampleUnitTest {
         "https://gist.githubusercontent.com/rakki29/48dc78847aac15c0d07a38749b38c259/raw/newslive.m3u"
     )
   }
+
+  @Test
+  fun allLanguagesProvideFull24HourEpgTitles() {
+    AppLanguage.entries.forEach { lang ->
+      val strings = AppStringsProvider.forLanguage(lang)
+      assertEquals(24, strings.epgHourlyTitles.size)
+    }
+  }
 }

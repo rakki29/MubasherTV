@@ -50,6 +50,17 @@ data class MediaTrackOption(
   val isDisabledOption: Boolean = false,
 )
 
+data class VideoQualityOption(
+  val id: String,
+  val label: String,
+  val height: Int,
+  val bitrate: Int,
+  val isSelected: Boolean,
+  val groupIndex: Int,
+  val trackIndex: Int,
+  val isAutoOption: Boolean = false,
+)
+
 data class StreamTelemetry(
   val streamUrl: String = "",
   val resolutionLabel: String = "Adaptive HLS",

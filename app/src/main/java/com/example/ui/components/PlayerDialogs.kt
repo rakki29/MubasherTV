@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +45,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -55,12 +57,12 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.MediaTrackOption
 import com.example.model.StreamTelemetry
+import com.example.model.VideoQualityOption
 import com.example.ui.OsdDialog
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
-import com.example.ui.theme.BroadcastCrimson
 import com.example.ui.theme.BroadcastEmerald
-import com.example.ui.theme.BroadcastOrange
+import com.example.ui.theme.BroadcastLiveDot
 import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
@@ -72,8 +74,10 @@ fun PlayerDialogsOverlay(
   channel: Channel?,
   epg: ChannelEpg?,
   telemetry: StreamTelemetry,
+  videoQualities: List<VideoQualityOption>,
   audioTracks: List<MediaTrackOption>,
   subtitleTracks: List<MediaTrackOption>,
+  onSelectQuality: (VideoQualityOption) -> Unit,
   onSelectAudio: (MediaTrackOption) -> Unit,
   onSelectSubtitle: (MediaTrackOption) -> Unit,
   onDismiss: () -> Unit,
@@ -85,7 +89,7 @@ fun PlayerDialogsOverlay(
   val primaryFocusRequester = remember { FocusRequester() }
 
   LaunchedEffect(activeDialog) {
-    delay(60L)
+    delay(16L)
     runCatching { primaryFocusRequester.requestFocus() }
   }
 
@@ -93,7 +97,7 @@ fun PlayerDialogsOverlay(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(Color.Black.copy(alpha = 0.62f))
+        .background(Color.Black.copy(alpha = 0.68f))
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
@@ -106,25 +110,22 @@ fun PlayerDialogsOverlay(
       modifier =
         Modifier
           .fillMaxWidth()
-          .widthIn(max = 520.dp)
-          .clip(RoundedCornerShape(22.dp))
-          .background(Color(0xF50B101C))
-          .border(
-            1.5.dp,
-            Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange)),
-            RoundedCornerShape(22.dp),
-          )
+          .widthIn(max = 500.dp)
+          .clip(RoundedCornerShape(18.dp))
+          .background(Color(0xF50E1014))
+          .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             onClick = {},
           )
-          .padding(20.dp)
+          .padding(18.dp)
           .testTag("player_osd_dialog"),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       val (titleText, icon) =
         when (activeDialog) {
+          OsdDialog.QUALITY -> strings.dialogQualityTitle to Icons.Rounded.HighQuality
           OsdDialog.AUDIO -> strings.dialogAudioTitle to Icons.Rounded.Audiotrack
           OsdDialog.SUBTITLES -> strings.dialogSubtitlesTitle to Icons.Rounded.Subtitles
           OsdDialog.STREAM_INFO -> strings.dialogStreamInfoTitle to Icons.Rounded.Info
@@ -142,6 +143,47 @@ fun PlayerDialogsOverlay(
       HorizontalDivider(color = BroadcastBorder)
 
       when (activeDialog) {
+        OsdDialog.QUALITY -> {
+          if (videoQualities.size <= 1) {
+            if (videoQualities.size == 1) {
+              OptionRow(
+                label = videoQualities.first().label,
+                isSelected = true,
+                focusRequester = primaryFocusRequester,
+                onClick = onDismiss,
+              )
+            }
+            Text(
+              text = strings.dialogNoQualities,
+              style = MaterialTheme.typography.bodyMedium,
+              color = BroadcastTextSecondary,
+              modifier = Modifier.padding(vertical = 8.dp),
+            )
+            if (videoQualities.isEmpty()) {
+              DialogActionCloseButton(
+                focusRequester = primaryFocusRequester,
+                onClick = onDismiss,
+              )
+            }
+          } else {
+            Column(
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+              videoQualities.forEachIndexed { idx, quality ->
+                val displayLabel =
+                  if (quality.isAutoOption) strings.qualityAutoOption else quality.label
+                OptionRow(
+                  label = displayLabel,
+                  isSelected = quality.isSelected,
+                  focusRequester = if (idx == 0) primaryFocusRequester else null,
+                  onClick = { onSelectQuality(quality) },
+                )
+              }
+            }
+          }
+        }
+
         OsdDialog.AUDIO -> {
           if (audioTracks.isEmpty()) {
             Text(
@@ -160,8 +202,9 @@ fun PlayerDialogsOverlay(
               modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
               audioTracks.forEachIndexed { idx, track ->
-                TrackOptionRow(
-                  option = track,
+                OptionRow(
+                  label = track.label,
+                  isSelected = track.isSelected,
                   focusRequester = if (idx == 0) primaryFocusRequester else null,
                   onClick = { onSelectAudio(track) },
                 )
@@ -184,11 +227,11 @@ fun PlayerDialogsOverlay(
             modifier = Modifier.verticalScroll(rememberScrollState()),
           ) {
             subtitleTracks.forEachIndexed { idx, track ->
-              val localizedTrack =
-                if (track.isDisabledOption) track.copy(label = strings.subtitleOffOption)
-                else track
-              TrackOptionRow(
-                option = localizedTrack,
+              val label =
+                if (track.isDisabledOption) strings.subtitleOffOption else track.label
+              OptionRow(
+                label = label,
+                isSelected = track.isSelected,
                 focusRequester = if (idx == 0) primaryFocusRequester else null,
                 onClick = { onSelectSubtitle(track) },
               )
@@ -217,8 +260,8 @@ fun PlayerDialogsOverlay(
             epg?.next?.let { nxt ->
               InfoKeyValue(strings.infoNextProg, nxt.title)
             }
-            HorizontalDivider(color = BroadcastBorder.copy(alpha = 0.6f))
-            InfoKeyValue(strings.infoResolution, telemetry.resolutionLabel, valueColor = BroadcastEmerald)
+            HorizontalDivider(color = BroadcastBorder)
+            InfoKeyValue(strings.infoResolution, telemetry.resolutionLabel, valueColor = Color.White)
             InfoKeyValue(strings.infoCodecs, "${telemetry.videoCodec} • ${telemetry.audioCodec}")
             InfoKeyValue(strings.infoBitrate, telemetry.bitrateLabel)
             InfoKeyValue(strings.infoFramerate, telemetry.frameRateLabel)
@@ -230,6 +273,135 @@ fun PlayerDialogsOverlay(
         }
 
         OsdDialog.NONE -> Unit
+      }
+    }
+  }
+}
+
+@Composable
+fun ExitConfirmDialog(
+  visible: Boolean,
+  onConfirmExit: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  if (!visible) return
+
+  val strings = LocalAppStrings.current
+  val stayFocusRequester = remember { FocusRequester() }
+
+  LaunchedEffect(visible) {
+    delay(16L)
+    runCatching { stayFocusRequester.requestFocus() }
+  }
+
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(Color.Black.copy(alpha = 0.72f))
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          onClick = onDismiss,
+        )
+        .padding(24.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .widthIn(max = 420.dp)
+          .clip(RoundedCornerShape(18.dp))
+          .background(Color(0xF70E1014))
+          .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+          )
+          .padding(20.dp)
+          .testTag("exit_confirm_dialog"),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.ExitToApp,
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size(24.dp),
+        )
+        Text(
+          text = strings.exitDialogTitle,
+          style = MaterialTheme.typography.titleLarge,
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+
+      Text(
+        text = strings.exitDialogMessage,
+        style = MaterialTheme.typography.bodyMedium,
+        color = BroadcastTextSecondary,
+      )
+
+      Spacer(modifier = Modifier.height(4.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        var stayFocused by remember { mutableStateOf(false) }
+        Surface(
+          onClick = onDismiss,
+          shape = RoundedCornerShape(12.dp),
+          color = if (stayFocused) Color.White else BroadcastSurfaceElevated,
+          border = BorderStroke(if (stayFocused) 2.dp else 1.dp, if (stayFocused) Color.White else BroadcastBorder),
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .height(46.dp)
+              .focusRequester(stayFocusRequester)
+              .onFocusChanged { stayFocused = it.isFocused }
+              .testTag("exit_dialog_stay_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(
+              text = strings.exitCancelButton,
+              style = MaterialTheme.typography.labelMedium,
+              color = if (stayFocused) Color(0xFF090A0D) else Color.White,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+
+        var exitFocused by remember { mutableStateOf(false) }
+        Surface(
+          onClick = onConfirmExit,
+          shape = RoundedCornerShape(12.dp),
+          color = if (exitFocused) BroadcastLiveDot else BroadcastSurfaceElevated,
+          border = BorderStroke(if (exitFocused) 2.dp else 1.dp, if (exitFocused) Color.White else BroadcastLiveDot.copy(alpha = 0.6f)),
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .height(46.dp)
+              .onFocusChanged { exitFocused = it.isFocused }
+              .testTag("exit_dialog_confirm_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(
+              text = strings.exitConfirmButton,
+              style = MaterialTheme.typography.labelMedium,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
       }
     }
   }
@@ -257,7 +429,7 @@ private fun DialogHeader(
       Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = BroadcastOrange,
+        tint = Color.White,
         modifier = Modifier.size(22.dp),
       )
       Text(
@@ -271,8 +443,8 @@ private fun DialogHeader(
     Surface(
       onClick = onClose,
       shape = RoundedCornerShape(10.dp),
-      color = if (closeFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
-      border = BorderStroke(1.5.dp, if (closeFocused) BroadcastOrange else BroadcastBorder),
+      color = if (closeFocused) Color.White else BroadcastSurfaceElevated,
+      border = BorderStroke(1.5.dp, if (closeFocused) Color.White else BroadcastBorder),
       modifier =
         Modifier
           .minimumInteractiveComponentSize()
@@ -285,7 +457,7 @@ private fun DialogHeader(
         Icon(
           imageVector = Icons.Rounded.Close,
           contentDescription = strings.actionClose,
-          tint = BroadcastTextPrimary,
+          tint = if (closeFocused) Color(0xFF090A0D) else BroadcastTextPrimary,
           modifier = Modifier.size(20.dp),
         )
       }
@@ -294,8 +466,9 @@ private fun DialogHeader(
 }
 
 @Composable
-private fun TrackOptionRow(
-  option: MediaTrackOption,
+private fun OptionRow(
+  label: String,
+  isSelected: Boolean,
   focusRequester: FocusRequester?,
   onClick: () -> Unit,
 ) {
@@ -306,14 +479,14 @@ private fun TrackOptionRow(
     shape = RoundedCornerShape(12.dp),
     color =
       when {
-        isFocused -> BroadcastCardFocused
-        option.isSelected -> BroadcastCrimson.copy(alpha = 0.22f)
+        isFocused -> Color.White
+        isSelected -> BroadcastCardFocused
         else -> BroadcastSurfaceElevated
       },
     border =
       BorderStroke(
-        width = if (isFocused || option.isSelected) 1.5.dp else 1.dp,
-        color = if (isFocused) BroadcastOrange else if (option.isSelected) BroadcastCrimson else BroadcastBorder,
+        width = if (isFocused || isSelected) 1.5.dp else 1.dp,
+        color = if (isFocused) Color.White else if (isSelected) Color.White.copy(alpha = 0.65f) else BroadcastBorder,
       ),
     modifier =
       Modifier
@@ -328,18 +501,19 @@ private fun TrackOptionRow(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Text(
-        text = option.label,
+        text = label,
         style = MaterialTheme.typography.bodyLarge,
-        color = BroadcastTextPrimary,
+        color = if (isFocused) Color(0xFF090A0D) else BroadcastTextPrimary,
+        fontWeight = if (isFocused || isSelected) FontWeight.Bold else FontWeight.Normal,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
-      if (option.isSelected) {
+      if (isSelected) {
         Icon(
           imageVector = Icons.Rounded.CheckCircle,
           contentDescription = null,
-          tint = BroadcastEmerald,
+          tint = if (isFocused) Color(0xFF090A0D) else BroadcastEmerald,
           modifier = Modifier.size(20.dp),
         )
       }
@@ -357,8 +531,8 @@ private fun DialogActionCloseButton(
   Surface(
     onClick = onClick,
     shape = RoundedCornerShape(12.dp),
-    color = if (isFocused) BroadcastCrimson else BroadcastSurfaceElevated,
-    border = BorderStroke(1.5.dp, if (isFocused) BroadcastOrange else BroadcastBorder),
+    color = if (isFocused) Color.White else BroadcastSurfaceElevated,
+    border = BorderStroke(1.5.dp, if (isFocused) Color.White else BroadcastBorder),
     modifier =
       Modifier
         .fillMaxWidth()
@@ -371,7 +545,8 @@ private fun DialogActionCloseButton(
       Text(
         text = strings.actionClose,
         style = MaterialTheme.typography.labelMedium,
-        color = Color.White,
+        color = if (isFocused) Color(0xFF090A0D) else Color.White,
+        fontWeight = FontWeight.Bold,
       )
     }
   }

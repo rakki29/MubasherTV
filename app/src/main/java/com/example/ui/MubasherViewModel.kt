@@ -16,6 +16,7 @@ import com.example.model.OkButtonAction
 import com.example.model.PlaylistSource
 import com.example.model.RemotePreferences
 import com.example.model.StreamTelemetry
+import com.example.model.VideoQualityOption
 import com.example.player.MubasherPlayerManager
 import com.example.player.PlaybackStatus
 import com.example.util.AppLogger
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 
 enum class OsdDialog {
   NONE,
+  QUALITY,
   AUDIO,
   SUBTITLES,
   STREAM_INFO,
@@ -62,6 +64,7 @@ data class MubasherUiState(
   val epgMap: Map<String, ChannelEpg> = emptyMap(),
   val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
   val isPlaying: Boolean = false,
+  val videoQualities: List<VideoQualityOption> = emptyList(),
   val audioTracks: List<MediaTrackOption> = emptyList(),
   val subtitleTracks: List<MediaTrackOption> = emptyList(),
   val telemetry: StreamTelemetry = StreamTelemetry(),
@@ -71,6 +74,7 @@ data class MubasherUiState(
   val isEpgScreenVisible: Boolean = false,
   val isSettingsVisible: Boolean = false,
   val activeDialog: OsdDialog = OsdDialog.NONE,
+  val isExitConfirmVisible: Boolean = false,
   val isDebugLogVisible: Boolean = false,
   val isRefreshingPlaylist: Boolean = false,
   val isZoomFill: Boolean = false,
@@ -146,6 +150,15 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
     viewModelScope.launch {
       try {
+        playerManager.videoQualities.collect { qualities ->
+          _uiState.update { it.copy(videoQualities = qualities) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerState.videoQualities", t)
+      }
+    }
+    viewModelScope.launch {
+      try {
         playerManager.audioTracks.collect { tracks ->
           _uiState.update { it.copy(audioTracks = tracks) }
         }
@@ -208,12 +221,18 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           scheduleBottomBarAutoHide()
         }
 
-        // Sync active M3U playlist (default Gist URL or custom M3U) asynchronously
+        // Let the player acquire buffer & first video frame before syncing remote Gist M3U
+        delay(350L)
         refreshPlaylist(silent = true)
       } catch (t: Throwable) {
         AppLogger.logError("initializeOfflineFirstAndStart", t)
       }
     }
+  }
+
+  fun fastProgramTitle(channel: Channel, fallback: String): String {
+    val xmlEpg = _uiState.value.epgMap[channel.epgId] ?: _uiState.value.epgMap[channel.id]
+    return xmlEpg?.current?.title ?: channel.programTitle.ifBlank { fallback }
   }
 
   fun resolvedEpg(channel: Channel): ChannelEpg {
@@ -752,6 +771,11 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     resetOsdTimers()
   }
 
+  fun selectVideoQuality(option: VideoQualityOption) {
+    playerManager.selectVideoQuality(option)
+    closeDialog()
+  }
+
   fun selectAudioTrack(option: MediaTrackOption) {
     playerManager.selectAudioTrack(option)
     closeDialog()
@@ -760,6 +784,16 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun selectSubtitleTrack(option: MediaTrackOption) {
     playerManager.selectSubtitleTrack(option)
     closeDialog()
+  }
+
+  fun showExitConfirmation() {
+    sidebarHideJob?.cancel()
+    bottomBarHideJob?.cancel()
+    _uiState.update { it.copy(isExitConfirmVisible = true) }
+  }
+
+  fun dismissExitConfirmation() {
+    _uiState.update { it.copy(isExitConfirmVisible = false) }
   }
 
   fun retryCurrentChannel() {

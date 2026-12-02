@@ -14,8 +14,8 @@ class App : Application(), ImageLoaderFactory {
 
   val sharedOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(25, TimeUnit.SECONDS)
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(18, TimeUnit.SECONDS)
       .followRedirects(true)
       .followSslRedirects(true)
       .addInterceptor { chain ->
@@ -34,12 +34,11 @@ class App : Application(), ImageLoaderFactory {
   override fun onCreate() {
     super.onCreate()
     try {
-      AppLogger.log("App.onCreate: offline-first startup initialized.")
+      AppLogger.log("App.onCreate: fast startup initialized.")
       val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
       Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
         AppLogger.logError("UncaughtException on ${thread.name}", throwable)
         if (thread.name != "main") {
-          // Absorb non-main thread exceptions so background extractor/player errors never kill the UI
           return@setDefaultUncaughtExceptionHandler
         }
         previousHandler?.uncaughtException(thread, throwable)
@@ -55,20 +54,32 @@ class App : Application(), ImageLoaderFactory {
         .okHttpClient(sharedOkHttpClient)
         .memoryCache {
           MemoryCache.Builder(this)
-            .maxSizePercent(0.20)
+            .maxSizePercent(0.18)
             .build()
         }
         .diskCache {
           DiskCache.Builder()
             .directory(cacheDir.resolve("logo_image_cache"))
-            .maxSizeBytes(32L * 1024L * 1024L)
+            .maxSizeBytes(24L * 1024L * 1024L)
             .build()
         }
-        .crossfade(true)
+        .crossfade(false)
         .build()
     } catch (t: Throwable) {
       AppLogger.logError("App.newImageLoader", t)
       ImageLoader.Builder(this).build()
+    }
+  }
+
+  companion object {
+    fun sharedClient(context: android.content.Context): OkHttpClient {
+      val app = context.applicationContext as? App
+      return app?.sharedOkHttpClient ?: OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(18, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
     }
   }
 }

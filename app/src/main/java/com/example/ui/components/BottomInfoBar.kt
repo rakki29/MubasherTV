@@ -1,7 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -13,6 +13,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -55,13 +57,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
@@ -71,10 +72,7 @@ import com.example.model.StreamTelemetry
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
-import com.example.ui.theme.BroadcastCrimson
-import com.example.ui.theme.BroadcastCrimsonBright
-import com.example.ui.theme.BroadcastEmerald
-import com.example.ui.theme.BroadcastOrange
+import com.example.ui.theme.BroadcastLiveDot
 import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
@@ -91,8 +89,10 @@ fun BottomInfoBar(
   telemetry: StreamTelemetry,
   isPlaying: Boolean,
   isFavorite: Boolean,
+  hasMultipleQualities: Boolean,
   actionFocusRequesters: List<FocusRequester>,
   onTogglePlayPause: () -> Unit,
+  onOpenQuality: () -> Unit,
   onOpenAudio: () -> Unit,
   onOpenSubtitles: () -> Unit,
   onOpenStreamInfo: () -> Unit,
@@ -107,8 +107,8 @@ fun BottomInfoBar(
 
   AnimatedVisibility(
     visible = visible && channel != null,
-    enter = fadeIn() + slideInVertically { it / 2 },
-    exit = fadeOut() + slideOutVertically { it / 2 },
+    enter = fadeIn(tween(110)) + slideInVertically(tween(110)) { it / 3 },
+    exit = fadeOut(tween(90)) + slideOutVertically(tween(90)) { it / 3 },
     modifier = modifier.fillMaxWidth(),
   ) {
     if (channel != null) {
@@ -126,45 +126,29 @@ fun BottomInfoBar(
       val progress = (currentProgram?.progressFraction(nowMillis) ?: 0.5f).coerceIn(0.03f, 1f)
       val currentClock = timeFormatter.format(Date(nowMillis))
 
-      Box(
+      BoxWithConstraints(
         modifier =
           Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.BottomCenter,
       ) {
+        val barWidthFraction = if (maxWidth < 600.dp) 0.96f else 0.72f
+
         Column(
           modifier =
             Modifier
-              .fillMaxWidth()
-              .widthIn(max = 980.dp)
-              .clip(RoundedCornerShape(22.dp))
-              .background(
-                Brush.verticalGradient(
-                  colors =
-                    listOf(
-                      BroadcastSurfaceGlass.copy(alpha = 0.94f),
-                      Color(0xF2060911),
-                    )
-                )
-              )
-              .border(
-                1.2.dp,
-                Brush.horizontalGradient(
-                  listOf(
-                    BroadcastCrimson.copy(alpha = 0.65f),
-                    BroadcastBorder,
-                    BroadcastOrange.copy(alpha = 0.45f),
-                  )
-                ),
-                RoundedCornerShape(22.dp),
-              )
-              .padding(horizontal = 18.dp, vertical = 14.dp)
+              .fillMaxWidth(barWidthFraction)
+              .widthIn(min = 310.dp, max = 660.dp)
+              .clip(RoundedCornerShape(18.dp))
+              .background(BroadcastSurfaceGlass)
+              .border(1.dp, BroadcastBorder, RoundedCornerShape(18.dp))
+              .padding(horizontal = 14.dp, vertical = 11.dp)
               .testTag("bottom_info_bar"),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          // 1. Header Row: Channel Logo, Name, Current & Next Program, Live Clock
+          // 1. Prominent Larger Channel Logo + Name + Program + Clock
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -173,31 +157,31 @@ fun BottomInfoBar(
             ChannelLogoBadge(
               logoUrl = channel.logoUrl,
               channelName = channel.displayName(language),
-              size = 56.dp,
+              size = 70.dp,
               isCircular = false,
               isHighlighted = true,
             )
 
             Column(
               modifier = Modifier.weight(1f),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+              verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
               ) {
                 Box(
                   modifier =
                     Modifier
-                      .clip(RoundedCornerShape(8.dp))
-                      .background(Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange)))
-                      .padding(horizontal = 8.dp, vertical = 2.dp),
+                      .clip(RoundedCornerShape(6.dp))
+                      .background(Color.White)
+                      .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
                   Text(
                     text = channel.number.toString().padStart(2, '0'),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF090A0D),
+                    fontWeight = FontWeight.ExtraBold,
                   )
                 }
 
@@ -216,22 +200,22 @@ fun BottomInfoBar(
                   modifier =
                     Modifier
                       .clip(RoundedCornerShape(50))
-                      .background(BroadcastCrimson.copy(alpha = 0.22f))
-                      .border(1.dp, BroadcastCrimson.copy(alpha = 0.6f), RoundedCornerShape(50))
-                      .padding(horizontal = 8.dp, vertical = 2.dp),
+                      .background(BroadcastSurfaceElevated)
+                      .border(1.dp, BroadcastBorder, RoundedCornerShape(50))
+                      .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
                   Box(
                     modifier =
                       Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(BroadcastCrimsonBright)
+                        .background(BroadcastLiveDot)
                   )
-                  Spacer(modifier = Modifier.width(5.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
                   Text(
                     text = strings.liveBadge,
                     style = MaterialTheme.typography.labelSmall,
-                    color = BroadcastCrimsonBright,
+                    color = Color.White,
                     fontWeight = FontWeight.Bold,
                   )
                 }
@@ -240,17 +224,17 @@ fun BottomInfoBar(
               // Current Program
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
               ) {
                 Text(
                   text = "${strings.nowLabel}:",
                   style = MaterialTheme.typography.labelSmall,
-                  color = BroadcastOrange,
+                  color = Color.White,
                   fontWeight = FontWeight.Bold,
                 )
                 Text(
                   text = currentTitle,
-                  style = MaterialTheme.typography.bodyLarge,
+                  style = MaterialTheme.typography.bodyMedium,
                   color = BroadcastTextPrimary,
                   fontWeight = FontWeight.Medium,
                   maxLines = 1,
@@ -262,7 +246,7 @@ fun BottomInfoBar(
               // Next Program
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
               ) {
                 Text(
                   text = "${strings.nextLabel}:",
@@ -272,7 +256,7 @@ fun BottomInfoBar(
                 )
                 Text(
                   text = if (nextStartLabel.isNotEmpty()) "$nextStartLabel  $nextTitle" else nextTitle,
-                  style = MaterialTheme.typography.bodyMedium,
+                  style = MaterialTheme.typography.labelMedium,
                   color = BroadcastTextSecondary,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -297,22 +281,22 @@ fun BottomInfoBar(
                     .clip(RoundedCornerShape(6.dp))
                     .background(BroadcastSurfaceElevated)
                     .border(1.dp, BroadcastBorder, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
                 Text(
                   text = telemetry.resolutionLabel,
                   style = MaterialTheme.typography.labelSmall,
-                  color = BroadcastEmerald,
+                  color = Color.White,
                 )
               }
             }
           }
 
-          // 2. Time Progress Bar
+          // 2. Crisp Monochrome Progress Bar
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(
               text = startLabel,
@@ -324,17 +308,17 @@ fun BottomInfoBar(
               modifier =
                 Modifier
                   .weight(1f)
-                  .height(5.dp)
+                  .height(3.5.dp)
                   .clip(RoundedCornerShape(50))
-                  .background(BroadcastBorder.copy(alpha = 0.7f)),
+                  .background(BroadcastBorder),
             ) {
               Box(
                 modifier =
                   Modifier
                     .fillMaxWidth(progress)
-                    .height(5.dp)
+                    .height(3.5.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(BroadcastCrimson, BroadcastOrange))),
+                    .background(Color.White),
               )
             }
 
@@ -345,7 +329,7 @@ fun BottomInfoBar(
             )
           }
 
-          // 3. Quick Controls + Settings Icon Button
+          // 3. Compact Quick Action Pills (with Quality Selector + Settings)
           Row(
             modifier =
               Modifier
@@ -353,7 +337,7 @@ fun BottomInfoBar(
                 .horizontalScroll(rememberScrollState())
                 .focusGroup()
                 .testTag("bottom_quick_actions_row"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             BottomActionPill(
@@ -372,12 +356,27 @@ fun BottomInfoBar(
             )
 
             BottomActionPill(
-              testTag = "audio_track_button",
-              icon = Icons.Rounded.Audiotrack,
-              label = strings.actionAudio,
+              testTag = "video_quality_button",
+              icon = Icons.Rounded.HighQuality,
+              label = strings.actionQuality,
+              isHighlighted = hasMultipleQualities,
               focusRequester = actionFocusRequesters[1],
               prevFocusRequester = actionFocusRequesters[0],
               nextFocusRequester = actionFocusRequesters[2],
+              onClick = {
+                onUserInteraction()
+                onOpenQuality()
+              },
+              onFocused = onUserInteraction,
+            )
+
+            BottomActionPill(
+              testTag = "audio_track_button",
+              icon = Icons.Rounded.Audiotrack,
+              label = strings.actionAudio,
+              focusRequester = actionFocusRequesters[2],
+              prevFocusRequester = actionFocusRequesters[1],
+              nextFocusRequester = actionFocusRequesters[3],
               onClick = {
                 onUserInteraction()
                 onOpenAudio()
@@ -389,9 +388,9 @@ fun BottomInfoBar(
               testTag = "subtitles_track_button",
               icon = Icons.Rounded.Subtitles,
               label = strings.actionSubtitles,
-              focusRequester = actionFocusRequesters[2],
-              prevFocusRequester = actionFocusRequesters[1],
-              nextFocusRequester = actionFocusRequesters[3],
+              focusRequester = actionFocusRequesters[3],
+              prevFocusRequester = actionFocusRequesters[2],
+              nextFocusRequester = actionFocusRequesters[4],
               onClick = {
                 onUserInteraction()
                 onOpenSubtitles()
@@ -403,9 +402,9 @@ fun BottomInfoBar(
               testTag = "stream_info_button",
               icon = Icons.Rounded.Info,
               label = strings.actionInfo,
-              focusRequester = actionFocusRequesters[3],
-              prevFocusRequester = actionFocusRequesters[2],
-              nextFocusRequester = actionFocusRequesters[4],
+              focusRequester = actionFocusRequesters[4],
+              prevFocusRequester = actionFocusRequesters[3],
+              nextFocusRequester = actionFocusRequesters[5],
               onClick = {
                 onUserInteraction()
                 onOpenStreamInfo()
@@ -419,9 +418,9 @@ fun BottomInfoBar(
               label = strings.actionFavorite,
               isHighlighted = isFavorite,
               highlightTint = BroadcastAmber,
-              focusRequester = actionFocusRequesters[4],
-              prevFocusRequester = actionFocusRequesters[3],
-              nextFocusRequester = actionFocusRequesters[5],
+              focusRequester = actionFocusRequesters[5],
+              prevFocusRequester = actionFocusRequesters[4],
+              nextFocusRequester = actionFocusRequesters[6],
               onClick = {
                 onUserInteraction()
                 onToggleFavorite()
@@ -429,15 +428,13 @@ fun BottomInfoBar(
               onFocused = onUserInteraction,
             )
 
-            Spacer(modifier = Modifier.width(6.dp))
-
             BottomActionPill(
               testTag = "open_epg_button",
               icon = Icons.Rounded.CalendarMonth,
               label = strings.actionEpg,
-              focusRequester = actionFocusRequesters[5],
-              prevFocusRequester = actionFocusRequesters[4],
-              nextFocusRequester = actionFocusRequesters[6],
+              focusRequester = actionFocusRequesters[6],
+              prevFocusRequester = actionFocusRequesters[5],
+              nextFocusRequester = actionFocusRequesters[7],
               onClick = {
                 onUserInteraction()
                 onOpenEpg()
@@ -449,8 +446,8 @@ fun BottomInfoBar(
               testTag = "open_settings_button",
               icon = Icons.Rounded.Settings,
               label = strings.actionSettings,
-              focusRequester = actionFocusRequesters[6],
-              prevFocusRequester = actionFocusRequesters[5],
+              focusRequester = actionFocusRequesters[7],
+              prevFocusRequester = actionFocusRequesters[6],
               nextFocusRequester = null,
               onClick = {
                 onUserInteraction()
@@ -471,7 +468,7 @@ private fun BottomActionPill(
   icon: ImageVector,
   label: String,
   isHighlighted: Boolean = false,
-  highlightTint: Color = BroadcastOrange,
+  highlightTint: Color = Color.White,
   focusRequester: FocusRequester,
   prevFocusRequester: FocusRequester?,
   nextFocusRequester: FocusRequester?,
@@ -479,34 +476,26 @@ private fun BottomActionPill(
   onFocused: () -> Unit,
 ) {
   var isFocused by remember { mutableStateOf(false) }
-  val scale by animateFloatAsState(if (isFocused) 1.06f else 1.0f, label = "osd_btn_scale")
-  val isRtl = LocalAppLanguage.current.layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
-
-  val borderBrush =
-    when {
-      isFocused -> Brush.linearGradient(listOf(BroadcastCrimsonBright, BroadcastOrange))
-      isHighlighted -> Brush.linearGradient(listOf(highlightTint, BroadcastOrange))
-      else -> Brush.linearGradient(listOf(BroadcastBorder, BroadcastBorder))
-    }
+  val isRtl = LocalAppLanguage.current.layoutDirection == LayoutDirection.Rtl
 
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(10.dp),
     color =
       when {
-        isFocused -> BroadcastCardFocused
-        isHighlighted -> highlightTint.copy(alpha = 0.18f)
-        else -> BroadcastSurfaceElevated.copy(alpha = 0.85f)
+        isFocused -> Color.White
+        isHighlighted -> BroadcastCardFocused
+        else -> BroadcastSurfaceElevated
       },
-    border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderBrush),
+    border =
+      BorderStroke(
+        width = if (isFocused) 2.dp else 1.dp,
+        color = if (isFocused) Color.White else if (isHighlighted) highlightTint.copy(alpha = 0.6f) else BroadcastBorder,
+      ),
     modifier =
       Modifier
         .minimumInteractiveComponentSize()
-        .height(48.dp)
-        .graphicsLayer {
-          scaleX = scale
-          scaleY = scale
-        }
+        .height(42.dp)
         .focusRequester(focusRequester)
         .focusProperties {
           if (isRtl) {
@@ -524,20 +513,26 @@ private fun BottomActionPill(
         .testTag(testTag),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+      modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       Icon(
         imageVector = icon,
         contentDescription = label,
-        tint = if (isHighlighted) highlightTint else if (isFocused) Color.White else BroadcastTextPrimary,
-        modifier = Modifier.size(18.dp),
+        tint =
+          when {
+            isFocused -> Color(0xFF090A0D)
+            isHighlighted -> highlightTint
+            else -> BroadcastTextPrimary
+          },
+        modifier = Modifier.size(16.dp),
       )
       Text(
         text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (isFocused) Color.White else BroadcastTextPrimary,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (isFocused) Color(0xFF090A0D) else BroadcastTextPrimary,
+        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
       )
     }

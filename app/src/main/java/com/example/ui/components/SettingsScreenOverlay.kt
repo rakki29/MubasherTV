@@ -1,8 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -117,25 +115,23 @@ fun SettingsScreenOverlay(
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  if (!visible) return
+
   val strings = LocalAppStrings.current
   var activeTab by remember { mutableStateOf(SettingsTab.LANGUAGE) }
   var editingChannel by remember { mutableStateOf<Channel?>(null) }
   val firstTabFocusRequester = remember { FocusRequester() }
 
-  LaunchedEffect(visible) {
-    if (visible) {
-      delay(80L)
-      runCatching { firstTabFocusRequester.requestFocus() }
-    }
+  BackHandler(enabled = editingChannel != null) {
+    editingChannel = null
   }
 
-  AnimatedVisibility(
-    visible = visible,
-    enter = fadeIn(),
-    exit = fadeOut(),
-    modifier = modifier.fillMaxSize(),
-  ) {
-    BoxWithConstraints(
+  LaunchedEffect(Unit) {
+    delay(16L)
+    runCatching { firstTabFocusRequester.requestFocus() }
+  }
+
+  BoxWithConstraints(
       modifier =
         Modifier
           .fillMaxSize()
@@ -172,10 +168,10 @@ fun SettingsScreenOverlay(
                 Modifier
                   .size(40.dp)
                   .clip(RoundedCornerShape(12.dp))
-                  .background(Brush.linearGradient(listOf(BroadcastCrimson, BroadcastOrange))),
+                  .background(Color.White),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+              Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(22.dp))
             }
             Column {
               Text(
@@ -358,7 +354,6 @@ fun SettingsScreenOverlay(
           onDismiss = { editingChannel = null },
         )
       }
-    }
   }
 }
 
@@ -501,20 +496,20 @@ private fun PlaylistsSettingsSection(
   Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Button(
       onClick = { onUpdateActivePlaylistUrl(activeUrlText) },
-      colors = ButtonDefaults.buttonColors(containerColor = BroadcastCrimson),
+      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
       modifier = Modifier.minimumInteractiveComponentSize().testTag("save_active_url_button"),
     ) {
-      Text(strings.updateUrlButton, color = Color.White)
+      Text(strings.updateUrlButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
     }
 
     OutlinedButton(
       onClick = onResetToDefault,
-      border = BorderStroke(1.dp, BroadcastOrange),
+      border = BorderStroke(1.dp, BroadcastBorder),
       modifier = Modifier.minimumInteractiveComponentSize().testTag("reset_default_playlist_button"),
     ) {
-      Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = BroadcastOrange, modifier = Modifier.size(18.dp))
+      Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.resetToDefaultButton, color = BroadcastOrange)
+      Text(strings.resetToDefaultButton, color = Color.White)
     }
   }
   Text(
@@ -643,12 +638,12 @@ private fun PlaylistsSettingsSection(
         customUrlText = ""
       }
     },
-    colors = ButtonDefaults.buttonColors(containerColor = BroadcastOrange),
+    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
     modifier = Modifier.minimumInteractiveComponentSize().testTag("add_custom_playlist_button"),
   ) {
-    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
     Spacer(modifier = Modifier.size(6.dp))
-    Text(strings.addPlaylistButton, color = Color.White)
+    Text(strings.addPlaylistButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
   }
 
   HorizontalDivider(color = BroadcastBorder)
@@ -841,22 +836,22 @@ private fun DiagnosticsSettingsSection(
   Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Button(
       onClick = onRefreshPlaylist,
-      colors = ButtonDefaults.buttonColors(containerColor = BroadcastCrimson),
+      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
       modifier = Modifier.minimumInteractiveComponentSize().testTag("diagnostics_refresh_button"),
     ) {
-      Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+      Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.refreshNowButton, color = Color.White)
+      Text(strings.refreshNowButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
     }
 
     OutlinedButton(
       onClick = onOpenDebugLog,
-      border = BorderStroke(1.dp, BroadcastOrange),
+      border = BorderStroke(1.dp, BroadcastBorder),
       modifier = Modifier.minimumInteractiveComponentSize().testTag("diagnostics_console_button"),
     ) {
-      Icon(Icons.Rounded.BugReport, contentDescription = null, tint = BroadcastOrange, modifier = Modifier.size(18.dp))
+      Icon(Icons.Rounded.BugReport, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.openDebugConsoleButton, color = BroadcastOrange)
+      Text(strings.openDebugConsoleButton, color = Color.White)
     }
   }
 }
@@ -926,10 +921,10 @@ private fun EditChannelLinkDialog(
         }
         Button(
           onClick = { onSave(urlText) },
-          colors = ButtonDefaults.buttonColors(containerColor = BroadcastCrimson),
+          colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
           modifier = Modifier.minimumInteractiveComponentSize().testTag("save_channel_url_button"),
         ) {
-          Text(strings.actionSave, color = Color.White)
+          Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
         }
       }
     }

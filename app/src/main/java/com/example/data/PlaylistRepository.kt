@@ -37,12 +37,7 @@ class PlaylistRepository(private val context: Context) {
   }
 
   private val httpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-      .connectTimeout(12, TimeUnit.SECONDS)
-      .readTimeout(18, TimeUnit.SECONDS)
-      .followRedirects(true)
-      .followSslRedirects(true)
-      .build()
+    com.example.App.sharedClient(context)
   }
 
   // --- Language Preferences ---
@@ -446,59 +441,59 @@ class PlaylistRepository(private val context: Context) {
     val strings = AppStringsProvider.forLanguage(language)
     val cal = Calendar.getInstance().apply {
       timeInMillis = nowMillis
+      set(Calendar.HOUR_OF_DAY, 0)
       set(Calendar.MINUTE, 0)
       set(Calendar.SECOND, 0)
       set(Calendar.MILLISECOND, 0)
     }
-    val baseStart = cal.timeInMillis
+    val dayStart = cal.timeInMillis
     val hourMs = 60L * 60L * 1000L
+    val currentHourIndex = ((nowMillis - dayStart) / hourMs).toInt().coerceIn(0, 23)
 
-    val currentTitle =
-      channel.programTitle.ifBlank { strings.defaultCurrentProgram }
     val epgKey = channel.epgId.ifBlank { channel.id }
+    val titles = strings.epgHourlyTitles
+    val channelsSlotOffset = (channel.number - 1).coerceAtLeast(0)
 
-    val currentProgram =
-      EpgProgram(
-        channelId = epgKey,
-        title = currentTitle,
-        description = strings.defaultCurrentDesc,
-        startMillis = baseStart,
-        endMillis = baseStart + hourMs,
-      )
+    val fullDaySchedule =
+      (0 until 24).map { hour ->
+        val start = dayStart + hour * hourMs
+        val end = start + hourMs
+        val isCurrent = hour == currentHourIndex
+        val title =
+          if (isCurrent && channel.programTitle.isNotBlank()) {
+            channel.programTitle
+          } else {
+            titles[(hour + channelsSlotOffset) % titles.size]
+          }
+        val desc =
+          if (hour % 2 == 0) strings.defaultCurrentDesc else strings.defaultNextDesc
+        EpgProgram(
+          channelId = epgKey,
+          title = title,
+          description = desc,
+          startMillis = start,
+          endMillis = end,
+        )
+      }
 
+    val currentProgram = fullDaySchedule[currentHourIndex]
     val nextProgram =
-      EpgProgram(
-        channelId = epgKey,
-        title = strings.defaultNextProgram,
-        description = strings.defaultNextDesc,
-        startMillis = baseStart + hourMs,
-        endMillis = baseStart + (2 * hourMs),
-      )
-
-    val upcomingList =
-      listOf(
-        currentProgram,
-        nextProgram,
+      if (currentHourIndex + 1 < 24) {
+        fullDaySchedule[currentHourIndex + 1]
+      } else {
         EpgProgram(
           channelId = epgKey,
-          title = strings.defaultUpcomingProgram,
-          description = strings.defaultCurrentDesc,
-          startMillis = baseStart + (2 * hourMs),
-          endMillis = baseStart + (3 * hourMs),
-        ),
-        EpgProgram(
-          channelId = epgKey,
-          title = "${channel.displayName(language)} • ${strings.defaultNextProgram}",
+          title = titles[(channelsSlotOffset) % titles.size],
           description = strings.defaultNextDesc,
-          startMillis = baseStart + (3 * hourMs),
-          endMillis = baseStart + (4 * hourMs),
-        ),
-      )
+          startMillis = dayStart + 24 * hourMs,
+          endMillis = dayStart + 25 * hourMs,
+        )
+      }
 
     return ChannelEpg(
       current = currentProgram,
       next = nextProgram,
-      upcoming = upcomingList,
+      upcoming = fullDaySchedule,
     )
   }
 
@@ -742,7 +737,7 @@ class PlaylistRepository(private val context: Context) {
       val sorted = list.sortedBy { it.startMillis }
       val current = sorted.firstOrNull { now in it.startMillis..it.endMillis }
       val next = sorted.firstOrNull { it.startMillis > now }
-      val upcoming = sorted.filter { it.endMillis >= now }.take(8)
+      val upcoming = sorted.filter { it.endMillis >= now - 3_600_000L }.take(48)
       ChannelEpg(current = current, next = next, upcoming = upcoming)
     }
   }

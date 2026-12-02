@@ -68,6 +68,8 @@ fun DebugLogOverlay(
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  if (!visible) return
+
   val logLines by AppLogger.logs.collectAsStateWithLifecycle()
   val scrollState = rememberScrollState()
   val closeFocusRequester = remember { FocusRequester() }

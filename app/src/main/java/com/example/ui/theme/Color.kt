@@ -2,18 +2,25 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val BroadcastBackground = Color(0xFF070A10)
-val BroadcastSurface = Color(0xFF0E131F)
-val BroadcastSurfaceGlass = Color(0xE00C111C)
-val BroadcastSurfaceElevated = Color(0xFF172033)
-val BroadcastCardFocused = Color(0xFF212D45)
+// NexTV-inspired deep matte dark charcoal & crisp white palette
+val BroadcastBackground = Color(0xFF08090C)
+val BroadcastSurface = Color(0xFF111318)
+val BroadcastSurfaceGlass = Color(0xEB0E1014)
+val BroadcastSurfaceElevated = Color(0xFF1A1D24)
+val BroadcastCardFocused = Color(0xFF2B303A)
 
-val BroadcastCrimson = Color(0xFFE11D48)
-val BroadcastCrimsonBright = Color(0xFFFB3760)
-val BroadcastOrange = Color(0xFFF97316)
-val BroadcastAmber = Color(0xFFF59E0B)
-val BroadcastEmerald = Color(0xFF10B981)
+// Crisp white & silver accents (with minimal live red dot only)
+val BroadcastAccentWhite = Color(0xFFFFFFFF)
+val BroadcastAccentSilver = Color(0xFFD1D5DB)
+val BroadcastLiveDot = Color(0xFFE53935)
 
-val BroadcastTextPrimary = Color(0xFFF8FAFC)
-val BroadcastTextSecondary = Color(0xFF94A3B8)
-val BroadcastBorder = Color(0xFF28354E)
+// Semantic tokens retained cleanly aligned to NexTV monochrome + minimal accents
+val BroadcastCrimson = Color(0xFFFFFFFF)
+val BroadcastCrimsonBright = Color(0xFFE53935)
+val BroadcastOrange = Color(0xFFE5E7EB)
+val BroadcastAmber = Color(0xFFFBBF24)
+val BroadcastEmerald = Color(0xFF34D399)
+
+val BroadcastTextPrimary = Color(0xFFFFFFFF)
+val BroadcastTextSecondary = Color(0xFF9CA3AF)
+val BroadcastBorder = Color(0xFF2D323E)
