@@ -21,6 +21,7 @@ import com.example.model.VideoQualityOption
 import com.example.network.DohProvider
 import com.example.network.DynamicDohDns
 import com.example.network.NetworkPreferences
+import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.player.FranceTntStreamResolver
 import com.example.player.MubasherPlayerManager
@@ -163,7 +164,27 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       try {
         playerManager.status.collect { status ->
-          _uiState.update { it.copy(playbackStatus = status) }
+          if (status is PlaybackStatus.Error) {
+            bottomBarHideJob?.cancel()
+          }
+          _uiState.update { st ->
+            val dismissBottomBar =
+              status is PlaybackStatus.Error &&
+                !st.isSettingsVisible &&
+                !st.isEpgScreenVisible &&
+                !st.isSidebarVisible &&
+                st.activeDialog == OsdDialog.NONE
+            st.copy(
+              playbackStatus = status,
+              isBottomBarVisible = if (dismissBottomBar) false else st.isBottomBarVisible,
+              focusRequestTarget =
+                if (dismissBottomBar && st.focusRequestTarget == OsdFocusTarget.BOTTOM_BAR_PLAY_PAUSE) {
+                  OsdFocusTarget.NONE
+                } else {
+                  st.focusRequestTarget
+                },
+            )
+          }
         }
       } catch (t: Throwable) {
         AppLogger.logError("observePlayerState.status", t)
@@ -497,22 +518,39 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     dohProvider: DohProvider,
     hlsProxyUrl: String,
     proxyFranceTntOnly: Boolean,
+    networkProxyMode: NetworkProxyMode = _uiState.value.networkPreferences.networkProxyMode,
+    networkProxyHost: String = _uiState.value.networkPreferences.networkProxyHost,
+    networkProxyPort: Int = _uiState.value.networkPreferences.networkProxyPort,
   ): Boolean {
-    val cleanProxy = hlsProxyUrl.trim()
+    val cleanHlsProxy = hlsProxyUrl.trim()
     val strings = AppStringsProvider.forLanguage(_uiState.value.language)
-    if (!NetworkRuntimeConfig.isValidProxyTemplate(cleanProxy)) {
+    if (!NetworkRuntimeConfig.isValidProxyTemplate(cleanHlsProxy)) {
       showSafeToast(strings.toastInvalidUrl)
+      return false
+    }
+    val (parsedHost, parsedPort) =
+      NetworkRuntimeConfig.parseHostAndPort(
+        rawHost = networkProxyHost,
+        rawPort = networkProxyPort.toString(),
+        mode = networkProxyMode,
+      )
+    if (!NetworkRuntimeConfig.isValidNetworkProxy(networkProxyMode, parsedHost, parsedPort)) {
+      showSafeToast(strings.toastInvalidProxy)
       return false
     }
     val updated =
       NetworkPreferences(
         dohProvider = dohProvider,
-        hlsProxyUrl = cleanProxy,
+        hlsProxyUrl = cleanHlsProxy,
         proxyFranceTntOnly = proxyFranceTntOnly,
+        networkProxyMode = networkProxyMode,
+        networkProxyHost = parsedHost,
+        networkProxyPort = parsedPort,
       )
     repository.saveNetworkPreferences(updated)
     DynamicDohDns.clearCache()
     (appContext as? App)?.sessionCookieJar?.clear()
+    (appContext as? App)?.evictConnections()
     FranceTntStreamResolver.clearAllCache()
     _uiState.update { it.copy(networkPreferences = updated) }
     showSafeToast(strings.toastNetworkSaved)
@@ -525,13 +563,23 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   fun clearHlsProxy() {
     val strings = AppStringsProvider.forLanguage(_uiState.value.language)
-    val updated = _uiState.value.networkPreferences.copy(hlsProxyUrl = "")
+    val updated =
+      _uiState.value.networkPreferences.copy(
+        hlsProxyUrl = "",
+        networkProxyMode = NetworkProxyMode.NONE,
+        networkProxyHost = "",
+        networkProxyPort = NetworkProxyMode.NONE.defaultPort,
+      )
     repository.saveNetworkPreferences(updated)
     DynamicDohDns.clearCache()
     (appContext as? App)?.sessionCookieJar?.clear()
+    (appContext as? App)?.evictConnections()
     FranceTntStreamResolver.clearAllCache()
     _uiState.update { it.copy(networkPreferences = updated) }
     showSafeToast(strings.toastProxyCleared)
+    if (_uiState.value.playbackStatus is PlaybackStatus.Error) {
+      playerManager.retryCurrent()
+    }
   }
 
   // --- Playlist Management ---

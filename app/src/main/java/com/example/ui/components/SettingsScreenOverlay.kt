@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -64,6 +66,8 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -74,6 +78,8 @@ import com.example.model.Channel
 import com.example.model.DpadUpDownAction
 import com.example.model.OkButtonAction
 import com.example.network.DohProvider
+import com.example.network.NetworkProxyMode
+import com.example.network.NetworkRuntimeConfig
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.theme.BroadcastBackground
@@ -113,7 +119,7 @@ fun SettingsScreenOverlay(
   onDismissEditChannel: () -> Unit,
   onUpdateChannelUrl: (String, String) -> Boolean,
   onResetToDefault: () -> Unit,
-  onUpdateNetworkPreferences: (DohProvider, String, Boolean) -> Boolean,
+  onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
   onClearHlsProxy: () -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
@@ -146,14 +152,14 @@ fun SettingsScreenOverlay(
           .fillMaxSize()
           .background(BroadcastBackground.copy(alpha = 0.95f))
           .windowInsetsPadding(WindowInsets.safeDrawing)
-          .padding(18.dp)
+          .imePadding()
           .testTag("settings_screen"),
     ) {
       val isCompact = maxWidth < 700.dp
 
       Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize().padding(if (isCompact) 10.dp else 18.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp),
       ) {
         // Header
         Row(
@@ -417,7 +423,7 @@ private fun SettingsContentContainer(
   onDeletePlaylist: (String) -> Unit,
   onEditChannel: (Channel) -> Unit,
   onResetToDefault: () -> Unit,
-  onUpdateNetworkPreferences: (DohProvider, String, Boolean) -> Boolean,
+  onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
   onClearHlsProxy: () -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
@@ -816,7 +822,10 @@ private fun PlaylistsSettingsSection(
     colors = textFieldColors(),
     modifier = Modifier.fillMaxWidth().testTag("active_playlist_url_input"),
   )
-  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
     Button(
       onClick = { onUpdateActivePlaylistUrl(activeUrlText) },
       colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
@@ -1037,14 +1046,44 @@ private fun PlaylistsSettingsSection(
 @Composable
 private fun NetworkSettingsSection(
   state: MubasherUiState,
-  onUpdateNetworkPreferences: (DohProvider, String, Boolean) -> Boolean,
+  onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
   onClearHlsProxy: () -> Unit,
 ) {
   val strings = LocalAppStrings.current
   val prefs = state.networkPreferences
+  var localProxyMode by remember(prefs.networkProxyMode) { mutableStateOf(prefs.networkProxyMode) }
+  var localProxyHost by remember(prefs.networkProxyHost) { mutableStateOf(prefs.networkProxyHost) }
+  var localProxyPort by remember(prefs.networkProxyPort, prefs.networkProxyMode) {
+    mutableStateOf(
+      if (prefs.networkProxyPort in 1..65535) prefs.networkProxyPort.toString()
+      else prefs.networkProxyMode.defaultPort.toString()
+    )
+  }
   var proxyUrlText by remember(prefs.hlsProxyUrl) { mutableStateOf(prefs.hlsProxyUrl) }
   var proxyFranceOnly by remember(prefs.proxyFranceTntOnly) {
     mutableStateOf(prefs.proxyFranceTntOnly)
+  }
+
+  fun commitNetworkSettings(
+    dohProvider: DohProvider = prefs.dohProvider,
+    mode: NetworkProxyMode = localProxyMode,
+    hostRaw: String = localProxyHost,
+    portRaw: String = localProxyPort,
+    hlsProxyRaw: String = proxyUrlText,
+    frOnly: Boolean = proxyFranceOnly,
+  ): Boolean {
+    val (parsedHost, parsedPort) =
+      NetworkRuntimeConfig.parseHostAndPort(hostRaw, portRaw, mode)
+    localProxyHost = parsedHost
+    localProxyPort = parsedPort.toString()
+    return onUpdateNetworkPreferences(
+      dohProvider,
+      hlsProxyRaw,
+      frOnly,
+      mode,
+      parsedHost,
+      parsedPort,
+    )
   }
 
   Text(
@@ -1061,6 +1100,154 @@ private fun NetworkSettingsSection(
 
   HorizontalDivider(color = BroadcastBorder)
 
+  // 1. Local Network Proxy Service (Every Proxy HTTP / SOCKS5)
+  Text(
+    text = strings.networkLocalProxyTitle,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.networkLocalProxyDesc,
+    style = MaterialTheme.typography.labelSmall,
+    color = BroadcastTextSecondary,
+  )
+
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    listOf(
+      NetworkProxyMode.NONE to strings.proxyModeOff,
+      NetworkProxyMode.HTTP to strings.proxyModeHttp,
+      NetworkProxyMode.SOCKS to strings.proxyModeSocks,
+    ).forEach { (mode, label) ->
+      val selected = localProxyMode == mode
+      var chipFocused by remember { mutableStateOf(false) }
+      Surface(
+        onClick = {
+          localProxyMode = mode
+          if (mode != NetworkProxyMode.NONE &&
+            (localProxyPort.isBlank() || localProxyPort == "8080" || localProxyPort == "1080")
+          ) {
+            localProxyPort = mode.defaultPort.toString()
+          }
+          if (mode == NetworkProxyMode.NONE) {
+            commitNetworkSettings(mode = NetworkProxyMode.NONE)
+          }
+        },
+        shape = RoundedCornerShape(12.dp),
+        color =
+          when {
+            chipFocused -> BroadcastCardFocused
+            selected -> BroadcastCrimson.copy(alpha = 0.25f)
+            else -> BroadcastSurfaceElevated
+          },
+        border =
+          BorderStroke(
+            width = if (chipFocused || selected) 1.5.dp else 1.dp,
+            color =
+              if (chipFocused) BroadcastOrange
+              else if (selected) BroadcastCrimson
+              else BroadcastBorder,
+          ),
+        modifier =
+          Modifier
+            .minimumInteractiveComponentSize()
+            .onFocusChanged { chipFocused = it.isFocused }
+            .testTag("proxy_mode_${mode.key}"),
+      ) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelMedium,
+          color = if (chipFocused || selected) Color.White else BroadcastTextPrimary,
+          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+      }
+    }
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalAlignment = Alignment.Top,
+  ) {
+    OutlinedTextField(
+      value = localProxyHost,
+      onValueChange = { localProxyHost = it },
+      label = { Text(strings.networkLocalProxyHostLabel) },
+      placeholder = { Text(strings.networkLocalProxyHostHint) },
+      singleLine = true,
+      keyboardOptions =
+        KeyboardOptions(
+          keyboardType = KeyboardType.Uri,
+          imeAction = ImeAction.Next,
+        ),
+      colors = textFieldColors(),
+      modifier = Modifier.weight(0.66f).testTag("local_proxy_host_input"),
+    )
+
+    OutlinedTextField(
+      value = localProxyPort,
+      onValueChange = { input ->
+        localProxyPort = input.filter { it.isDigit() }.take(5)
+      },
+      label = { Text(strings.networkLocalProxyPortLabel) },
+      placeholder = { Text(localProxyMode.defaultPort.toString()) },
+      singleLine = true,
+      keyboardOptions =
+        KeyboardOptions(
+          keyboardType = KeyboardType.Number,
+          imeAction = ImeAction.Done,
+        ),
+      colors = textFieldColors(),
+      modifier = Modifier.weight(0.34f).testTag("local_proxy_port_input"),
+    )
+  }
+
+  SelectableOptionRow(
+    title = strings.networkProxyFranceOnlyLabel,
+    subtitle = strings.networkProxyFranceOnlyDesc,
+    selected = proxyFranceOnly,
+    onClick = {
+      val nextValue = !proxyFranceOnly
+      proxyFranceOnly = nextValue
+      commitNetworkSettings(frOnly = nextValue)
+    },
+    testTag = "proxy_france_only_toggle",
+  )
+
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Button(
+      onClick = { commitNetworkSettings() },
+      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("save_network_settings_button"),
+    ) {
+      Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
+    }
+
+    OutlinedButton(
+      onClick = {
+        localProxyMode = NetworkProxyMode.NONE
+        localProxyHost = ""
+        localProxyPort = NetworkProxyMode.NONE.defaultPort.toString()
+        proxyUrlText = ""
+        onClearHlsProxy()
+      },
+      border = BorderStroke(1.dp, BroadcastBorder),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_hls_proxy_button"),
+    ) {
+      Text(strings.actionClearProxy, color = Color.White)
+    }
+  }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  // 2. Encrypted DNS (DoH)
   Text(
     text = strings.networkDohTitle,
     style = MaterialTheme.typography.titleMedium,
@@ -1089,7 +1276,7 @@ private fun NetworkSettingsSection(
         title = label,
         subtitle = endpointSub,
         selected = prefs.dohProvider == provider,
-        onClick = { onUpdateNetworkPreferences(provider, proxyUrlText, proxyFranceOnly) },
+        onClick = { commitNetworkSettings(dohProvider = provider) },
         testTag = "doh_option_${provider.key}",
       )
     }
@@ -1097,6 +1284,7 @@ private fun NetworkSettingsSection(
 
   HorizontalDivider(color = BroadcastBorder)
 
+  // 3. Optional Cloudflare Worker HLS Proxy URL
   Text(
     text = strings.networkHlsProxyTitle,
     style = MaterialTheme.typography.titleMedium,
@@ -1114,43 +1302,21 @@ private fun NetworkSettingsSection(
     onValueChange = { proxyUrlText = it },
     placeholder = { Text(strings.networkHlsProxyHint) },
     singleLine = true,
+    keyboardOptions =
+      KeyboardOptions(
+        keyboardType = KeyboardType.Uri,
+        imeAction = ImeAction.Done,
+      ),
     colors = textFieldColors(),
     modifier = Modifier.fillMaxWidth().testTag("hls_proxy_url_input"),
   )
 
-  SelectableOptionRow(
-    title = strings.networkProxyFranceOnlyLabel,
-    subtitle = strings.networkProxyFranceOnlyDesc,
-    selected = proxyFranceOnly,
-    onClick = {
-      val nextValue = !proxyFranceOnly
-      proxyFranceOnly = nextValue
-      onUpdateNetworkPreferences(prefs.dohProvider, proxyUrlText, nextValue)
-    },
-    testTag = "proxy_france_only_toggle",
-  )
-
-  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    Button(
-      onClick = {
-        onUpdateNetworkPreferences(prefs.dohProvider, proxyUrlText, proxyFranceOnly)
-      },
-      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("save_network_settings_button"),
-    ) {
-      Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-    }
-
-    OutlinedButton(
-      onClick = {
-        proxyUrlText = ""
-        onClearHlsProxy()
-      },
-      border = BorderStroke(1.dp, BroadcastBorder),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_hls_proxy_button"),
-    ) {
-      Text(strings.actionClearProxy, color = Color.White)
-    }
+  Button(
+    onClick = { commitNetworkSettings() },
+    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
+    modifier = Modifier.minimumInteractiveComponentSize().testTag("save_hls_proxy_button"),
+  ) {
+    Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
   }
 }
 
@@ -1222,7 +1388,10 @@ private fun RemoteSettingsSection(
     color = BroadcastTextPrimary,
     fontWeight = FontWeight.Bold,
   )
-  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
     listOf(4, 7, 10, 15).forEach { seconds ->
       val isSelected = prefs.osdTimeoutSeconds == seconds
       var isFocused by remember { mutableStateOf(false) }
@@ -1276,7 +1445,10 @@ private fun DiagnosticsSettingsSection(
     color = BroadcastTextSecondary,
   )
 
-  Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
     Button(
       onClick = onRefreshPlaylist,
       colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),

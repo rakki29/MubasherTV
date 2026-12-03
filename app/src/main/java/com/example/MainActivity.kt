@@ -143,6 +143,33 @@ class MainActivity : ComponentActivity() {
           return super.dispatchKeyEvent(event)
         }
 
+        // When the Playback Error / Geo-Blocked overlay card is visible, let Compose D-Pad
+        // navigate between Retry / Next Channel / Channels / Network Settings buttons, while
+        // dedicated CH+/CH- keys still zap immediately.
+        if (state.playbackStatus is com.example.player.PlaybackStatus.Error &&
+          !state.isBottomBarVisible
+        ) {
+          when (event.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP -> {
+              viewModel.nextChannel()
+              return true
+            }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+              viewModel.previousChannel()
+              return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+              return super.dispatchKeyEvent(event)
+            }
+          }
+        }
+
         // Screen is completely empty ONLY when no overlay (including BottomInfoBar) is on screen
         val isScreenCompletelyEmpty =
           !state.isBottomBarVisible &&

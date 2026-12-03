@@ -11,7 +11,9 @@ import com.example.model.EpgProgram
 import com.example.model.PlaylistData
 import com.example.network.DohProvider
 import com.example.network.DynamicDohDns
+import com.example.network.DynamicNetworkProxySelector
 import com.example.network.NetworkPreferences
+import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.player.FranceTntStreamResolver
 import com.example.player.MoroccanPartnerResolver
@@ -858,5 +860,92 @@ class ExampleUnitTest {
         step = +1,
       ),
     )
+  }
+
+  @Test
+  fun localNetworkProxyParsesEveryProxyAndIsolatesFranceTntTraffic() {
+    try {
+      // 1. Host & port parsing (including pasted scheme or host:port)
+      val (parsedHost, parsedPort) =
+        NetworkRuntimeConfig.parseHostAndPort("http://192.168.1.42:8080/", "", NetworkProxyMode.HTTP)
+      assertEquals("192.168.1.42", parsedHost)
+      assertEquals(8080, parsedPort)
+      assertTrue(NetworkRuntimeConfig.isValidNetworkProxy(NetworkProxyMode.HTTP, parsedHost, parsedPort))
+      assertFalse(NetworkRuntimeConfig.isValidNetworkProxy(NetworkProxyMode.HTTP, "", 8080))
+      assertFalse(NetworkRuntimeConfig.isValidNetworkProxy(NetworkProxyMode.SOCKS, "192.168.1.42", 70000))
+      assertTrue(NetworkRuntimeConfig.isValidNetworkProxy(NetworkProxyMode.NONE, "", 8080))
+
+      // 2. Configure Every Proxy HTTP on 192.168.1.42:8080 scoped to France TNT only
+      NetworkRuntimeConfig.update(
+        NetworkPreferences(
+          networkProxyMode = NetworkProxyMode.HTTP,
+          networkProxyHost = "192.168.1.42",
+          networkProxyPort = 8080,
+          proxyFranceTntOnly = true,
+        )
+      )
+
+      val france2 = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_france2" }
+      NetworkRuntimeConfig.setActivePlaybackChannel(france2)
+      assertTrue(NetworkRuntimeConfig.isActivePlaybackFranceTnt())
+
+      // France TNT stream & generic CDN chunk during France 2 playback go through Every Proxy
+      val frProxies =
+        DynamicNetworkProxySelector.select(
+          java.net.URI("https://live-francetv.akamaized.net/chunk_001.ts")
+        )
+      assertEquals(1, frProxies.size)
+      assertEquals(java.net.Proxy.Type.HTTP, frProxies[0].type())
+      val addr = frProxies[0].address() as java.net.InetSocketAddress
+      assertEquals("192.168.1.42", addr.hostString)
+      assertEquals(8080, addr.port)
+
+      val genericFranceChunk =
+        DynamicNetworkProxySelector.select(
+          java.net.URI("https://d123456.cloudfront.net/hls/seg-91.m4s")
+        )
+      assertEquals(java.net.Proxy.Type.HTTP, genericFranceChunk[0].type())
+
+      // Even while watching France 2, background Moroccan/News/Logo/DoH/GitHub/LAN requests stay DIRECT
+      listOf(
+        "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8",
+        "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+        "https://live-hls-web-aja.getaj.net/AJA/index.m3u8",
+        "https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8",
+        "https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320",
+        "https://doh.dns.sb/dns-query",
+        "https://gist.githubusercontent.com/rakki29/test.m3u",
+        "http://192.168.1.42:8080/status",
+      ).forEach { directUrl ->
+        val selected = DynamicNetworkProxySelector.select(java.net.URI(directUrl))
+        assertEquals("Expected NO_PROXY for $directUrl", java.net.Proxy.NO_PROXY, selected[0])
+      }
+
+      // Switching playback to Al Jazeera disables generic-CDN proxy fallback while still proxying explicit France hosts
+      val aj = PlaylistRepository.INSTANT_FALLBACK_CHANNELS.first { it.id == "aljazeera_ar" }
+      NetworkRuntimeConfig.setActivePlaybackChannel(aj)
+      assertFalse(NetworkRuntimeConfig.isActivePlaybackFranceTnt())
+      assertEquals(
+        java.net.Proxy.NO_PROXY,
+        DynamicNetworkProxySelector.select(java.net.URI("https://d123456.cloudfront.net/hls/seg.m4s"))[0],
+      )
+
+      // 3. When proxyFranceTntOnly = false with SOCKS5, non-France channels also use SOCKS proxy
+      NetworkRuntimeConfig.update(
+        NetworkPreferences(
+          networkProxyMode = NetworkProxyMode.SOCKS,
+          networkProxyHost = "192.168.1.42",
+          networkProxyPort = 1080,
+          proxyFranceTntOnly = false,
+        )
+      )
+      val socksAj =
+        DynamicNetworkProxySelector.select(java.net.URI("https://live-hls-web-aja.getaj.net/AJA/index.m3u8"))
+      assertEquals(java.net.Proxy.Type.SOCKS, socksAj[0].type())
+      assertEquals(1080, (socksAj[0].address() as java.net.InetSocketAddress).port)
+    } finally {
+      NetworkRuntimeConfig.update(NetworkPreferences())
+      NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
+    }
   }
 }

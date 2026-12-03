@@ -303,6 +303,7 @@ class MubasherPlayerManager(
       tuneGeneration += 1L
       val expectedGen = tuneGeneration
       currentChannel = channel
+      com.example.network.NetworkRuntimeConfig.setActivePlaybackChannel(channel)
       resolvedPrimaryUrl = channel.streamUrl.ifBlank { channel.backupStreamUrl }.trim()
       resolvedBackupUrl = channel.backupStreamUrl.trim()
 

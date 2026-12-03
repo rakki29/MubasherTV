@@ -16,6 +16,7 @@ import com.example.model.PlaylistSource
 import com.example.model.RemotePreferences
 import com.example.network.DohProvider
 import com.example.network.NetworkPreferences
+import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +112,13 @@ class PlaylistRepository(private val context: Context) {
 
   fun getNetworkPreferences(): NetworkPreferences =
     try {
+      val mode =
+        NetworkProxyMode.fromKey(
+          prefs.getString(AppConstants.KEY_NETWORK_PROXY_MODE, NetworkProxyMode.NONE.key)
+        )
+      val port =
+        prefs.getInt(AppConstants.KEY_NETWORK_PROXY_PORT, mode.defaultPort)
+          .let { if (it in 1..65535) it else mode.defaultPort }
       NetworkPreferences(
         dohProvider =
           DohProvider.fromKey(
@@ -118,6 +126,12 @@ class PlaylistRepository(private val context: Context) {
           ),
         hlsProxyUrl = prefs.getString(AppConstants.KEY_HLS_PROXY_URL, "").orEmpty().trim(),
         proxyFranceTntOnly = prefs.getBoolean(AppConstants.KEY_PROXY_FRANCE_ONLY, true),
+        networkProxyMode = mode,
+        networkProxyHost =
+          NetworkRuntimeConfig.sanitizeHost(
+            prefs.getString(AppConstants.KEY_NETWORK_PROXY_HOST, "").orEmpty()
+          ),
+        networkProxyPort = port,
       )
     } catch (t: Throwable) {
       AppLogger.logError("getNetworkPreferences", t)
@@ -127,13 +141,26 @@ class PlaylistRepository(private val context: Context) {
   fun saveNetworkPreferences(networkPrefs: NetworkPreferences) {
     try {
       val cleanProxy = networkPrefs.hlsProxyUrl.trim()
+      val cleanHost = NetworkRuntimeConfig.sanitizeHost(networkPrefs.networkProxyHost)
+      val cleanPort =
+        if (networkPrefs.networkProxyPort in 1..65535) networkPrefs.networkProxyPort
+        else networkPrefs.networkProxyMode.defaultPort
       prefs
         .edit()
         .putString(AppConstants.KEY_DOH_PROVIDER, networkPrefs.dohProvider.key)
         .putString(AppConstants.KEY_HLS_PROXY_URL, cleanProxy)
         .putBoolean(AppConstants.KEY_PROXY_FRANCE_ONLY, networkPrefs.proxyFranceTntOnly)
+        .putString(AppConstants.KEY_NETWORK_PROXY_MODE, networkPrefs.networkProxyMode.key)
+        .putString(AppConstants.KEY_NETWORK_PROXY_HOST, cleanHost)
+        .putInt(AppConstants.KEY_NETWORK_PROXY_PORT, cleanPort)
         .apply()
-      NetworkRuntimeConfig.update(networkPrefs.copy(hlsProxyUrl = cleanProxy))
+      NetworkRuntimeConfig.update(
+        networkPrefs.copy(
+          hlsProxyUrl = cleanProxy,
+          networkProxyHost = cleanHost,
+          networkProxyPort = cleanPort,
+        )
+      )
     } catch (t: Throwable) {
       AppLogger.logError("saveNetworkPreferences", t)
     }

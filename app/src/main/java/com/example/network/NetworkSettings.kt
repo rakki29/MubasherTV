@@ -1,5 +1,14 @@
 package com.example.network
 
+import com.example.data.PlaylistRepository
+import com.example.model.Channel
+import com.example.ui.CategoryKeys
+import com.example.util.AppLogger
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
 import java.net.URI
 import java.net.URLEncoder
 import java.util.Locale
@@ -47,21 +56,89 @@ enum class DohProvider(
   }
 }
 
+enum class NetworkProxyMode(
+  val key: String,
+  val defaultPort: Int,
+) {
+  NONE("none", 8080),
+  HTTP("http", 8080),
+  SOCKS("socks", 1080);
+
+  fun toJavaProxyType(): Proxy.Type =
+    when (this) {
+      NONE -> Proxy.Type.DIRECT
+      HTTP -> Proxy.Type.HTTP
+      SOCKS -> Proxy.Type.SOCKS
+    }
+
+  companion object {
+    fun fromKey(raw: String?): NetworkProxyMode =
+      entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: NONE
+  }
+}
+
 data class NetworkPreferences(
   val dohProvider: DohProvider = DohProvider.SYSTEM,
   val hlsProxyUrl: String = "",
   val proxyFranceTntOnly: Boolean = true,
-)
+  val networkProxyMode: NetworkProxyMode = NetworkProxyMode.NONE,
+  val networkProxyHost: String = "",
+  val networkProxyPort: Int = 8080,
+) {
+  val hasActiveLocalProxy: Boolean
+    get() =
+      networkProxyMode != NetworkProxyMode.NONE &&
+        networkProxyHost.isNotBlank() &&
+        networkProxyPort in 1..65535
+}
 
 object NetworkRuntimeConfig {
   @Volatile
   private var currentPrefs: NetworkPreferences = NetworkPreferences()
 
+  @Volatile
+  private var activePlaybackIsFranceTnt: Boolean = false
+
   fun get(): NetworkPreferences = currentPrefs
 
+  fun isActivePlaybackFranceTnt(): Boolean = activePlaybackIsFranceTnt
+
+  fun setActivePlaybackFranceTnt(isFranceTnt: Boolean) {
+    activePlaybackIsFranceTnt = isFranceTnt
+  }
+
+  fun setActivePlaybackChannel(channel: Channel?) {
+    activePlaybackIsFranceTnt = isFranceTntChannel(channel)
+  }
+
+  fun isFranceTntChannel(channel: Channel?): Boolean {
+    if (channel == null) return false
+    val normCategory = CategoryKeys.normalize(channel.category)
+    if (normCategory.equals(PlaylistRepository.CATEGORY_FRANCE_TNT, ignoreCase = true)) {
+      return true
+    }
+    if (channel.country.equals("FR", ignoreCase = true)) {
+      val idLower = channel.id.lowercase(Locale.US)
+      val epgLower = channel.epgId.lowercase(Locale.US)
+      if (!idLower.contains("france24_ar") && !epgLower.contains("france24arabic")) {
+        return true
+      }
+    }
+    return false
+  }
+
   fun update(prefs: NetworkPreferences) {
-    val sanitizedProxy = prefs.hlsProxyUrl.trim()
-    currentPrefs = prefs.copy(hlsProxyUrl = sanitizedProxy)
+    val sanitizedHlsProxy = prefs.hlsProxyUrl.trim()
+    val sanitizedHost = sanitizeHost(prefs.networkProxyHost)
+    val sanitizedPort =
+      if (prefs.networkProxyPort in 1..65535) prefs.networkProxyPort
+      else prefs.networkProxyMode.defaultPort
+    currentPrefs =
+      prefs.copy(
+        hlsProxyUrl = sanitizedHlsProxy,
+        networkProxyHost = sanitizedHost,
+        networkProxyPort = sanitizedPort,
+      )
   }
 
   private val FRANCE_TNT_PROXY_HOSTS =
@@ -71,6 +148,7 @@ object NetworkRuntimeConfig {
       "ftven.fr",
       "francetv.fr",
       "francetvinfo.fr",
+      "france.tv",
       "tv5monde.com",
       "bfmtv.com",
       "sfr.net",
@@ -87,6 +165,10 @@ object NetworkRuntimeConfig {
       "lequipe.fr",
       "kto.tv",
       "ktotv.com",
+      "tf1.fr",
+      "tf1info.fr",
+      "6play.fr",
+      "m6.fr",
     )
 
   private val NON_PROXIED_HOSTS =
@@ -99,8 +181,98 @@ object NetworkRuntimeConfig {
       "dns.quad9.net",
       "raw.githubusercontent.com",
       "gist.githubusercontent.com",
+      "github.com",
       "iptv-org.github.io",
     )
+
+  private val EXPLICIT_DIRECT_STREAM_HOSTS =
+    listOf(
+      "snrtlive.ma",
+      "easybroadcast.io",
+      "2m.ma",
+      "my2m.ma",
+      "soread.ma",
+      "radio2m.ma",
+      "medi1tv.com",
+      "getaj.net",
+      "alarabiya.net",
+      "skynewsarabia.com",
+      "bbc.com",
+      "bbc.co.uk",
+      "bbci.co.uk",
+      "asharq.com",
+      "octivid.com",
+      "alghad.tv",
+      "almayadeen.net",
+      "alaraby.com",
+      "alaraby.tv",
+    )
+
+  fun sanitizeHost(rawHost: String): String {
+    var trimmed = rawHost.trim()
+    val schemeSep = trimmed.indexOf("://")
+    if (schemeSep >= 0) {
+      trimmed = trimmed.substring(schemeSep + 3)
+    }
+    trimmed = trimmed.substringBefore('/').substringBefore('?').substringBefore('#').trim()
+    if (trimmed.startsWith("[") && trimmed.contains("]")) {
+      return trimmed.substringAfter("[").substringBefore("]").trim()
+    }
+    val colonIdx = trimmed.indexOf(':')
+    if (colonIdx > 0 && trimmed.indexOf(':', colonIdx + 1) < 0) {
+      trimmed = trimmed.substring(0, colonIdx)
+    }
+    return trimmed.trim()
+  }
+
+  fun parseHostAndPort(
+    rawHost: String,
+    rawPort: String,
+    mode: NetworkProxyMode,
+  ): Pair<String, Int> {
+    var hostInput = rawHost.trim()
+    val schemeSep = hostInput.indexOf("://")
+    if (schemeSep >= 0) {
+      hostInput = hostInput.substring(schemeSep + 3)
+    }
+    hostInput = hostInput.substringBefore('/').substringBefore('?').substringBefore('#').trim()
+
+    var extractedPort: Int? = null
+    if (hostInput.startsWith("[") && hostInput.contains("]")) {
+      val afterBracket = hostInput.substringAfter("]")
+      hostInput = hostInput.substringAfter("[").substringBefore("]").trim()
+      if (afterBracket.startsWith(":")) {
+        extractedPort = afterBracket.drop(1).trim().toIntOrNull()
+      }
+    } else {
+      val firstColon = hostInput.indexOf(':')
+      if (firstColon > 0 && hostInput.indexOf(':', firstColon + 1) < 0) {
+        extractedPort = hostInput.substring(firstColon + 1).trim().toIntOrNull()
+        hostInput = hostInput.substring(0, firstColon).trim()
+      }
+    }
+
+    val typedPort = rawPort.trim().toIntOrNull()
+    val effectivePort =
+      when {
+        extractedPort != null && extractedPort in 1..65535 -> extractedPort
+        typedPort != null && typedPort in 1..65535 -> typedPort
+        else -> mode.defaultPort
+      }
+    return hostInput to effectivePort
+  }
+
+  fun isValidNetworkProxy(
+    mode: NetworkProxyMode,
+    host: String,
+    port: Int,
+  ): Boolean {
+    if (mode == NetworkProxyMode.NONE) return true
+    val cleanHost = sanitizeHost(host)
+    if (cleanHost.isBlank()) return false
+    if (cleanHost.any { it.isWhitespace() }) return false
+    return port in 1..65535
+  }
 
   fun isValidProxyTemplate(raw: String): Boolean {
     val clean = raw.trim()
@@ -112,6 +284,117 @@ object NetworkRuntimeConfig {
     }
     val host = extractHost(clean)
     return host.isNotBlank()
+  }
+
+  fun isPrivateOrLocalHost(host: String): Boolean {
+    val clean = host.trim().lowercase(Locale.US)
+    if (clean.isEmpty()) return false
+    if (clean == "localhost" || clean.endsWith(".local") || clean == "::1" || clean.startsWith("fe80:")) {
+      return true
+    }
+    if (clean.startsWith("127.") ||
+      clean.startsWith("10.") ||
+      clean.startsWith("192.168.") ||
+      clean.startsWith("169.254.")
+    ) {
+      return true
+    }
+    if (clean.startsWith("172.")) {
+      val secondOctet = clean.removePrefix("172.").substringBefore('.').toIntOrNull()
+      if (secondOctet != null && secondOctet in 16..31) return true
+    }
+    return false
+  }
+
+  private fun isExplicitDirectNonFranceUrl(lowerUrl: String, targetHost: String): Boolean {
+    if (NON_PROXIED_HOSTS.any { targetHost == it || targetHost.endsWith(".$it") }) {
+      return true
+    }
+    if (EXPLICIT_DIRECT_STREAM_HOSTS.any { targetHost == it || targetHost.endsWith(".$it") }) {
+      return true
+    }
+    if (targetHost.endsWith("france24.com") &&
+      (lowerUrl.contains("f24_ar") || lowerUrl.contains("/2037222/"))
+    ) {
+      return true
+    }
+    return lowerUrl.contains("al_aoula") ||
+      lowerUrl.contains("al_maghribia") ||
+      lowerUrl.contains("arryadia") ||
+      lowerUrl.contains("arrabia") ||
+      lowerUrl.contains("assadissa") ||
+      lowerUrl.contains("tamazight") ||
+      lowerUrl.contains("laayoune") ||
+      lowerUrl.contains("2m_monde") ||
+      lowerUrl.contains("2m_maroc") ||
+      lowerUrl.contains("83_medi1") ||
+      lowerUrl.contains("medi1tv") ||
+      lowerUrl.contains("bbc_arabic") ||
+      lowerUrl.contains("bbc:pips")
+  }
+
+  private fun isFranceTntUrl(lowerUrl: String, targetHost: String): Boolean {
+    if (FRANCE_TNT_PROXY_HOSTS.any { targetHost == it || targetHost.endsWith(".$it") }) {
+      return !(targetHost.endsWith("france24.com") &&
+        (lowerUrl.contains("f24_ar") || lowerUrl.contains("/2037222/")))
+    }
+    if (targetHost.endsWith("cdn-redge.media") && lowerUrl.contains("tv5_monde")) {
+      return true
+    }
+    if (targetHost.endsWith("akamaized.net")) {
+      return lowerUrl.contains("artelive") ||
+        lowerUrl.contains("live-kto") ||
+        lowerUrl.contains("france") ||
+        lowerUrl.contains("lequipe") ||
+        lowerUrl.contains("ftven") ||
+        lowerUrl.contains("tv5_monde") ||
+        lowerUrl.contains("bfm") ||
+        lowerUrl.contains("cnews") ||
+        lowerUrl.contains("publicsenat")
+    }
+    return false
+  }
+
+  fun shouldUseNetworkProxy(
+    url: String,
+    prefs: NetworkPreferences = currentPrefs,
+  ): Boolean {
+    if (prefs.networkProxyMode == NetworkProxyMode.NONE) return false
+    val proxyHost = sanitizeHost(prefs.networkProxyHost).lowercase(Locale.US)
+    if (proxyHost.isEmpty() || prefs.networkProxyPort !in 1..65535) return false
+
+    val lower = url.trim().lowercase(Locale.US)
+    if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+
+    val targetHost = extractHost(lower)
+    if (targetHost.isEmpty() || targetHost == proxyHost || isPrivateOrLocalHost(targetHost)) {
+      return false
+    }
+
+    if (NON_PROXIED_HOSTS.any { targetHost == it || targetHost.endsWith(".$it") }) {
+      return false
+    }
+
+    val hlsWorkerHost = extractHost(prefs.hlsProxyUrl.trim().lowercase(Locale.US))
+    if (hlsWorkerHost.isNotEmpty() && targetHost == hlsWorkerHost) {
+      return false
+    }
+
+    if (!prefs.proxyFranceTntOnly) {
+      return true
+    }
+
+    if (isExplicitDirectNonFranceUrl(lower, targetHost)) {
+      return false
+    }
+
+    if (isFranceTntUrl(lower, targetHost)) {
+      return true
+    }
+
+    // Active French TNT playback often redirects manifests/segments to generic CDNs
+    // (akamaized, cloudfront, fastly, llnwd, etc.) whose URLs may omit channel keywords.
+    return activePlaybackIsFranceTnt
   }
 
   fun shouldProxyUrl(
@@ -128,6 +411,9 @@ object NetworkRuntimeConfig {
     if (targetHost.isEmpty() || (proxyHost.isNotEmpty() && targetHost == proxyHost)) {
       return false
     }
+    if (isPrivateOrLocalHost(targetHost)) {
+      return false
+    }
     if (NON_PROXIED_HOSTS.any { targetHost == it || targetHost.endsWith(".$it") }) {
       return false
     }
@@ -135,22 +421,11 @@ object NetworkRuntimeConfig {
       return true
     }
 
-    if (FRANCE_TNT_PROXY_HOSTS.any { targetHost == it || targetHost.endsWith(".$it") }) {
-      // Do not falsely treat France 24 Arabic streams as French TNT
-      return !(targetHost.endsWith("france24.com") &&
-        (lower.contains("f24_ar") || lower.contains("/2037222/")))
+    if (isExplicitDirectNonFranceUrl(lower, targetHost)) {
+      return false
     }
 
-    if (targetHost.endsWith("cdn-redge.media") && lower.contains("tv5_monde")) {
-      return true
-    }
-    if (targetHost.endsWith("akamaized.net")) {
-      return lower.contains("artelive") ||
-        lower.contains("live-kto") ||
-        lower.contains("france") ||
-        lower.contains("lequipe")
-    }
-    return false
+    return isFranceTntUrl(lower, targetHost) || activePlaybackIsFranceTnt
   }
 
   fun buildProxiedUrl(
@@ -166,7 +441,6 @@ object NetworkRuntimeConfig {
       cleanTemplate.endsWith("url=", ignoreCase = true) -> "$cleanTemplate$encoded"
       cleanTemplate.contains("?url=", ignoreCase = true) ||
         cleanTemplate.contains("&url=", ignoreCase = true) -> {
-        // Proxy parameter already populated; avoid double-wrapping
         originalUrl
       }
       cleanTemplate.contains("?") -> {
@@ -191,4 +465,28 @@ object NetworkRuntimeConfig {
   private fun extractHost(url: String): String =
     runCatching { URI(url).host.orEmpty().lowercase(Locale.US) }
       .getOrDefault("")
+}
+
+object DynamicNetworkProxySelector : ProxySelector() {
+  override fun select(uri: URI?): List<Proxy> {
+    if (uri == null) return listOf(Proxy.NO_PROXY)
+    val prefs = NetworkRuntimeConfig.get()
+    if (!NetworkRuntimeConfig.shouldUseNetworkProxy(uri.toString(), prefs)) {
+      return listOf(Proxy.NO_PROXY)
+    }
+    val host = NetworkRuntimeConfig.sanitizeHost(prefs.networkProxyHost)
+    val port = prefs.networkProxyPort
+    if (host.isBlank() || port !in 1..65535) {
+      return listOf(Proxy.NO_PROXY)
+    }
+    val proxyType = prefs.networkProxyMode.toJavaProxyType()
+    if (proxyType == Proxy.Type.DIRECT) {
+      return listOf(Proxy.NO_PROXY)
+    }
+    return listOf(Proxy(proxyType, InetSocketAddress.createUnresolved(host, port)))
+  }
+
+  override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+    AppLogger.log("Local proxy connectFailed (${uri?.host ?: "?"} via $sa): ${ioe?.message}")
+  }
 }

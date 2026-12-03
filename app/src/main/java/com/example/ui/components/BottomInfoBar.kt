@@ -87,6 +87,7 @@ fun BottomInfoBar(
   hasMultipleQualities: Boolean,
   actionFocusRequesters: List<FocusRequester>,
   onTogglePlayPause: () -> Unit,
+  onOpenChannels: () -> Unit,
   onOpenQuality: () -> Unit,
   onOpenAudio: () -> Unit,
   onOpenSubtitles: () -> Unit,
@@ -126,20 +127,27 @@ fun BottomInfoBar(
           Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(
+              horizontal = if (visible) 12.dp else 16.dp,
+              vertical = 10.dp,
+            ),
         contentAlignment = Alignment.BottomCenter,
       ) {
-        val barWidthFraction = if (maxWidth < 600.dp) 0.96f else 0.72f
+        val isCompact = maxWidth < 600.dp
+        val barWidthFraction = if (isCompact) 0.98f else 0.72f
 
         Column(
           modifier =
             Modifier
               .fillMaxWidth(barWidthFraction)
-              .widthIn(min = 310.dp, max = 660.dp)
+              .widthIn(min = 280.dp, max = 660.dp)
               .clip(RoundedCornerShape(18.dp))
               .background(BroadcastSurfaceGlass)
               .border(1.dp, BroadcastBorder, RoundedCornerShape(18.dp))
-              .padding(horizontal = 14.dp, vertical = 11.dp)
+              .padding(
+                horizontal = if (isCompact) 11.dp else 14.dp,
+                vertical = if (isCompact) 9.dp else 11.dp,
+              )
               .testTag("bottom_info_bar"),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -147,12 +155,12 @@ fun BottomInfoBar(
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp),
           ) {
             ChannelLogoBadge(
               logoUrl = channel.logoUrl,
               channelName = channel.displayName(language),
-              size = 70.dp,
+              size = if (isCompact) 52.dp else 70.dp,
               isCircular = false,
               isHighlighted = true,
             )
@@ -182,7 +190,7 @@ fun BottomInfoBar(
 
                 Text(
                   text = channel.displayName(language),
-                  style = MaterialTheme.typography.titleLarge,
+                  style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                   color = BroadcastTextPrimary,
                   fontWeight = FontWeight.Bold,
                   maxLines = 1,
@@ -351,11 +359,23 @@ fun BottomInfoBar(
             )
 
             BottomActionPill(
+              testTag = "open_channels_button",
+              iconPainter = painterResource(R.drawable.ic_playlist_play),
+              label = strings.actionChannels,
+              focusRequester = actionFocusRequesters.getOrNull(1),
+              onClick = {
+                onUserInteraction()
+                onOpenChannels()
+              },
+              onFocused = onUserInteraction,
+            )
+
+            BottomActionPill(
               testTag = "video_quality_button",
               iconPainter = painterResource(R.drawable.ic_high_quality),
               label = strings.actionQuality,
               isHighlighted = hasMultipleQualities,
-              focusRequester = actionFocusRequesters.getOrNull(1),
+              focusRequester = actionFocusRequesters.getOrNull(2),
               onClick = {
                 onUserInteraction()
                 onOpenQuality()
@@ -367,7 +387,7 @@ fun BottomInfoBar(
               testTag = "audio_track_button",
               iconPainter = painterResource(R.drawable.ic_audiotrack),
               label = strings.actionAudio,
-              focusRequester = actionFocusRequesters.getOrNull(2),
+              focusRequester = actionFocusRequesters.getOrNull(3),
               onClick = {
                 onUserInteraction()
                 onOpenAudio()
@@ -379,7 +399,7 @@ fun BottomInfoBar(
               testTag = "subtitles_track_button",
               iconPainter = painterResource(R.drawable.ic_subtitles),
               label = strings.actionSubtitles,
-              focusRequester = actionFocusRequesters.getOrNull(3),
+              focusRequester = actionFocusRequesters.getOrNull(4),
               onClick = {
                 onUserInteraction()
                 onOpenSubtitles()
@@ -391,7 +411,7 @@ fun BottomInfoBar(
               testTag = "stream_info_button",
               iconPainter = rememberVectorPainter(Icons.Rounded.Info),
               label = strings.actionInfo,
-              focusRequester = actionFocusRequesters.getOrNull(4),
+              focusRequester = actionFocusRequesters.getOrNull(5),
               onClick = {
                 onUserInteraction()
                 onOpenStreamInfo()
@@ -407,7 +427,7 @@ fun BottomInfoBar(
               label = strings.actionFavorite,
               isHighlighted = isFavorite,
               highlightTint = BroadcastAmber,
-              focusRequester = actionFocusRequesters.getOrNull(5),
+              focusRequester = actionFocusRequesters.getOrNull(6),
               onClick = {
                 onUserInteraction()
                 onToggleFavorite()
@@ -419,7 +439,7 @@ fun BottomInfoBar(
               testTag = "open_epg_button",
               iconPainter = painterResource(R.drawable.ic_calendar),
               label = strings.actionEpg,
-              focusRequester = actionFocusRequesters.getOrNull(6),
+              focusRequester = actionFocusRequesters.getOrNull(7),
               onClick = {
                 onUserInteraction()
                 onOpenEpg()
@@ -431,7 +451,7 @@ fun BottomInfoBar(
               testTag = "open_settings_button",
               iconPainter = rememberVectorPainter(Icons.Rounded.Settings),
               label = strings.actionSettings,
-              focusRequester = actionFocusRequesters.getOrNull(7),
+              focusRequester = actionFocusRequesters.getOrNull(8),
               onClick = {
                 onUserInteraction()
                 onOpenSettings()

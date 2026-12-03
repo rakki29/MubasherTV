@@ -8,7 +8,9 @@ import coil.memory.MemoryCache
 import com.example.config.AppConstants
 import com.example.network.DohProvider
 import com.example.network.DynamicDohDns
+import com.example.network.DynamicNetworkProxySelector
 import com.example.network.NetworkPreferences
+import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.network.PersistentSessionCookieJar
 import com.example.util.AppLogger
@@ -22,6 +24,7 @@ class App : Application(), ImageLoaderFactory {
 
   val sharedOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
+      .proxySelector(DynamicNetworkProxySelector)
       .dns(DynamicDohDns)
       .cookieJar(sessionCookieJar)
       .connectTimeout(10, TimeUnit.SECONDS)
@@ -261,11 +264,15 @@ class App : Application(), ImageLoaderFactory {
     super.onCreate()
     try {
       val prefs = getSharedPreferences(AppConstants.PREFS_NAME, MODE_PRIVATE)
+      val proxyMode = NetworkProxyMode.fromKey(prefs.getString(AppConstants.KEY_NETWORK_PROXY_MODE, null))
       NetworkRuntimeConfig.update(
         NetworkPreferences(
           dohProvider = DohProvider.fromKey(prefs.getString(AppConstants.KEY_DOH_PROVIDER, null)),
           hlsProxyUrl = prefs.getString(AppConstants.KEY_HLS_PROXY_URL, "").orEmpty(),
           proxyFranceTntOnly = prefs.getBoolean(AppConstants.KEY_PROXY_FRANCE_ONLY, true),
+          networkProxyMode = proxyMode,
+          networkProxyHost = prefs.getString(AppConstants.KEY_NETWORK_PROXY_HOST, "").orEmpty(),
+          networkProxyPort = prefs.getInt(AppConstants.KEY_NETWORK_PROXY_PORT, proxyMode.defaultPort),
         )
       )
       AppLogger.log("App.onCreate: fast startup initialized.")
@@ -280,6 +287,10 @@ class App : Application(), ImageLoaderFactory {
     } catch (t: Throwable) {
       AppLogger.logError("App.onCreate", t)
     }
+  }
+
+  fun evictConnections() {
+    runCatching { sharedOkHttpClient.connectionPool.evictAll() }
   }
 
   override fun newImageLoader(): ImageLoader {

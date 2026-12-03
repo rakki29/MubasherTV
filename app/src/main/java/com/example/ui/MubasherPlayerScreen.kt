@@ -3,10 +3,13 @@ package com.example.ui
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -26,12 +30,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -39,17 +41,24 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -94,7 +103,7 @@ fun MubasherPlayerScreen(
   val sidebarListState = rememberLazyListState()
   val sidebarActiveFocusRequester = remember { FocusRequester() }
   val drawerFocusRequester = remember { FocusRequester() }
-  val bottomActionFocusRequesters = remember { List(8) { FocusRequester() } }
+  val bottomActionFocusRequesters = remember { List(9) { FocusRequester() } }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -156,8 +165,35 @@ fun MubasherPlayerScreen(
               !state.isSettingsVisible &&
               !state.isDebugLogVisible &&
               !state.isExitConfirmVisible &&
-              state.activeDialog == OsdDialog.NONE
+              state.activeDialog == OsdDialog.NONE &&
+              state.playbackStatus !is PlaybackStatus.Error
           )
+          .pointerInput(
+            state.isSidebarVisible,
+            state.isEpgScreenVisible,
+            state.isSettingsVisible,
+            state.isDebugLogVisible,
+            state.activeDialog,
+          ) {
+            var accumulatedDragX = 0f
+            detectHorizontalDragGestures(
+              onDragStart = { accumulatedDragX = 0f },
+              onHorizontalDrag = { _, dragAmount -> accumulatedDragX += dragAmount },
+              onDragEnd = {
+                if (!state.isSettingsVisible &&
+                  !state.isEpgScreenVisible &&
+                  !state.isDebugLogVisible &&
+                  state.activeDialog == OsdDialog.NONE
+                ) {
+                  if (accumulatedDragX > 70f && !state.isSidebarVisible) {
+                    viewModel.openChannelSidebar()
+                  } else if (accumulatedDragX < -70f && state.isSidebarVisible) {
+                    viewModel.hideSidebarAndDrawer()
+                  }
+                }
+              },
+            )
+          }
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
@@ -215,6 +251,7 @@ fun MubasherPlayerScreen(
         state = state,
         onRetry = { viewModel.retryCurrentChannel() },
         onNextChannel = { viewModel.nextChannel() },
+        onOpenChannels = { viewModel.openChannelSidebar() },
         onOpenNetworkSettings = { viewModel.openSettingsScreen(SettingsTab.NETWORK) },
         modifier = Modifier.align(Alignment.Center),
       )
@@ -271,6 +308,7 @@ fun MubasherPlayerScreen(
         hasMultipleQualities = state.videoQualities.size > 1,
         actionFocusRequesters = bottomActionFocusRequesters,
         onTogglePlayPause = { viewModel.togglePlayPause() },
+        onOpenChannels = { viewModel.openChannelSidebar() },
         onOpenQuality = { viewModel.openDialog(OsdDialog.QUALITY) },
         onOpenAudio = { viewModel.openDialog(OsdDialog.AUDIO) },
         onOpenSubtitles = { viewModel.openDialog(OsdDialog.SUBTITLES) },
@@ -299,6 +337,7 @@ fun MubasherPlayerScreen(
         onCloseSidebar = { viewModel.hideSidebarAndDrawer() },
         onSelectPlaylist = { playlistId -> viewModel.switchPlaylist(playlistId) },
         onSelectCategory = { cat -> viewModel.selectCategory(cat) },
+        onOpenSettings = { viewModel.openSettingsScreen() },
         onUserInteraction = { viewModel.resetOsdTimers() },
         modifier = Modifier.align(Alignment.CenterStart),
       )
@@ -313,7 +352,7 @@ fun MubasherPlayerScreen(
         onClose = { viewModel.closeEpgScreen() },
       )
 
-      // 7. Comprehensive Settings Menu (Accessed via InfoBar Settings button)
+      // 7. Comprehensive Settings Menu (Accessed via InfoBar / Category Drawer / Error Card)
       SettingsScreenOverlay(
         visible = state.isSettingsVisible,
         state = state,
@@ -332,8 +371,8 @@ fun MubasherPlayerScreen(
         onDismissEditChannel = { viewModel.dismissEditingSettingsChannel() },
         onUpdateChannelUrl = { chId, url -> viewModel.updateChannelStreamUrl(chId, url) },
         onResetToDefault = { viewModel.resetToDefaultPlaylist() },
-        onUpdateNetworkPreferences = { doh, proxy, frOnly ->
-          viewModel.updateNetworkPreferences(doh, proxy, frOnly)
+        onUpdateNetworkPreferences = { doh, hlsProxy, frOnly, proxyMode, proxyHost, proxyPort ->
+          viewModel.updateNetworkPreferences(doh, hlsProxy, frOnly, proxyMode, proxyHost, proxyPort)
         },
         onClearHlsProxy = { viewModel.clearHlsProxy() },
         onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
@@ -407,6 +446,7 @@ private fun PlaybackStatusLayer(
   state: MubasherUiState,
   onRetry: () -> Unit,
   onNextChannel: () -> Unit,
+  onOpenChannels: () -> Unit,
   onOpenNetworkSettings: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -432,22 +472,42 @@ private fun PlaybackStatusLayer(
     }
 
     is PlaybackStatus.Error -> {
-      if (!state.isSidebarVisible &&
-        !state.isEpgScreenVisible &&
-        !state.isSettingsVisible &&
-        !state.isDebugLogVisible &&
-        !state.isExitConfirmVisible &&
-        state.activeDialog == OsdDialog.NONE
-      ) {
+      val showErrorCard =
+        !state.isSidebarVisible &&
+          !state.isEpgScreenVisible &&
+          !state.isSettingsVisible &&
+          !state.isDebugLogVisible &&
+          !state.isExitConfirmVisible &&
+          state.activeDialog == OsdDialog.NONE
+
+      if (showErrorCard) {
+        val retryFocusRequester = remember { FocusRequester() }
+
+        LaunchedEffect(
+          status,
+          channel?.id,
+          state.isSidebarVisible,
+          state.isEpgScreenVisible,
+          state.isSettingsVisible,
+          state.isDebugLogVisible,
+          state.isExitConfirmVisible,
+          state.activeDialog,
+        ) {
+          delay(24L)
+          runCatching { retryFocusRequester.requestFocus() }
+        }
+
         Column(
           modifier =
             modifier
-              .padding(24.dp)
+              .padding(20.dp)
+              .fillMaxWidth()
               .widthIn(max = 460.dp)
               .clip(RoundedCornerShape(18.dp))
               .background(BroadcastSurfaceGlass)
               .border(1.dp, BroadcastBorder, RoundedCornerShape(18.dp))
               .padding(20.dp)
+              .focusGroup()
               .testTag("error_status_card"),
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -493,61 +553,54 @@ private fun PlaybackStatusLayer(
           Spacer(modifier = Modifier.height(4.dp))
 
           Column(
+            modifier = Modifier.fillMaxWidth().focusGroup(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Row(
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Button(
+              ErrorActionButton(
+                label = strings.actionRetry,
+                iconPainter = rememberVectorPainter(Icons.Rounded.Refresh),
+                isPrimary = true,
+                focusRequester = retryFocusRequester,
                 onClick = onRetry,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("retry_stream_button"),
-              ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(
-                  text = strings.actionRetry,
-                  modifier = Modifier.padding(start = 6.dp),
-                )
-              }
+                testTag = "retry_stream_button",
+                modifier = Modifier.weight(1f),
+              )
 
-              OutlinedButton(
+              ErrorActionButton(
+                label = strings.actionNextChannel,
+                iconPainter = painterResource(R.drawable.ic_skip_next),
                 onClick = onNextChannel,
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("next_from_error_button"),
-              ) {
-                Icon(
-                  painter = painterResource(R.drawable.ic_skip_next),
-                  contentDescription = null,
-                  tint = BroadcastTextPrimary,
-                  modifier = Modifier.size(18.dp),
-                )
-                Text(
-                  text = strings.actionNextChannel,
-                  color = BroadcastTextPrimary,
-                  modifier = Modifier.padding(start = 4.dp),
-                )
-              }
+                testTag = "next_from_error_button",
+                modifier = Modifier.weight(1f),
+              )
             }
 
-            if (status.isGeoBlocked) {
-              OutlinedButton(
-                onClick = onOpenNetworkSettings,
-                modifier =
-                  Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("error_network_settings_button"),
-              ) {
-                Icon(
-                  painter = painterResource(R.drawable.ic_dns_network),
-                  contentDescription = null,
-                  tint = BroadcastTextPrimary,
-                  modifier = Modifier.size(18.dp),
-                )
-                Text(
-                  text = strings.actionOpenSettings,
-                  color = BroadcastTextPrimary,
-                  modifier = Modifier.padding(start = 6.dp),
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              ErrorActionButton(
+                label = strings.actionChannels,
+                iconPainter = painterResource(R.drawable.ic_playlist_play),
+                onClick = onOpenChannels,
+                testTag = "channels_from_error_button",
+                modifier = Modifier.weight(1f),
+              )
+
+              if (status.isGeoBlocked) {
+                ErrorActionButton(
+                  label = strings.actionOpenSettings,
+                  iconPainter = painterResource(R.drawable.ic_dns_network),
+                  onClick = onOpenNetworkSettings,
+                  testTag = "error_network_settings_button",
+                  modifier = Modifier.weight(1f),
                 )
               }
             }
@@ -558,6 +611,64 @@ private fun PlaybackStatusLayer(
 
     is PlaybackStatus.Idle,
     is PlaybackStatus.Playing -> Unit
+  }
+}
+
+@Composable
+private fun ErrorActionButton(
+  label: String,
+  iconPainter: Painter,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+  isPrimary: Boolean = false,
+  focusRequester: FocusRequester? = null,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(12.dp),
+    color =
+      when {
+        isFocused -> Color.White
+        isPrimary -> Color.White.copy(alpha = 0.88f)
+        else -> com.example.ui.theme.BroadcastSurfaceElevated
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused) 2.5.dp else 1.dp,
+        color = if (isFocused) Color.White else BroadcastBorder,
+      ),
+    modifier =
+      modifier
+        .minimumInteractiveComponentSize()
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .onFocusChanged { isFocused = it.isFocused }
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      val contentTint =
+        if (isFocused || isPrimary) Color(0xFF090A0D) else BroadcastTextPrimary
+      Icon(
+        painter = iconPainter,
+        contentDescription = null,
+        tint = contentTint,
+        modifier = Modifier.size(18.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = contentTint,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 6.dp),
+      )
+    }
   }
 }
 

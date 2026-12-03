@@ -14,13 +14,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -35,6 +38,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -106,6 +112,7 @@ fun ChannelSidebarPanel(
   onCloseSidebar: () -> Unit,
   onSelectPlaylist: (String) -> Unit,
   onSelectCategory: (String) -> Unit,
+  onOpenSettings: () -> Unit,
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -115,143 +122,340 @@ fun ChannelSidebarPanel(
   val language = LocalAppLanguage.current
   val displayedChannels = state.sidebarChannels
 
-  // Anchor physically on the LEFT side of the screen regardless of RTL/LTR locale,
-  // while preserving the user's selected language LayoutDirection inside rows/cards.
-  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Row(
-      modifier = modifier.fillMaxHeight(),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      // Secondary Playlist & Category Drawer (slides in behind/beside channel list on 2nd DPAD_LEFT)
-      AnimatedVisibility(
-        visible = drawerVisible,
-        enter = slideInHorizontally(tween(110), initialOffsetX = { -it }) + fadeIn(tween(110)),
-        exit = slideOutHorizontally(tween(90), targetOffsetX = { -it }) + fadeOut(tween(90)),
-        modifier = Modifier.fillMaxHeight(),
-      ) {
+  BoxWithConstraints(modifier = modifier.fillMaxHeight()) {
+    val isCompactPhone = maxWidth < 600.dp
+
+    // Anchor physically on the LEFT side of the screen regardless of RTL/LTR locale,
+    // while preserving the user's selected language LayoutDirection inside rows/cards.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      if (isCompactPhone) {
+        // On compact phones, toggle cleanly between Drawer and Channel List instead of overflowing side-by-side
+        val compactPanelWidth = (maxWidth * 0.86f).coerceIn(260.dp, 360.dp)
         CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
-          PlaylistCategoryDrawer(
-            playlists = state.playlistSources,
-            activePlaylistId = state.activePlaylistId,
-            categories = state.availableCategories,
-            selectedCategory = state.selectedCategory,
-            drawerFocusRequester = drawerFocusRequester,
-            channelListFocusRequester = activeChannelFocusRequester,
-            onSelectPlaylist = onSelectPlaylist,
-            onSelectCategory = onSelectCategory,
-            onStepBackToChannels = onStepBackToChannels,
-            onUserInteraction = onUserInteraction,
-          )
+          if (drawerVisible) {
+            PlaylistCategoryDrawer(
+              playlists = state.playlistSources,
+              activePlaylistId = state.activePlaylistId,
+              categories = state.availableCategories,
+              selectedCategory = state.selectedCategory,
+              drawerFocusRequester = drawerFocusRequester,
+              channelListFocusRequester = activeChannelFocusRequester,
+              showCompactBackButton = true,
+              onSelectPlaylist = onSelectPlaylist,
+              onSelectCategory = onSelectCategory,
+              onStepBackToChannels = onStepBackToChannels,
+              onOpenSettings = onOpenSettings,
+              onUserInteraction = onUserInteraction,
+              modifier = Modifier.widthIn(min = compactPanelWidth, max = compactPanelWidth),
+            )
+          } else {
+            ChannelListColumn(
+              displayedChannels = displayedChannels,
+              state = state,
+              listState = listState,
+              activeChannelFocusRequester = activeChannelFocusRequester,
+              programTitleProvider = programTitleProvider,
+              showCompactHeader = true,
+              onSelectChannelId = onSelectChannelId,
+              onSecondDpadLeft = onSecondDpadLeft,
+              onCloseSidebar = onCloseSidebar,
+              onSelectCategory = onSelectCategory,
+              onOpenSettings = onOpenSettings,
+              onUserInteraction = onUserInteraction,
+              modifier = Modifier.widthIn(min = compactPanelWidth, max = compactPanelWidth),
+            )
+          }
         }
-      }
-
-      // Clean Primary Vertical Channel List (1st DPAD_LEFT)
-      // Strictly clean: ONLY Channel Logo, Channel Name, and Current Program underneath.
-      CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
-        Column(
-          modifier =
-            Modifier
-              .widthIn(min = 280.dp, max = 340.dp)
-              .fillMaxHeight()
-              .background(BroadcastSurfaceGlass)
-              .border(1.dp, BroadcastBorder)
-              .windowInsetsPadding(WindowInsets.safeDrawing)
-              .padding(horizontal = 10.dp, vertical = 12.dp)
-              .focusGroup()
-              .testTag("channel_sidebar_panel"),
+      } else {
+        Row(
+          modifier = Modifier.fillMaxHeight(),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          val activeId = state.currentChannel?.id
-          val hasActiveInList =
-            remember(displayedChannels, activeId) {
-              activeId != null && displayedChannels.any { it.id == activeId }
-            }
-          val firstChannelFocusRequester = remember { FocusRequester() }
-          val lastChannelFocusRequester = remember { FocusRequester() }
-          val wrapScope = rememberCoroutineScope()
-
-          if (displayedChannels.isEmpty()) {
-            Box(
-              modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              Text(
-                text = strings.favoritesCategory,
-                style = MaterialTheme.typography.bodyMedium,
-                color = BroadcastTextSecondary,
+          // Secondary Playlist & Category Drawer (slides in behind/beside channel list on 2nd DPAD_LEFT)
+          AnimatedVisibility(
+            visible = drawerVisible,
+            enter = slideInHorizontally(tween(110), initialOffsetX = { -it }) + fadeIn(tween(110)),
+            exit = slideOutHorizontally(tween(90), targetOffsetX = { -it }) + fadeOut(tween(90)),
+            modifier = Modifier.fillMaxHeight(),
+          ) {
+            CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
+              PlaylistCategoryDrawer(
+                playlists = state.playlistSources,
+                activePlaylistId = state.activePlaylistId,
+                categories = state.availableCategories,
+                selectedCategory = state.selectedCategory,
+                drawerFocusRequester = drawerFocusRequester,
+                channelListFocusRequester = activeChannelFocusRequester,
+                showCompactBackButton = false,
+                onSelectPlaylist = onSelectPlaylist,
+                onSelectCategory = onSelectCategory,
+                onStepBackToChannels = onStepBackToChannels,
+                onOpenSettings = onOpenSettings,
+                onUserInteraction = onUserInteraction,
               )
             }
-          } else {
-            @OptIn(ExperimentalFoundationApi::class)
-            CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
-              LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f),
-              ) {
-                itemsIndexed(
-                  items = displayedChannels,
-                  key = { _, ch -> ch.id },
-                ) { index, channel ->
-                  val isSelected = channel.id == activeId
-                  val isAnchor = if (hasActiveInList) isSelected else index == 0
-                  val isFirst = index == 0
-                  val isLast = index == displayedChannels.lastIndex
-                  CleanNexTvChannelRow(
-                    channelName = channel.displayName(language),
-                    logoUrl = channel.logoUrl,
-                    programTitle = programTitleProvider(channel),
-                    isSelected = isSelected,
-                    focusRequester = if (isAnchor) activeChannelFocusRequester else null,
-                    firstFocusRequester = if (isFirst) firstChannelFocusRequester else null,
-                    lastFocusRequester = if (isLast) lastChannelFocusRequester else null,
-                    onWrapUpToLast =
-                      if (isFirst && displayedChannels.size > 1) {
-                        {
-                          wrapScope.launch {
-                            listState.scrollToItem(displayedChannels.lastIndex)
-                            withFrameNanos { }
-                            delay(16L)
-                            runCatching { lastChannelFocusRequester.requestFocus() }
-                          }
-                        }
-                      } else {
-                        null
-                      },
-                    onWrapDownToFirst =
-                      if (isLast && displayedChannels.size > 1) {
-                        {
-                          wrapScope.launch {
-                            listState.scrollToItem(0)
-                            withFrameNanos { }
-                            delay(16L)
-                            runCatching { firstChannelFocusRequester.requestFocus() }
-                          }
-                        }
-                      } else {
-                        null
-                      },
-                    onClick = {
-                      onUserInteraction()
-                      onSelectChannelId(channel.id)
-                    },
-                    onSecondLeft = {
-                      onUserInteraction()
-                      onSecondDpadLeft()
-                    },
-                    onCloseRight = onCloseSidebar,
-                    onFocused = onUserInteraction,
-                    testTag = "sidebar_channel_${channel.id}",
-                  )
-                }
-              }
-            }
+          }
+
+          // Clean Primary Vertical Channel List (1st DPAD_LEFT)
+          CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
+            ChannelListColumn(
+              displayedChannels = displayedChannels,
+              state = state,
+              listState = listState,
+              activeChannelFocusRequester = activeChannelFocusRequester,
+              programTitleProvider = programTitleProvider,
+              showCompactHeader = false,
+              onSelectChannelId = onSelectChannelId,
+              onSecondDpadLeft = onSecondDpadLeft,
+              onCloseSidebar = onCloseSidebar,
+              onSelectCategory = onSelectCategory,
+              onOpenSettings = onOpenSettings,
+              onUserInteraction = onUserInteraction,
+              modifier = Modifier.widthIn(min = 280.dp, max = 340.dp),
+            )
           }
         }
       }
     }
   }
 }
+
+@Composable
+private fun ChannelListColumn(
+  displayedChannels: List<Channel>,
+  state: MubasherUiState,
+  listState: LazyListState,
+  activeChannelFocusRequester: FocusRequester,
+  programTitleProvider: (Channel) -> String,
+  showCompactHeader: Boolean,
+  onSelectChannelId: (String) -> Unit,
+  onSecondDpadLeft: () -> Unit,
+  onCloseSidebar: () -> Unit,
+  onSelectCategory: (String) -> Unit,
+  onOpenSettings: () -> Unit,
+  onUserInteraction: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
+
+  Column(
+    modifier =
+      modifier
+        .fillMaxHeight()
+        .background(BroadcastSurfaceGlass)
+        .border(1.dp, BroadcastBorder)
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .padding(horizontal = 10.dp, vertical = 12.dp)
+        .focusGroup()
+        .testTag("channel_sidebar_panel"),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    if (showCompactHeader) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Surface(
+          onClick = {
+            onUserInteraction()
+            onSecondDpadLeft()
+          },
+          shape = RoundedCornerShape(10.dp),
+          color = BroadcastSurfaceElevated,
+          border = BorderStroke(1.dp, BroadcastBorder),
+          modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("mobile_open_drawer_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Menu,
+              contentDescription = strings.categoriesHeader,
+              tint = Color.White,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = categoryLabel(state.selectedCategory, strings),
+              style = MaterialTheme.typography.labelMedium,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Surface(
+          onClick = {
+            onUserInteraction()
+            onOpenSettings()
+          },
+          shape = RoundedCornerShape(10.dp),
+          color = BroadcastSurfaceElevated,
+          border = BorderStroke(1.dp, BroadcastBorder),
+          modifier = Modifier.minimumInteractiveComponentSize().size(44.dp).testTag("sidebar_settings_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Icon(
+              imageVector = Icons.Rounded.Settings,
+              contentDescription = strings.actionSettings,
+              tint = Color.White,
+              modifier = Modifier.size(19.dp),
+            )
+          }
+        }
+
+        Surface(
+          onClick = onCloseSidebar,
+          shape = RoundedCornerShape(10.dp),
+          color = BroadcastSurfaceElevated,
+          border = BorderStroke(1.dp, BroadcastBorder),
+          modifier = Modifier.minimumInteractiveComponentSize().size(44.dp).testTag("sidebar_close_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = strings.actionClose,
+              tint = Color.White,
+              modifier = Modifier.size(19.dp),
+            )
+          }
+        }
+      }
+
+      // Quick one-tap category chips on mobile touch screens
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        state.availableCategories.forEach { category ->
+          val isSelected = category == state.selectedCategory
+          Surface(
+            onClick = {
+              onUserInteraction()
+              onSelectCategory(category)
+            },
+            shape = RoundedCornerShape(50),
+            color = if (isSelected) Color.White else BroadcastSurfaceElevated,
+            border = BorderStroke(1.dp, if (isSelected) Color.White else BroadcastBorder),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("mobile_chip_$category"),
+          ) {
+            Text(
+              text = categoryLabel(category, strings),
+              style = MaterialTheme.typography.labelSmall,
+              color = if (isSelected) Color(0xFF090A0D) else BroadcastTextPrimary,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+              maxLines = 1,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+          }
+        }
+      }
+    }
+
+    val activeId = state.currentChannel?.id
+    val hasActiveInList =
+      remember(displayedChannels, activeId) {
+        activeId != null && displayedChannels.any { it.id == activeId }
+      }
+    val firstChannelFocusRequester = remember { FocusRequester() }
+    val lastChannelFocusRequester = remember { FocusRequester() }
+    val wrapScope = rememberCoroutineScope()
+
+    if (displayedChannels.isEmpty()) {
+      Box(
+        modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = strings.favoritesCategory,
+          style = MaterialTheme.typography.bodyMedium,
+          color = BroadcastTextSecondary,
+        )
+      }
+    } else {
+      @OptIn(ExperimentalFoundationApi::class)
+      CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
+        LazyColumn(
+          state = listState,
+          contentPadding = PaddingValues(vertical = 4.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth().weight(1f),
+        ) {
+          itemsIndexed(
+            items = displayedChannels,
+            key = { _, ch -> ch.id },
+          ) { index, channel ->
+            val isSelected = channel.id == activeId
+            val isAnchor = if (hasActiveInList) isSelected else index == 0
+            val isFirst = index == 0
+            val isLast = index == displayedChannels.lastIndex
+            CleanNexTvChannelRow(
+              channelName = channel.displayName(language),
+              logoUrl = channel.logoUrl,
+              programTitle = programTitleProvider(channel),
+              isSelected = isSelected,
+              focusRequester = if (isAnchor) activeChannelFocusRequester else null,
+              firstFocusRequester = if (isFirst) firstChannelFocusRequester else null,
+              lastFocusRequester = if (isLast) lastChannelFocusRequester else null,
+              onWrapUpToLast =
+                if (isFirst && displayedChannels.size > 1) {
+                  {
+                    wrapScope.launch {
+                      listState.scrollToItem(displayedChannels.lastIndex)
+                      withFrameNanos { }
+                      delay(16L)
+                      runCatching { lastChannelFocusRequester.requestFocus() }
+                    }
+                  }
+                } else {
+                  null
+                },
+              onWrapDownToFirst =
+                if (isLast && displayedChannels.size > 1) {
+                  {
+                    wrapScope.launch {
+                      listState.scrollToItem(0)
+                      withFrameNanos { }
+                      delay(16L)
+                      runCatching { firstChannelFocusRequester.requestFocus() }
+                    }
+                  }
+                } else {
+                  null
+                },
+              onClick = {
+                onUserInteraction()
+                onSelectChannelId(channel.id)
+              },
+              onSecondLeft = {
+                onUserInteraction()
+                onSecondDpadLeft()
+              },
+              onCloseRight = onCloseSidebar,
+              onFocused = onUserInteraction,
+              testTag = "sidebar_channel_${channel.id}",
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+private fun categoryLabel(category: String, strings: com.example.i18n.AppStrings): String =
+  when (category) {
+    CategoryKeys.ALL -> strings.allChannelsCategory
+    CategoryKeys.FAVORITES -> strings.favoritesCategory
+    CategoryKeys.NEWS -> strings.newsCategory
+    CategoryKeys.SNRT_MAROC -> strings.snrtMarocCategory
+    CategoryKeys.FRANCE_TNT -> strings.franceTntCategory
+    else -> category
+  }
 
 @Composable
 private fun CleanNexTvChannelRow(
@@ -388,16 +592,19 @@ private fun PlaylistCategoryDrawer(
   selectedCategory: String,
   drawerFocusRequester: FocusRequester,
   channelListFocusRequester: FocusRequester,
+  showCompactBackButton: Boolean,
   onSelectPlaylist: (String) -> Unit,
   onSelectCategory: (String) -> Unit,
   onStepBackToChannels: () -> Unit,
+  onOpenSettings: () -> Unit,
   onUserInteraction: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val strings = LocalAppStrings.current
 
   Column(
     modifier =
-      Modifier
+      modifier
         .widthIn(min = 230.dp, max = 275.dp)
         .fillMaxHeight()
         .background(Color(0xF5090A0D))
@@ -409,6 +616,38 @@ private fun PlaylistCategoryDrawer(
         .testTag("playlist_category_drawer"),
     verticalArrangement = Arrangement.spacedBy(7.dp),
   ) {
+    if (showCompactBackButton) {
+      Surface(
+        onClick = {
+          onUserInteraction()
+          onStepBackToChannels()
+        },
+        shape = RoundedCornerShape(10.dp),
+        color = BroadcastSurfaceElevated,
+        border = BorderStroke(1.dp, BroadcastBorder),
+        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("drawer_back_to_channels_button"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = strings.actionChannels,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+          )
+          Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = strings.actionClose,
+            tint = BroadcastTextSecondary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+    }
+
     Text(
       text = strings.customPlaylistsHeader,
       style = MaterialTheme.typography.labelMedium,
@@ -450,15 +689,7 @@ private fun PlaylistCategoryDrawer(
 
     categories.forEach { category ->
       val isSelected = category == selectedCategory
-      val label =
-        when (category) {
-          CategoryKeys.ALL -> strings.allChannelsCategory
-          CategoryKeys.FAVORITES -> strings.favoritesCategory
-          CategoryKeys.NEWS -> strings.newsCategory
-          CategoryKeys.SNRT_MAROC -> strings.snrtMarocCategory
-          CategoryKeys.FRANCE_TNT -> strings.franceTntCategory
-          else -> category
-        }
+      val label = categoryLabel(category, strings)
       DrawerItemRow(
         label = label,
         isSelected = isSelected,
@@ -478,12 +709,36 @@ private fun PlaylistCategoryDrawer(
       )
     }
 
-    Text(
-      text = strings.drawerHint,
-      style = MaterialTheme.typography.labelSmall,
-      color = BroadcastTextSecondary,
-      modifier = Modifier.padding(top = 6.dp, start = 6.dp, end = 6.dp),
+    HorizontalDivider(
+      color = BroadcastBorder,
+      modifier = Modifier.padding(vertical = 6.dp),
     )
+
+    // Settings item directly below Categories for quick remote and touch access
+    DrawerItemRow(
+      label = strings.actionSettings,
+      isSelected = false,
+      iconPainter = rememberVectorPainter(Icons.Rounded.Settings),
+      iconTint = Color.White,
+      focusRequester = null,
+      channelListFocusRequester = channelListFocusRequester,
+      onStepRight = onStepBackToChannels,
+      onClick = {
+        onUserInteraction()
+        onOpenSettings()
+      },
+      onFocused = onUserInteraction,
+      testTag = "drawer_settings_button",
+    )
+
+    if (!showCompactBackButton) {
+      Text(
+        text = strings.drawerHint,
+        style = MaterialTheme.typography.labelSmall,
+        color = BroadcastTextSecondary,
+        modifier = Modifier.padding(top = 6.dp, start = 6.dp, end = 6.dp),
+      )
+    }
   }
 }
 
