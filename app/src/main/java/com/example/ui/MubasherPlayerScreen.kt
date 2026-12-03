@@ -70,6 +70,7 @@ import com.example.ui.components.EpgScreenOverlay
 import com.example.ui.components.ExitConfirmDialog
 import com.example.ui.components.PlayerDialogsOverlay
 import com.example.ui.components.SettingsScreenOverlay
+import com.example.ui.components.SettingsTab
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
@@ -214,6 +215,7 @@ fun MubasherPlayerScreen(
         state = state,
         onRetry = { viewModel.retryCurrentChannel() },
         onNextChannel = { viewModel.nextChannel() },
+        onOpenNetworkSettings = { viewModel.openSettingsScreen(SettingsTab.NETWORK) },
         modifier = Modifier.align(Alignment.Center),
       )
 
@@ -330,6 +332,10 @@ fun MubasherPlayerScreen(
         onDismissEditChannel = { viewModel.dismissEditingSettingsChannel() },
         onUpdateChannelUrl = { chId, url -> viewModel.updateChannelStreamUrl(chId, url) },
         onResetToDefault = { viewModel.resetToDefaultPlaylist() },
+        onUpdateNetworkPreferences = { doh, proxy, frOnly ->
+          viewModel.updateNetworkPreferences(doh, proxy, frOnly)
+        },
+        onClearHlsProxy = { viewModel.clearHlsProxy() },
         onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
         onUpdateOkAction = { action -> viewModel.updateOkAction(action) },
         onUpdateOsdTimeout = { sec -> viewModel.updateOsdTimeout(sec) },
@@ -401,6 +407,7 @@ private fun PlaybackStatusLayer(
   state: MubasherUiState,
   onRetry: () -> Unit,
   onNextChannel: () -> Unit,
+  onOpenNetworkSettings: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalAppStrings.current
@@ -436,7 +443,7 @@ private fun PlaybackStatusLayer(
           modifier =
             modifier
               .padding(24.dp)
-              .widthIn(max = 440.dp)
+              .widthIn(max = 460.dp)
               .clip(RoundedCornerShape(18.dp))
               .background(BroadcastSurfaceGlass)
               .border(1.dp, BroadcastBorder, RoundedCornerShape(18.dp))
@@ -469,13 +476,15 @@ private fun PlaybackStatusLayer(
           }
 
           Text(
-            text = strings.errorTitle,
+            text = if (status.isGeoBlocked) strings.geoBlockedErrorTitle else strings.errorTitle,
             style = MaterialTheme.typography.titleMedium,
             color = Color.White,
             textAlign = TextAlign.Center,
           )
           Text(
-            text = status.message.ifBlank { strings.errorSubtitle },
+            text =
+              if (status.isGeoBlocked) strings.geoBlockedErrorSubtitle
+              else status.message.ifBlank { strings.errorSubtitle },
             style = MaterialTheme.typography.bodyMedium,
             color = BroadcastTextSecondary,
             textAlign = TextAlign.Center,
@@ -483,37 +492,64 @@ private fun PlaybackStatusLayer(
 
           Spacer(modifier = Modifier.height(4.dp))
 
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Button(
-              onClick = onRetry,
-              colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("retry_stream_button"),
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-              Text(
-                text = strings.actionRetry,
-                modifier = Modifier.padding(start = 6.dp),
-              )
+              Button(
+                onClick = onRetry,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("retry_stream_button"),
+              ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                  text = strings.actionRetry,
+                  modifier = Modifier.padding(start = 6.dp),
+                )
+              }
+
+              OutlinedButton(
+                onClick = onNextChannel,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("next_from_error_button"),
+              ) {
+                Icon(
+                  painter = painterResource(R.drawable.ic_skip_next),
+                  contentDescription = null,
+                  tint = BroadcastTextPrimary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = strings.actionNextChannel,
+                  color = BroadcastTextPrimary,
+                  modifier = Modifier.padding(start = 4.dp),
+                )
+              }
             }
 
-            OutlinedButton(
-              onClick = onNextChannel,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("next_from_error_button"),
-            ) {
-              Icon(
-                painter = painterResource(R.drawable.ic_skip_next),
-                contentDescription = null,
-                tint = BroadcastTextPrimary,
-                modifier = Modifier.size(18.dp),
-              )
-              Text(
-                text = strings.actionNextChannel,
-                color = BroadcastTextPrimary,
-                modifier = Modifier.padding(start = 4.dp),
-              )
+            if (status.isGeoBlocked) {
+              OutlinedButton(
+                onClick = onOpenNetworkSettings,
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("error_network_settings_button"),
+              ) {
+                Icon(
+                  painter = painterResource(R.drawable.ic_dns_network),
+                  contentDescription = null,
+                  tint = BroadcastTextPrimary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = strings.actionOpenSettings,
+                  color = BroadcastTextPrimary,
+                  modifier = Modifier.padding(start = 6.dp),
+                )
+              }
             }
           }
         }

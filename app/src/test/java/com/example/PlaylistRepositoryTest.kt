@@ -16,18 +16,19 @@ import org.robolectric.annotation.Config
 class PlaylistRepositoryTest {
 
   @Test
-  fun `loads all 29 bundled direct channels across categories`() = runTest {
+  fun `loads all 35 bundled direct channels across categories`() = runTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = PlaylistRepository(context)
     val playlist = repo.loadCachedOrBundledPlaylist()
 
-    assertEquals(29, playlist.channels.size)
+    assertEquals(35, playlist.channels.size)
     assertEquals("aljazeera_ar", playlist.channels[0].id)
     assertEquals("الجزيرة", playlist.channels[0].nameAr)
     assertEquals("snrt_al_aoula", playlist.channels[10].id)
     assertEquals("ma_2m", playlist.channels[17].id)
     assertEquals("fr_france24", playlist.channels[19].id)
     assertEquals("fr_euronews", playlist.channels[28].id)
+    assertEquals("fr_france5", playlist.channels[34].id)
   }
 
   @Test

@@ -18,8 +18,14 @@ import com.example.model.PlaylistSource
 import com.example.model.RemotePreferences
 import com.example.model.StreamTelemetry
 import com.example.model.VideoQualityOption
+import com.example.network.DohProvider
+import com.example.network.DynamicDohDns
+import com.example.network.NetworkPreferences
+import com.example.network.NetworkRuntimeConfig
+import com.example.player.FranceTntStreamResolver
 import com.example.player.MubasherPlayerManager
 import com.example.player.PlaybackStatus
+import com.example.ui.components.SettingsTab
 import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,6 +68,7 @@ object CategoryKeys {
 data class MubasherUiState(
   val language: AppLanguage = AppLanguage.ENGLISH,
   val remotePreferences: RemotePreferences = RemotePreferences(),
+  val networkPreferences: NetworkPreferences = NetworkPreferences(),
   val playlistSources: List<PlaylistSource> = emptyList(),
   val activePlaylistId: String = AppConstants.DEFAULT_PLAYLIST_ID,
   val activePlaylistUrl: String = AppConstants.DEFAULT_PLAYLIST_URL,
@@ -83,6 +90,7 @@ data class MubasherUiState(
   val isBottomBarVisible: Boolean = true,
   val isEpgScreenVisible: Boolean = false,
   val isSettingsVisible: Boolean = false,
+  val settingsInitialTab: SettingsTab = SettingsTab.LANGUAGE,
   val editingSettingsChannel: Channel? = null,
   val activeDialog: OsdDialog = OsdDialog.NONE,
   val isExitConfirmVisible: Boolean = false,
@@ -237,6 +245,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           it.copy(
             language = snapshot.language,
             remotePreferences = snapshot.remotePreferences,
+            networkPreferences = snapshot.networkPreferences,
             playlistSources = snapshot.playlistSources,
             activePlaylistId = snapshot.activeSource.id,
             activePlaylistUrl = snapshot.activeSource.url,
@@ -482,6 +491,49 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     resetOsdTimers()
   }
 
+  // --- Network Settings (DoH & Cloudflare HLS Proxy) ---
+
+  fun updateNetworkPreferences(
+    dohProvider: DohProvider,
+    hlsProxyUrl: String,
+    proxyFranceTntOnly: Boolean,
+  ): Boolean {
+    val cleanProxy = hlsProxyUrl.trim()
+    val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+    if (!NetworkRuntimeConfig.isValidProxyTemplate(cleanProxy)) {
+      showSafeToast(strings.toastInvalidUrl)
+      return false
+    }
+    val updated =
+      NetworkPreferences(
+        dohProvider = dohProvider,
+        hlsProxyUrl = cleanProxy,
+        proxyFranceTntOnly = proxyFranceTntOnly,
+      )
+    repository.saveNetworkPreferences(updated)
+    DynamicDohDns.clearCache()
+    (appContext as? App)?.sessionCookieJar?.clear()
+    FranceTntStreamResolver.clearAllCache()
+    _uiState.update { it.copy(networkPreferences = updated) }
+    showSafeToast(strings.toastNetworkSaved)
+
+    if (_uiState.value.playbackStatus is PlaybackStatus.Error) {
+      playerManager.retryCurrent()
+    }
+    return true
+  }
+
+  fun clearHlsProxy() {
+    val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+    val updated = _uiState.value.networkPreferences.copy(hlsProxyUrl = "")
+    repository.saveNetworkPreferences(updated)
+    DynamicDohDns.clearCache()
+    (appContext as? App)?.sessionCookieJar?.clear()
+    FranceTntStreamResolver.clearAllCache()
+    _uiState.update { it.copy(networkPreferences = updated) }
+    showSafeToast(strings.toastProxyCleared)
+  }
+
   // --- Playlist Management ---
 
   fun switchPlaylist(playlistId: String) {
@@ -695,6 +747,26 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       val channels = st.channels
       if (index !in channels.indices) return
       val channel = channels[index]
+
+      if (shouldReuseActivePlayback(st.currentChannel?.id, channel.id, st.playbackStatus)) {
+        _uiState.update {
+          it.copy(
+            isSidebarVisible = if (closeMenus) false else it.isSidebarVisible,
+            isPlaylistDrawerVisible = if (closeMenus) false else it.isPlaylistDrawerVisible,
+            isEpgScreenVisible = if (closeMenus) false else it.isEpgScreenVisible,
+            isBottomBarVisible = true,
+            activeDialog = OsdDialog.NONE,
+            focusRequestTarget =
+              if (closeMenus) OsdFocusTarget.NONE else it.focusRequestTarget,
+          )
+        }
+        scheduleBottomBarAutoHide()
+        if (!closeMenus && _uiState.value.isSidebarVisible) {
+          scheduleSidebarAutoHide()
+        }
+        return
+      }
+
       val chEpg = computeChannelEpg(channel, st.epgMap, st.language)
       repository.saveLastChannelId(channel.id)
       _uiState.update {
@@ -838,12 +910,13 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun openSettingsScreen() {
+  fun openSettingsScreen(initialTab: SettingsTab = SettingsTab.LANGUAGE) {
     sidebarHideJob?.cancel()
     bottomBarHideJob?.cancel()
     _uiState.update {
       it.copy(
         isSettingsVisible = true,
+        settingsInitialTab = initialTab,
         editingSettingsChannel = null,
         isSidebarVisible = false,
         isPlaylistDrawerVisible = false,
@@ -1072,5 +1145,20 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   override fun onCleared() {
     super.onCleared()
     playerManager.release()
+  }
+
+  companion object {
+    fun shouldReuseActivePlayback(
+      currentChannelId: String?,
+      targetChannelId: String,
+      status: PlaybackStatus,
+    ): Boolean {
+      if (currentChannelId.isNullOrBlank() || currentChannelId != targetChannelId) {
+        return false
+      }
+      return status is PlaybackStatus.Playing ||
+        status is PlaybackStatus.Buffering ||
+        status is PlaybackStatus.Reconnecting
+    }
   }
 }

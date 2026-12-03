@@ -30,6 +30,9 @@ object AppConstants {
   const val KEY_DPAD_UPDOWN_MODE = "dpad_updown_mode"
   const val KEY_OK_BUTTON_ACTION = "ok_button_action"
   const val KEY_OSD_TIMEOUT_SECONDS = "osd_timeout_seconds"
+  const val KEY_DOH_PROVIDER = "network_doh_provider"
+  const val KEY_HLS_PROXY_URL = "network_hls_proxy_url"
+  const val KEY_PROXY_FRANCE_ONLY = "network_proxy_france_only"
 
   const val STREAM_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

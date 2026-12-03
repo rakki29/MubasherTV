@@ -49,10 +49,18 @@ def referer_for_url(url: str) -> str | None:
         return "https://www.arte.tv/"
     if "canalplus-cdn.net" in lower:
         return "https://www.cnews.fr/"
-    if "ftven.fr" in lower:
-        return "https://www.francetvinfo.fr/"
+    if "ftven.fr" in lower or "francetv" in lower:
+        return "https://www.france.tv/"
     if "alteox.app" in lower:
         return "https://fr.euronews.com/"
+    if "dailymotion" in lower or "dmxleo" in lower or "dmcdn" in lower:
+        return "https://www.dailymotion.com/"
+    if "live-kto" in lower:
+        return "https://www.ktotv.com/"
+    if "lequipe" in lower:
+        return "https://www.lequipe.fr/"
+    if "bfm" in lower:
+        return "https://www.bfmtv.com/"
     return None
 
 

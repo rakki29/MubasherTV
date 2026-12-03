@@ -39,6 +39,12 @@ object FranceTntStreamResolver {
   const val KEY_LCP = "fr_lcp"
   const val KEY_PUBLIC_SENAT = "fr_publicsenat"
   const val KEY_EURONEWS_FR = "fr_euronews"
+  const val KEY_BFM_BUSINESS = "fr_bfmbusiness"
+  const val KEY_KTO = "fr_kto"
+  const val KEY_LEQUIPE = "fr_lequipe"
+  const val KEY_FRANCE2 = "fr_france2"
+  const val KEY_FRANCE3 = "fr_france3"
+  const val KEY_FRANCE5 = "fr_france5"
 
   const val CANONICAL_FRANCE24_FR_PRIMARY =
     "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8"
@@ -48,7 +54,7 @@ object FranceTntStreamResolver {
   const val CANONICAL_ARTE_FR_PRIMARY =
     "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8"
   const val CANONICAL_ARTE_FR_BACKUP =
-    "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8"
+    "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master.m3u8"
   const val ARTE_FR_PLAYER_CONFIG_API = "https://api.arte.tv/api/player/v2/config/fr/LIVE"
 
   const val CANONICAL_TV5_FBS_PRIMARY =
@@ -68,13 +74,26 @@ object FranceTntStreamResolver {
   const val CANONICAL_CNEWS_PRIMARY =
     "https://hls-m010.live-lv3.canalplus-cdn.net/live/disk/cnews-clair-hd/ios-v3-hd-clair/cnews-clair-hd.m3u8"
   const val CANONICAL_LCP_PRIMARY =
-    "https://lcp.fr/"
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lcp/lcp-dm.m3u8"
   const val CANONICAL_PUBLIC_SENAT_PRIMARY =
-    "https://www.publicsenat.fr/direct"
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/publicsenat/publicsenat-dm.m3u8"
   const val CANONICAL_EURONEWS_FR_PRIMARY =
     "https://euronews.alteox.app/hls/fr_stream.m3u8"
+  const val CANONICAL_BFM_BUSINESS_PRIMARY =
+    "https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE\$BFM_BUSINESS/index.m3u8"
+  const val CANONICAL_KTO_PRIMARY =
+    "https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8"
+  const val CANONICAL_LEQUIPE_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lequipe/lequipe-dm.m3u8"
+  const val CANONICAL_FRANCE2_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8"
+  const val CANONICAL_FRANCE3_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8"
+  const val CANONICAL_FRANCE5_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8"
 
   const val IPTV_ORG_FR_M3U_URL = "https://iptv-org.github.io/iptv/countries/fr.m3u"
+  const val IPTV_ORG_FRA_M3U_URL = "https://iptv-org.github.io/iptv/languages/fra.m3u"
   private const val ACCEPT_LANGUAGE_FR = "fr-FR,fr;q=0.9,en-US;q=0.7,en;q=0.6"
   private const val RESOLVED_CACHE_TTL_MS = 10L * 60L * 1000L
   private const val M3U_CACHE_TTL_MS = 15L * 60L * 1000L
@@ -109,13 +128,13 @@ object FranceTntStreamResolver {
       ChannelSpec(
         key = KEY_ARTE_FR,
         pageUrls = listOf("https://www.arte.tv/fr/direct/"),
-        dailymotionProfiles = emptyList(),
+        dailymotionProfiles = listOf("ARTE"),
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
           CANONICAL_ARTE_FR_PRIMARY,
-          "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master.m3u8",
-          "https://artesimulcast.akamaized.net/hls/live/2031003-b/artelive_fr/master_v720.m3u8",
           CANONICAL_ARTE_FR_BACKUP,
+          "https://artesimulcast.akamaized.net/hls/live/2031003-b/artelive_fr/master_v720.m3u8",
+          "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8",
           "https://artelive-fr.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8",
         ),
         referer = "https://www.arte.tv/",
@@ -177,7 +196,7 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://lcp.fr/", "https://lcp.fr/direct"),
         dailymotionProfiles = listOf("LCP"),
         dailymotionIds = listOf("x7b2p4f", "x8v4d9v"),
-        staticCandidates = emptyList(),
+        staticCandidates = listOf(CANONICAL_LCP_PRIMARY),
         referer = "https://lcp.fr/",
         isFastStaticCdn = false,
       ),
@@ -185,8 +204,8 @@ object FranceTntStreamResolver {
         key = KEY_PUBLIC_SENAT,
         pageUrls = listOf("https://www.publicsenat.fr/direct", "https://www.publicsenat.fr/"),
         dailymotionProfiles = listOf("publicsenat"),
-        dailymotionIds = listOf("x82599a"),
-        staticCandidates = emptyList(),
+        dailymotionIds = listOf("x82599a", "x8a0h1p"),
+        staticCandidates = listOf(CANONICAL_PUBLIC_SENAT_PRIMARY),
         referer = "https://www.publicsenat.fr/",
         isFastStaticCdn = false,
       ),
@@ -197,6 +216,60 @@ object FranceTntStreamResolver {
         dailymotionIds = emptyList(),
         staticCandidates = listOf(CANONICAL_EURONEWS_FR_PRIMARY),
         referer = "https://fr.euronews.com/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_BFM_BUSINESS,
+        pageUrls = listOf("https://www.bfmtv.com/economie/replay-emissions/bfm-business-en-direct/"),
+        dailymotionProfiles = listOf("bfmbusiness"),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_BFM_BUSINESS_PRIMARY),
+        referer = "https://www.bfmtv.com/",
+        isFastStaticCdn = true,
+      ),
+      ChannelSpec(
+        key = KEY_KTO,
+        pageUrls = listOf("https://www.ktotv.com/direct"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_KTO_PRIMARY),
+        referer = "https://www.ktotv.com/",
+        isFastStaticCdn = true,
+      ),
+      ChannelSpec(
+        key = KEY_LEQUIPE,
+        pageUrls = listOf("https://www.lequipe.fr/tv/"),
+        dailymotionProfiles = listOf("lequipe"),
+        dailymotionIds = listOf("x2lefik"),
+        staticCandidates = listOf(CANONICAL_LEQUIPE_PRIMARY),
+        referer = "https://www.lequipe.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_FRANCE2,
+        pageUrls = listOf("https://www.france.tv/france-2/direct.html"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_FRANCE2_PRIMARY),
+        referer = "https://www.france.tv/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_FRANCE3,
+        pageUrls = listOf("https://www.france.tv/france-3/direct.html"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_FRANCE3_PRIMARY),
+        referer = "https://www.france.tv/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_FRANCE5,
+        pageUrls = listOf("https://www.france.tv/france-5/direct.html"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_FRANCE5_PRIMARY),
+        referer = "https://www.france.tv/",
         isFastStaticCdn = false,
       ),
     ).associateBy { it.key }
@@ -218,7 +291,7 @@ object FranceTntStreamResolver {
     Regex("""//[^\s"'<>\\]+\.m3u8(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
   private val DAILYMOTION_ID_REGEX =
     Regex(
-      """(?:dailymotion\.com/(?:embed/)?video/|dailymotion[_-]?id["'\s:=]+|dmPlayer[^"']{0,40}video["'\s:=]+)([a-z0-9]{5,12})""",
+      """(?:dailymotion\.com/(?:embed/)?video/|geo\.dailymotion\.com/player[^"']*[?&]video=|dailymotion[_-]?id["'\s:=]+|data-video=["']|["']videoId["']\s*:\s*["']|dmPlayer[^"']{0,40}video["'\s:=]+)([a-z0-9]{5,12})""",
       RegexOption.IGNORE_CASE,
     )
   private val JSON_URL_VALUE_REGEX =
@@ -248,14 +321,26 @@ object FranceTntStreamResolver {
         KEY_TV5_INFO.takeIf { nameEn.contains("info") } ?: KEY_TV5_FBS
       id.contains("franceinfo") || epg.contains("franceinfo") || url.contains("x4rdeu6") || url.contains("frinfo") || nameEn.contains("franceinfo") ->
         KEY_FRANCEINFO
+      id.contains("bfmbusiness") || epg.contains("bfmbusiness") || url.contains("bfm_business") || nameEn.contains("bfm business") ->
+        KEY_BFM_BUSINESS
       id.contains("bfmtv") || epg.startsWith("bfmtv.") || url.contains("bfm_tv") || nameEn == "bfmtv" ->
         KEY_BFMTV
       id.contains("cnews") || epg.startsWith("cnews.") || url.contains("cnews") || nameEn == "cnews" ->
         KEY_CNEWS
-      id.contains("lcp") || epg.startsWith("lcp.") || url.contains("lcp.fr") || nameEn.startsWith("lcp") ->
+      id.contains("lcp") || epg.startsWith("lcp.") || url.contains("lcp.fr") || url.contains("/lcp/") || nameEn.startsWith("lcp") ->
         KEY_LCP
       id.contains("publicsenat") || epg.contains("publicsenat") || url.contains("publicsenat") || nameEn.contains("public sénat") ->
         KEY_PUBLIC_SENAT
+      id.contains("kto") || epg.startsWith("ktotv.") || url.contains("live-kto") || nameEn == "kto" || nameEn.startsWith("kto ") ->
+        KEY_KTO
+      id.contains("lequipe") || epg.contains("lequipe") || url.contains("lequipe") || url.contains("x2lefik") || nameEn.contains("l'équipe") || nameEn.contains("lequipe") ->
+        KEY_LEQUIPE
+      id == "fr_france2" || id == "france2" || id.startsWith("france2_") || epg.startsWith("france2.") || url.contains("france2.m3u8") || nameEn == "france 2" ->
+        KEY_FRANCE2
+      id == "fr_france3" || id == "france3" || id.startsWith("france3_") || epg.startsWith("france3.") || url.contains("france3.m3u8") || nameEn == "france 3" ->
+        KEY_FRANCE3
+      id == "fr_france5" || id == "france5" || id.startsWith("france5_") || epg.startsWith("france5.") || url.contains("france5.m3u8") || nameEn == "france 5" ->
+        KEY_FRANCE5
       id.contains("euronews") || epg.contains("euronews") || url.contains("euronews") || nameEn.contains("euronews") ->
         KEY_EURONEWS_FR
       else -> null
@@ -266,6 +351,12 @@ object FranceTntStreamResolver {
 
   fun clearCacheFor(channel: Channel) {
     canonicalKeyFor(channel)?.let { resolvedCache.remove(it) }
+  }
+
+  fun clearAllCache() {
+    resolvedCache.clear()
+    cachedFrM3u = emptyMap()
+    cachedFrM3uAtMs = 0L
   }
 
   private fun isRawIpUrl(url: String): Boolean {
@@ -457,6 +548,8 @@ object FranceTntStreamResolver {
         KEY_TV5_FBS
       normId.startsWith("franceinfo") || normName == "franceinfo" || normName.startsWith("franceinfo:") || normName == "france info" ->
         KEY_FRANCEINFO
+      normId.startsWith("bfmbusiness") || normUrl.contains("bfm_business") || normName.contains("bfm business") ->
+        KEY_BFM_BUSINESS
       normId.startsWith("bfmtv") || normUrl.contains("bfm_tv") || normName == "bfmtv" || normName == "bfm tv" ->
         KEY_BFMTV
       normId.startsWith("cnews") || normName == "cnews" || normName == "c news" ->
@@ -465,6 +558,16 @@ object FranceTntStreamResolver {
         KEY_LCP
       normId.startsWith("publicsenat") || normName.contains("public sénat") || normName.contains("public senat") ->
         KEY_PUBLIC_SENAT
+      normId.startsWith("kto") || normUrl.contains("live-kto") || normName == "kto" || normName == "kto tv" ->
+        KEY_KTO
+      normId.startsWith("lequipe") || normUrl.contains("lequipe") || normName == "l'équipe" || normName == "la chaine l'equipe" || normName == "la chaîne l'équipe" || normName == "lequipe" ->
+        KEY_LEQUIPE
+      normId.startsWith("france2.") || normName == "france 2" ->
+        KEY_FRANCE2
+      normId.startsWith("france3.") || normName == "france 3" ->
+        KEY_FRANCE3
+      normId.startsWith("france5.") || normName == "france 5" ->
+        KEY_FRANCE5
       (normId.startsWith("euronews") && normId.contains("fr")) || normUrl.contains("euronews-fr") || normUrl.contains("fr_stream.m3u8") || normName == "euronews french" || normName == "euronews français" ->
         KEY_EURONEWS_FR
       else -> null
@@ -519,7 +622,8 @@ object FranceTntStreamResolver {
       if (candidates.isNotEmpty() && !forceRefresh) {
         val fastDirect = probeFastestParallel(candidates.toList(), probeClient, referer, timeoutMs = 2_400L)
         if (fastDirect != null) {
-          val fallback = candidates.firstOrNull { it != fastDirect } ?: configuredBackup
+          val fallback = candidates.firstOrNull { !it.equals(fastDirect, ignoreCase = true) }
+            ?: configuredBackup.takeIf { isDirectHlsUrl(it) }.orEmpty()
           val res = ResolvedFranceTntStream(fastDirect, fallback, fastDirect)
           resolvedCache[key] = CachedEntry(res, System.currentTimeMillis())
           AppLogger.log("Resolved $key fast CDN -> $fastDirect")
@@ -552,7 +656,7 @@ object FranceTntStreamResolver {
           }
           spec?.dailymotionIds?.forEach { dynamicIds.add(it) }
           dynamicIds.take(3).forEach { dmId ->
-            resolveDailymotionHls(dmId, probeClient).forEach { dmFound.add(it) }
+            resolveDailymotionHls(dmId, probeClient, referer).forEach { dmFound.add(it) }
           }
           dmFound.toList()
         }
@@ -565,7 +669,7 @@ object FranceTntStreamResolver {
               .filter { isAllowedCandidateForKey(key, it) }
               .forEach { pageFound.add(it) }
             hints.dailymotionIds.forEach { dmId ->
-              resolveDailymotionHls(dmId, probeClient).forEach { pageFound.add(it) }
+              resolveDailymotionHls(dmId, probeClient, pageUrl).forEach { pageFound.add(it) }
             }
             if (pageFound.isNotEmpty()) break
           }
@@ -590,7 +694,7 @@ object FranceTntStreamResolver {
       if (winner != null) {
         val fallback =
           allCandidates.firstOrNull { !it.equals(winner, ignoreCase = true) }
-            ?: configuredBackup
+            ?: configuredBackup.takeIf { isDirectHlsUrl(it) }.orEmpty()
         val res = ResolvedFranceTntStream(winner, fallback, winner)
         resolvedCache[key] = CachedEntry(res, System.currentTimeMillis())
         AppLogger.log("Resolved $key official/TNT stream -> $winner")
@@ -598,10 +702,13 @@ object FranceTntStreamResolver {
       }
 
       val fallbackBest =
-        allCandidates.firstOrNull()
-          ?: spec?.staticCandidates?.firstOrNull()
+        allCandidates.firstOrNull { isDirectHlsUrl(it) }
+          ?: spec?.staticCandidates?.firstOrNull { isDirectHlsUrl(it) }
           ?: configuredPrimary
-      ResolvedFranceTntStream(fallbackBest, configuredBackup)
+      val safeBackup =
+        allCandidates.firstOrNull { isDirectHlsUrl(it) && !it.equals(fallbackBest, ignoreCase = true) }
+          ?: configuredBackup.takeIf { isDirectHlsUrl(it) }.orEmpty()
+      ResolvedFranceTntStream(fallbackBest, safeBackup)
     }
 
   suspend fun fetchLatestFranceUpdatesFromSources(
@@ -637,7 +744,7 @@ object FranceTntStreamResolver {
               frM3u[key]?.filter { isAllowedCandidateForKey(key, it) }?.forEach { candidates.add(it) }
               if (candidates.isEmpty()) {
                 spec.dailymotionIds.forEach { dmId ->
-                  resolveDailymotionHls(dmId, probeClient).forEach { candidates.add(it) }
+                  resolveDailymotionHls(dmId, probeClient, spec.referer).forEach { candidates.add(it) }
                 }
               }
               val winner = probeFastestParallel(candidates.toList(), probeClient, spec.referer, timeoutMs = 2_500L)
@@ -658,6 +765,19 @@ object FranceTntStreamResolver {
         }.awaitAll().filterNotNull().toMap()
       }
     }
+
+  private fun effectiveRefererForUrl(url: String, defaultReferer: String): String {
+    val lower = url.lowercase(Locale.US)
+    return when {
+      lower.contains("dailymotion.com") ||
+        lower.contains("dmxleo.com") ||
+        lower.contains("dmcdn.net") ||
+        lower.contains("dm-event.net") -> "https://www.dailymotion.com/"
+      lower.contains("artelive") || lower.contains("arte.tv") -> "https://www.arte.tv/"
+      lower.contains("ftven.fr") || lower.contains("francetv") -> "https://www.france.tv/"
+      else -> defaultReferer
+    }
+  }
 
   private suspend fun probeFastestParallel(
     candidates: List<String>,
@@ -680,11 +800,14 @@ object FranceTntStreamResolver {
 
   private fun probeM3u8Quick(url: String, client: OkHttpClient, referer: String): Boolean {
     return try {
+      val effectiveReferer = effectiveRefererForUrl(url, referer)
+      val effectiveOrigin = effectiveReferer.trimEnd('/')
       val req =
         Request.Builder()
           .url(url)
           .header("User-Agent", AppConstants.STREAM_USER_AGENT)
-          .header("Referer", referer)
+          .header("Referer", effectiveReferer)
+          .header("Origin", effectiveOrigin)
           .header("Accept-Language", ACCEPT_LANGUAGE_FR)
           .header("Accept", "application/vnd.apple.mpegurl, application/x-mpegurl, */*")
           .build()
@@ -697,11 +820,13 @@ object FranceTntStreamResolver {
         if (!firstVariant.isNullOrBlank()) {
           val resolvedChild = resp.request.url.resolve(firstVariant)?.toString()
           if (!resolvedChild.isNullOrBlank()) {
+            val childReferer = effectiveRefererForUrl(resolvedChild, effectiveReferer)
             val childReq =
               Request.Builder()
                 .url(resolvedChild)
                 .header("User-Agent", AppConstants.STREAM_USER_AGENT)
-                .header("Referer", referer)
+                .header("Referer", childReferer)
+                .header("Origin", childReferer.trimEnd('/'))
                 .header("Accept-Language", ACCEPT_LANGUAGE_FR)
                 .build()
             client.newCall(childReq).execute().use { childResp ->
@@ -734,10 +859,17 @@ object FranceTntStreamResolver {
     return null
   }
 
-  private fun resolveDailymotionHls(dmId: String, client: OkHttpClient): List<String> {
+  private fun resolveDailymotionHls(
+    dmId: String,
+    client: OkHttpClient,
+    embedderUrl: String = "https://www.dailymotion.com/",
+  ): List<String> {
+    val encodedEmbedder =
+      runCatching { java.net.URLEncoder.encode(embedderUrl, "UTF-8") }
+        .getOrDefault("https%3A%2F%2Fwww.dailymotion.com%2F")
     val metaJson =
       fetchTextUrl(
-        url = "https://www.dailymotion.com/player/metadata/video/$dmId",
+        url = "https://www.dailymotion.com/player/metadata/video/$dmId?embedder=$encodedEmbedder&locale=fr",
         client = client,
         referer = "https://www.dailymotion.com/",
       ) ?: return emptyList()
@@ -752,13 +884,17 @@ object FranceTntStreamResolver {
     if (!forceRefresh && cachedFrM3u.isNotEmpty() && now - cachedFrM3uAtMs <= M3U_CACHE_TTL_MS) {
       return cachedFrM3u
     }
-    val body = fetchTextUrl(IPTV_ORG_FR_M3U_URL, client, referer = "https://iptv-org.github.io/")
-    if (body.isNullOrBlank()) return cachedFrM3u
-    val parsed = parseFranceUpdatesFromM3u(body)
-    if (parsed.isNotEmpty()) {
-      cachedFrM3u = parsed
+    val combined = mutableMapOf<String, LinkedHashSet<String>>()
+    for (m3uUrl in listOf(IPTV_ORG_FR_M3U_URL, IPTV_ORG_FRA_M3U_URL)) {
+      val body = fetchTextUrl(m3uUrl, client, referer = "https://iptv-org.github.io/") ?: continue
+      parseFranceUpdatesFromM3u(body).forEach { (k, urls) ->
+        combined.getOrPut(k) { LinkedHashSet() }.addAll(urls)
+      }
+    }
+    if (combined.isNotEmpty()) {
+      cachedFrM3u = combined.mapValues { (_, set) -> set.toList() }
       cachedFrM3uAtMs = now
-      AppLogger.log("France TNT fr.m3u synced keys=${parsed.keys}")
+      AppLogger.log("France TNT M3U synced keys=${cachedFrM3u.keys}")
     }
     return cachedFrM3u
   }

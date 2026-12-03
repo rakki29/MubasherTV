@@ -14,6 +14,9 @@ import com.example.model.OkButtonAction
 import com.example.model.PlaylistData
 import com.example.model.PlaylistSource
 import com.example.model.RemotePreferences
+import com.example.network.DohProvider
+import com.example.network.NetworkPreferences
+import com.example.network.NetworkRuntimeConfig
 import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,6 +38,7 @@ class PlaylistRepository(private val context: Context) {
   data class StartupSnapshot(
     val language: AppLanguage,
     val remotePreferences: RemotePreferences,
+    val networkPreferences: NetworkPreferences,
     val playlistSources: List<PlaylistSource>,
     val activeSource: PlaylistSource,
     val playlistData: PlaylistData,
@@ -100,6 +104,38 @@ class PlaylistRepository(private val context: Context) {
         .apply()
     } catch (t: Throwable) {
       AppLogger.logError("saveRemotePreferences", t)
+    }
+  }
+
+  // --- Network (Encrypted DNS & HLS Proxy) Preferences ---
+
+  fun getNetworkPreferences(): NetworkPreferences =
+    try {
+      NetworkPreferences(
+        dohProvider =
+          DohProvider.fromKey(
+            prefs.getString(AppConstants.KEY_DOH_PROVIDER, DohProvider.SYSTEM.key)
+          ),
+        hlsProxyUrl = prefs.getString(AppConstants.KEY_HLS_PROXY_URL, "").orEmpty().trim(),
+        proxyFranceTntOnly = prefs.getBoolean(AppConstants.KEY_PROXY_FRANCE_ONLY, true),
+      )
+    } catch (t: Throwable) {
+      AppLogger.logError("getNetworkPreferences", t)
+      NetworkPreferences()
+    }
+
+  fun saveNetworkPreferences(networkPrefs: NetworkPreferences) {
+    try {
+      val cleanProxy = networkPrefs.hlsProxyUrl.trim()
+      prefs
+        .edit()
+        .putString(AppConstants.KEY_DOH_PROVIDER, networkPrefs.dohProvider.key)
+        .putString(AppConstants.KEY_HLS_PROXY_URL, cleanProxy)
+        .putBoolean(AppConstants.KEY_PROXY_FRANCE_ONLY, networkPrefs.proxyFranceTntOnly)
+        .apply()
+      NetworkRuntimeConfig.update(networkPrefs.copy(hlsProxyUrl = cleanProxy))
+    } catch (t: Throwable) {
+      AppLogger.logError("saveNetworkPreferences", t)
     }
   }
 
@@ -565,6 +601,8 @@ class PlaylistRepository(private val context: Context) {
     withContext(Dispatchers.IO) {
       val lang = getLanguage()
       val remotePrefs = getRemotePreferences()
+      val networkPrefs = getNetworkPreferences()
+      NetworkRuntimeConfig.update(networkPrefs)
       val sources = getAllPlaylistSources(lang)
       val activeSource = getActivePlaylistSource(lang)
       val playlist = loadCachedOrBundledPlaylist(activeSource.id)
@@ -573,6 +611,7 @@ class PlaylistRepository(private val context: Context) {
       StartupSnapshot(
         language = lang,
         remotePreferences = remotePrefs,
+        networkPreferences = networkPrefs,
         playlistSources = sources,
         activeSource = activeSource,
         playlistData = playlist,
@@ -1065,6 +1104,12 @@ class PlaylistRepository(private val context: Context) {
         "LCP.fr" to listOf("LCP.fr", "LCPAN.fr", "fr_lcp"),
         "PublicSenat.fr" to listOf("PublicSenat.fr", "PublicSénat.fr", "fr_publicsenat"),
         "EuronewsFrench.fr" to listOf("EuronewsFrench.fr", "Euronews.fr", "fr_euronews"),
+        "BFMBusiness.fr" to listOf("BFMBusiness.fr", "fr_bfmbusiness"),
+        "KTOTV.fr" to listOf("KTOTV.fr", "KTO.fr", "fr_kto"),
+        "LEquipe.fr" to listOf("LEquipe.fr", "LaChaineLEquipe.fr", "fr_lequipe"),
+        "France2.fr" to listOf("France2.fr", "fr_france2"),
+        "France3.fr" to listOf("France3.fr", "fr_france3"),
+        "France5.fr" to listOf("France5.fr", "fr_france5"),
       )
 
     val BUILT_IN_SNRT_CHANNELS: List<Channel> =
@@ -1346,6 +1391,90 @@ class PlaylistRepository(private val context: Context) {
           country = "FR",
           status = "online",
         ),
+        Channel(
+          number = 30,
+          id = "fr_bfmbusiness",
+          nameAr = "بي إف إم بزنس (BFM Business)",
+          nameEn = "BFM Business",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_BFM_BUSINESS_PRIMARY,
+          backupStreamUrl = "",
+          programTitle = "Économie, bourse et entreprises en direct",
+          epgId = "BFMBusiness.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 31,
+          id = "fr_kto",
+          nameAr = "قناة كاتو (KTO)",
+          nameEn = "KTO TV",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/KTO_t%C3%A9l%C3%A9vision_catholique_-_logo_2022.png?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_KTO_PRIMARY,
+          backupStreamUrl = "",
+          programTitle = "Magazines, culture et spiritualité",
+          epgId = "KTOTV.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 32,
+          id = "fr_lequipe",
+          nameAr = "ليكيب الرياضية (L'Équipe)",
+          nameEn = "L'Équipe",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo-lequipe.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_LEQUIPE_PRIMARY,
+          backupStreamUrl = "",
+          programTitle = "Sport en direct, débats et compétitions",
+          epgId = "LEquipe.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 33,
+          id = "fr_france2",
+          nameAr = "فرانس 2 (France 2)",
+          nameEn = "France 2",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE2_PRIMARY,
+          backupStreamUrl = "",
+          programTitle = "France Télévisions • Chaîne généraliste",
+          epgId = "France2.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 34,
+          id = "fr_france3",
+          nameAr = "فرانس 3 (France 3)",
+          nameEn = "France 3",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_3_2018.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE3_PRIMARY,
+          backupStreamUrl = "",
+          programTitle = "France Télévisions • Information et régions",
+          epgId = "France3.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 35,
+          id = "fr_france5",
+          nameAr = "فرانس 5 (France 5)",
+          nameEn = "France 5",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE5_PRIMARY,
+          backupStreamUrl = "",
+          programTitle = "France Télévisions • Culture et documentaires",
+          epgId = "France5.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
       )
 
     private val BASE_NEWS_CHANNELS: List<Channel> =
@@ -1551,7 +1680,7 @@ class PlaylistRepository(private val context: Context) {
                   com.example.player.MoroccanPartnerResolver.isRawIpUrl(existing.streamUrl) ||
                   (frCanonical.id == "fr_france24" && (existing.streamUrl.contains("F24_AR", ignoreCase = true) || existing.streamUrl.contains("/2037222/"))) ||
                   (frCanonical.id == "fr_arte" && existing.streamUrl.endsWith("/artelive_fr/index.m3u8", ignoreCase = true)) ||
-                  (frCanonical.id in setOf("fr_franceinfo", "fr_cnews", "fr_euronews") && !existing.streamUrl.contains(".m3u8", ignoreCase = true))
+                  (frCanonical.id in setOf("fr_franceinfo", "fr_cnews", "fr_euronews", "fr_lcp", "fr_publicsenat") && !existing.streamUrl.contains(".m3u8", ignoreCase = true))
               val hasLegacyBrokenFrLogo =
                 existing.logoUrl.isBlank() ||
                   existing.logoUrl.contains("Arte_Logo_2017.png", ignoreCase = true) ||
@@ -1689,6 +1818,18 @@ class PlaylistRepository(private val context: Context) {
               AppLanguage.ARABIC -> listOf("جلسة البرلمان المباشرة", "حوار السياسة والمجتمع", "ملفات التشريع", "الصحافة والبرلمان", "مباشر المؤسسات")
               AppLanguage.FRENCH -> listOf("Questions au Gouvernement", "Débat Parlementaire", "Sens Public", "Ça Vous Regarde", "Direct Assemblée / Sénat")
               AppLanguage.ENGLISH -> listOf("Parliament Live Session", "Public Debate", "Legislative Affairs", "Press & Politics", "Direct Broadcast")
+            }
+          "fr_lequipe" ->
+            when (language) {
+              AppLanguage.ARABIC -> listOf("استوديو ليكيب المباشر", "مباريات وملخصات", "تحليلات كرة القدم الأوروبية", "أخبار الرياضة", "بث ليكيب")
+              AppLanguage.FRENCH -> listOf("L'Équipe de Greg", "L'Équipe du Soir", "Compétitions en direct", "Journal des sports", "Magazines L'Équipe")
+              AppLanguage.ENGLISH -> listOf("L'Équipe Live Desk", "Sports Highlights", "European Football Debate", "Sports News", "L'Équipe Broadcast")
+            }
+          "fr_bfmbusiness" ->
+            when (language) {
+              AppLanguage.ARABIC -> listOf("أسواق المال والأعمال", "أخبار الاقتصاد الفرنسي والأوروبي", "حوار الشركات", "تداول البورصة", "مباشر BFM Business")
+              AppLanguage.FRENCH -> listOf("Good Morning Business", "BFM Bourse", "Tech & Co", "Grand Journal de l'Éco", "BFM Business Direct")
+              AppLanguage.ENGLISH -> listOf("Business & Markets", "European Economy", "Tech & Industry", "Finance Desk", "BFM Business Live")
             }
           else ->
             when (language) {

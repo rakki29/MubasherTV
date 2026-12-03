@@ -6,14 +6,24 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.config.AppConstants
+import com.example.network.DohProvider
+import com.example.network.DynamicDohDns
+import com.example.network.NetworkPreferences
+import com.example.network.NetworkRuntimeConfig
+import com.example.network.PersistentSessionCookieJar
 import com.example.util.AppLogger
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class App : Application(), ImageLoaderFactory {
 
+  val sessionCookieJar = PersistentSessionCookieJar()
+
   val sharedOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
+      .dns(DynamicDohDns)
+      .cookieJar(sessionCookieJar)
       .connectTimeout(10, TimeUnit.SECONDS)
       .readTimeout(18, TimeUnit.SECONDS)
       .followRedirects(true)
@@ -23,7 +33,7 @@ class App : Application(), ImageLoaderFactory {
         val host = original.url.host.lowercase()
         val urlStr = original.url.toString()
 
-        val targetUrl =
+        val tokenInjectedUrl =
           if (host.endsWith("easybroadcast.io") &&
             host != "token.easybroadcast.io" &&
             original.url.queryParameter("token").isNullOrBlank()
@@ -42,6 +52,10 @@ class App : Application(), ImageLoaderFactory {
             original.url
           }
 
+        val proxiedUrlStr = NetworkRuntimeConfig.maybeRewriteWithProxy(tokenInjectedUrl.toString())
+        val finalUrl = proxiedUrlStr.toHttpUrlOrNull() ?: tokenInjectedUrl
+        val isProxied = finalUrl.host != tokenInjectedUrl.host
+
         val userAgent =
           if (host.endsWith("wikimedia.org") || host.endsWith("wikipedia.org")) {
             "MubasherTV/1.0 (https://github.com/rakkikhalid-eng/MubasherTV)"
@@ -57,11 +71,14 @@ class App : Application(), ImageLoaderFactory {
             host.endsWith("tv5monde.com") ||
             urlStr.contains("tv5_monde", ignoreCase = true) ||
             host.endsWith("francetvinfo.fr") ||
+            host.endsWith("francetv.fr") ||
+            host.endsWith("france.tv") ||
             host.endsWith("ftven.fr") ||
             urlStr.contains("frinfo", ignoreCase = true) ||
             host.endsWith("bfmtv.com") ||
             host.endsWith("sfr.net") ||
             urlStr.contains("BFM_TV", ignoreCase = true) ||
+            urlStr.contains("BFM_BUSINESS", ignoreCase = true) ||
             host.endsWith("cnews.fr") ||
             host.endsWith("canalplus-cdn.net") ||
             urlStr.contains("cnews", ignoreCase = true) ||
@@ -69,7 +86,13 @@ class App : Application(), ImageLoaderFactory {
             host.endsWith("publicsenat.fr") ||
             host.endsWith("euronews.com") ||
             host.endsWith("alteox.app") ||
-            host.endsWith("dailymotion.com")
+            host.endsWith("lequipe.fr") ||
+            host.endsWith("ktotv.com") ||
+            urlStr.contains("live-kto", ignoreCase = true) ||
+            host.endsWith("dailymotion.com") ||
+            host.endsWith("dmxleo.com") ||
+            host.endsWith("dmcdn.net") ||
+            host.endsWith("dm-event.net")
 
         val acceptLanguage =
           if (isFrenchRequest) {
@@ -81,7 +104,7 @@ class App : Application(), ImageLoaderFactory {
         val builder =
           original
             .newBuilder()
-            .url(targetUrl)
+            .url(finalUrl)
             .header("User-Agent", userAgent)
             .header("Accept-Language", acceptLanguage)
 
@@ -116,6 +139,11 @@ class App : Application(), ImageLoaderFactory {
                   urlStr.contains("assadissa", ignoreCase = true)
                 ))
             )
+        val needsDailymotionHeaders =
+          host.endsWith("dailymotion.com") ||
+            host.endsWith("dmxleo.com") ||
+            host.endsWith("dmcdn.net") ||
+            host.endsWith("dm-event.net")
         val needsFrance24Headers =
           host.endsWith("france24.com") ||
             urlStr.contains("F24_AR", ignoreCase = true) ||
@@ -125,16 +153,23 @@ class App : Application(), ImageLoaderFactory {
         val needsTv5Headers =
           host.endsWith("tv5monde.com") || urlStr.contains("tv5_monde", ignoreCase = true)
         val needsBfmHeaders =
-          host.endsWith("bfmtv.com") || host.endsWith("sfr.net") || urlStr.contains("BFM_TV", ignoreCase = true)
+          host.endsWith("bfmtv.com") ||
+            host.endsWith("sfr.net") ||
+            urlStr.contains("BFM_TV", ignoreCase = true) ||
+            urlStr.contains("BFM_BUSINESS", ignoreCase = true)
         val needsCnewsHeaders =
           host.endsWith("cnews.fr") || host.endsWith("canalplus-cdn.net") || urlStr.contains("cnews", ignoreCase = true)
         val needsFranceInfoHeaders =
           host.endsWith("francetvinfo.fr") ||
+            host.endsWith("francetv.fr") ||
+            host.endsWith("france.tv") ||
             host.endsWith("ftven.fr") ||
             urlStr.contains("France_Info", ignoreCase = true) ||
             urlStr.contains("frinfo", ignoreCase = true)
         val needsLcpHeaders = host.endsWith("lcp.fr")
         val needsPublicSenatHeaders = host.endsWith("publicsenat.fr")
+        val needsKtoHeaders = host.endsWith("ktotv.com") || urlStr.contains("live-kto", ignoreCase = true)
+        val needsLequipeHeaders = host.endsWith("lequipe.fr")
         val needsEuronewsHeaders = host.endsWith("euronews.com") || host.endsWith("alteox.app")
         val needsBbcHeaders =
           host.endsWith("bbc.com") ||
@@ -145,8 +180,12 @@ class App : Application(), ImageLoaderFactory {
                 urlStr.contains("bbc:pips", ignoreCase = true)
               ))
 
-        if (!hasExplicitReferer) {
+        if (!hasExplicitReferer && !isProxied) {
           when {
+            needsDailymotionHeaders -> {
+              builder.header("Referer", "https://www.dailymotion.com/")
+              builder.header("Origin", "https://www.dailymotion.com")
+            }
             needsMedi1Headers -> {
               builder.header("Referer", "https://www.medi1tv.com/")
               builder.header("Origin", "https://www.medi1tv.com")
@@ -195,6 +234,14 @@ class App : Application(), ImageLoaderFactory {
               builder.header("Referer", "https://www.publicsenat.fr/")
               builder.header("Origin", "https://www.publicsenat.fr")
             }
+            needsKtoHeaders -> {
+              builder.header("Referer", "https://www.ktotv.com/")
+              builder.header("Origin", "https://www.ktotv.com")
+            }
+            needsLequipeHeaders -> {
+              builder.header("Referer", "https://www.lequipe.fr/")
+              builder.header("Origin", "https://www.lequipe.fr")
+            }
             needsEuronewsHeaders -> {
               builder.header("Referer", "https://fr.euronews.com/")
               builder.header("Origin", "https://fr.euronews.com")
@@ -213,6 +260,14 @@ class App : Application(), ImageLoaderFactory {
   override fun onCreate() {
     super.onCreate()
     try {
+      val prefs = getSharedPreferences(AppConstants.PREFS_NAME, MODE_PRIVATE)
+      NetworkRuntimeConfig.update(
+        NetworkPreferences(
+          dohProvider = DohProvider.fromKey(prefs.getString(AppConstants.KEY_DOH_PROVIDER, null)),
+          hlsProxyUrl = prefs.getString(AppConstants.KEY_HLS_PROXY_URL, "").orEmpty(),
+          proxyFranceTntOnly = prefs.getBoolean(AppConstants.KEY_PROXY_FRANCE_ONLY, true),
+        )
+      )
       AppLogger.log("App.onCreate: fast startup initialized.")
       val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
       Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

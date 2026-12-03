@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -47,7 +48,10 @@ sealed interface PlaybackStatus {
   data object Buffering : PlaybackStatus
   data object Playing : PlaybackStatus
   data class Reconnecting(val attempt: Int, val maxAttempts: Int) : PlaybackStatus
-  data class Error(val message: String) : PlaybackStatus
+  data class Error(
+    val message: String,
+    val isGeoBlocked: Boolean = false,
+  ) : PlaybackStatus
 }
 
 @OptIn(UnstableApi::class)
@@ -260,13 +264,26 @@ class MubasherPlayerManager(
             }
           }
 
-          // Try backup URL immediately if available and not yet tried
+          val httpCode = findHttpStatusCode(error)
           val ch = currentChannel
           val backup = resolvedBackupUrl.ifBlank { ch?.backupStreamUrl.orEmpty() }.trim()
-          if (ch != null && activeUrlIndex == 0 && backup.isNotEmpty()) {
+
+          // Try backup URL immediately if available and not yet tried
+          if (ch != null && activeUrlIndex == 0 && backup.isNotEmpty() && !backup.equals(resolvedPrimaryUrl, ignoreCase = true)) {
             activeUrlIndex = 1
             AppLogger.log("Switching to backup HLS URL for ${ch.nameEn}")
             startStreamInternal(backup)
+            return
+          }
+
+          if (httpCode == 403 || httpCode == 451) {
+            AppLogger.log("Geo-restriction / HTTP $httpCode detected for ${ch?.nameEn}; stopping retries")
+            reconnectJob?.cancel()
+            _status.value =
+              PlaybackStatus.Error(
+                message = "HTTP $httpCode",
+                isGeoBlocked = true,
+              )
             return
           }
 
@@ -895,6 +912,17 @@ class MubasherPlayerManager(
       cursor = cursor.cause
     }
     return false
+  }
+
+  private fun findHttpStatusCode(error: Throwable?): Int? {
+    var cursor = error
+    while (cursor != null) {
+      if (cursor is HttpDataSource.InvalidResponseCodeException) {
+        return cursor.responseCode
+      }
+      cursor = cursor.cause
+    }
+    return null
   }
 }
 

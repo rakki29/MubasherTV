@@ -9,18 +9,25 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.EpgProgram
 import com.example.model.PlaylistData
+import com.example.network.DohProvider
+import com.example.network.DynamicDohDns
+import com.example.network.NetworkPreferences
+import com.example.network.NetworkRuntimeConfig
 import com.example.player.FranceTntStreamResolver
 import com.example.player.MoroccanPartnerResolver
 import com.example.player.NewsStreamResolver
+import com.example.player.PlaybackStatus
 import com.example.player.SnrtStreamResolver
 import com.example.player.SnrtTokenStore
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
+import com.example.ui.MubasherViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 
 class ExampleUnitTest {
   @Test
@@ -186,8 +193,8 @@ class ExampleUnitTest {
           channels = listOf(newsCh, staleSnrt, stale2m, slowMedi1),
         )
       )
-    assertEquals(20, mergedOnce.channels.size)
-    assertEquals((1..20).toList(), mergedOnce.channels.map { it.number })
+    assertEquals(26, mergedOnce.channels.size)
+    assertEquals((1..26).toList(), mergedOnce.channels.map { it.number })
     val upgradedAoula = mergedOnce.channels.first { it.id == "snrt_al_aoula" }
     assertTrue(upgradedAoula.streamUrl.contains("easybroadcast.io"))
     assertFalse(upgradedAoula.logoUrl.contains("assets/img/channels"))
@@ -201,7 +208,7 @@ class ExampleUnitTest {
     assertEquals(MoroccanPartnerResolver.CANONICAL_MEDI1TV_PRIMARY, upgradedMedi1.streamUrl)
 
     val mergedTwice = PlaylistRepository.ensureBuiltInSnrtChannels(mergedOnce)
-    assertEquals(20, mergedTwice.channels.size)
+    assertEquals(26, mergedTwice.channels.size)
   }
 
   @Test
@@ -231,13 +238,15 @@ class ExampleUnitTest {
     assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_medi1tv" })
 
     val franceOnlyState = state.copy(selectedCategory = CategoryKeys.FRANCE_TNT)
-    assertEquals(10, franceOnlyState.sidebarChannels.size)
+    assertEquals(16, franceOnlyState.sidebarChannels.size)
     assertTrue(
       franceOnlyState.sidebarChannels.all { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
     )
     assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_france24" })
     assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_arte" })
     assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_franceinfo" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_france2" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_lequipe" })
   }
 
   @Test
@@ -554,10 +563,10 @@ class ExampleUnitTest {
     assertEquals(null, NewsStreamResolver.canonicalKeyFor(france24Fr))
     assertEquals(NewsStreamResolver.KEY_FRANCE24_AR, NewsStreamResolver.canonicalKeyFor(france24Ar))
 
-    // Verify all 10 French logos use valid Wikimedia Commons / fr.wikipedia URLs (no legacy broken guessed .png filenames)
+    // Verify all 16 French logos use valid Wikimedia Commons / fr.wikipedia URLs (no legacy broken guessed filenames)
     PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.forEach { ch ->
       assertTrue("Missing logo for ${ch.id}", ch.logoUrl.startsWith("https://"))
-      if (ch.id != "fr_euronews" && ch.id != "fr_france24") {
+      if (ch.id != "fr_euronews" && ch.id != "fr_france24" && ch.id != "fr_kto") {
         assertTrue("Expected verified SVG thumbnail URL for ${ch.id}", ch.logoUrl.contains(".svg?width="))
       }
     }
@@ -580,13 +589,14 @@ class ExampleUnitTest {
       """
       <script>cfg = {hls: "https:\/\/artesimulcast.akamaized.net\/hls\/live\/2031003\/artelive_fr\/index.m3u8"};</script>
       <iframe src="https://www.dailymotion.com/embed/video/x4rdeu6"></iframe>
+      <script src="https://geo.dailymotion.com/player/x5tv2.js?video=x82599a"></script>
       """.trimIndent()
     val hints = FranceTntStreamResolver.extractPageHints(pageHtml)
     assertEquals(
       listOf("https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8"),
       hints.directM3u8s,
     )
-    assertEquals(listOf("x4rdeu6"), hints.dailymotionIds)
+    assertEquals(listOf("x4rdeu6", "x82599a"), hints.dailymotionIds)
 
     val frM3u =
       """
@@ -638,6 +648,135 @@ class ExampleUnitTest {
     assertEquals(9, marocOrdered.size)
 
     val franceOrdered = reordered.filter { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
-    assertEquals(10, franceOrdered.size)
+    assertEquals(16, franceOrdered.size)
+  }
+
+  @Test
+  fun dynamicDohDnsEncodesWireQueryAndDecodesAAndAaaaResponses() {
+    val query = DynamicDohDns.buildDnsWireQuery("arte.tv", recordType = 1, transactionId = 0x4242)
+    assertTrue(query.size > 12)
+    assertEquals(0x42.toByte(), query[0])
+    assertEquals(0x42.toByte(), query[1])
+    assertEquals(0x01.toByte(), query[5]) // QDCOUNT = 1
+
+    // Build synthetic RFC 1035/8484 A-record response matching the query question
+    val packet = ByteArrayOutputStream()
+    // Header: ID=0x4242, Flags=0x8180 (QR=1, RD=1, RA=1, RCODE=0), QD=1, AN=1, NS=0, AR=0
+    packet.write(byteArrayOf(0x42, 0x42, 0x81.toByte(), 0x80.toByte(), 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00))
+    // Echo Question section from query[12..]
+    packet.write(query, 12, query.size - 12)
+    // Answer: compressed pointer 0xC0 0x0C, TYPE=1 (A), CLASS=1 (IN), TTL=120, RDLENGTH=4, IP=93.184.216.34
+    packet.write(
+      byteArrayOf(
+        0xC0.toByte(), 0x0C,
+        0x00, 0x01,
+        0x00, 0x01,
+        0x00, 0x00, 0x00, 0x78,
+        0x00, 0x04,
+        93, 184.toByte(), 216.toByte(), 34,
+      )
+    )
+
+    val (addresses, ttl) = DynamicDohDns.parseDnsWireResponse(packet.toByteArray(), expectedType = 1)
+    assertEquals(1, addresses.size)
+    assertEquals("93.184.216.34", addresses[0].hostAddress)
+    assertEquals(120L, ttl)
+  }
+
+  @Test
+  fun networkRuntimeConfigRoutesFranceTntThroughHlsProxyWithoutTouchingMoroccanOrNewsStreams() {
+    val prefs =
+      NetworkPreferences(
+        dohProvider = DohProvider.DNS_SB,
+        hlsProxyUrl = "https://my-relay.workers.dev/?url=",
+        proxyFranceTntOnly = true,
+      )
+
+    assertTrue(NetworkRuntimeConfig.isValidProxyTemplate(prefs.hlsProxyUrl))
+    assertFalse(NetworkRuntimeConfig.isValidProxyTemplate("ftp://invalid"))
+
+    // French TNT streams & Dailymotion embeds should proxy cleanly
+    val arteUrl = "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8"
+    val proxiedArte = NetworkRuntimeConfig.maybeRewriteWithProxy(arteUrl, prefs)
+    assertTrue(proxiedArte.startsWith("https://my-relay.workers.dev/?url=https%3A%2F%2F"))
+    // Avoid double-wrapping already proxied URL
+    assertFalse(NetworkRuntimeConfig.shouldProxyUrl(proxiedArte, prefs))
+
+    val publicSenatDm = "https://www.dailymotion.com/player/metadata/video/x82599a"
+    assertTrue(NetworkRuntimeConfig.shouldProxyUrl(publicSenatDm, prefs))
+
+    // Moroccan & Arabic News streams must remain direct when proxyFranceTntOnly = true
+    assertFalse(
+      NetworkRuntimeConfig.shouldProxyUrl(
+        "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+        prefs,
+      )
+    )
+    assertFalse(
+      NetworkRuntimeConfig.shouldProxyUrl(
+        "https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8",
+        prefs,
+      )
+    )
+    assertTrue(
+      NetworkRuntimeConfig.shouldProxyUrl(
+        "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8",
+        prefs,
+      )
+    )
+    // Logos and DoH resolvers never route through HLS proxy
+    assertFalse(
+      NetworkRuntimeConfig.shouldProxyUrl(
+        "https://commons.wikimedia.org/wiki/Special:FilePath/Arte_Logo_2017.svg?width=320",
+        prefs.copy(proxyFranceTntOnly = false),
+      )
+    )
+  }
+
+  @Test
+  fun selectingAlreadyActiveChannelReusesPlaybackUnlessErroredOrSwitched() {
+    assertTrue(
+      MubasherViewModel.shouldReuseActivePlayback(
+        currentChannelId = "aljazeera_ar",
+        targetChannelId = "aljazeera_ar",
+        status = PlaybackStatus.Playing,
+      )
+    )
+    assertTrue(
+      MubasherViewModel.shouldReuseActivePlayback(
+        currentChannelId = "fr_bfmtv",
+        targetChannelId = "fr_bfmtv",
+        status = PlaybackStatus.Buffering,
+      )
+    )
+    assertTrue(
+      MubasherViewModel.shouldReuseActivePlayback(
+        currentChannelId = "fr_arte",
+        targetChannelId = "fr_arte",
+        status = PlaybackStatus.Reconnecting(1, 4),
+      )
+    )
+    // Clicking a failing/idle channel or switching to a different channel must tune
+    assertFalse(
+      MubasherViewModel.shouldReuseActivePlayback(
+        currentChannelId = "fr_arte",
+        targetChannelId = "fr_arte",
+        status = PlaybackStatus.Error("HTTP 403", isGeoBlocked = true),
+      )
+    )
+    assertFalse(
+      MubasherViewModel.shouldReuseActivePlayback(
+        currentChannelId = "fr_arte",
+        targetChannelId = "fr_arte",
+        status = PlaybackStatus.Idle,
+      )
+    )
+    assertFalse(
+      MubasherViewModel.shouldReuseActivePlayback(
+        currentChannelId = "aljazeera_ar",
+        targetChannelId = "alarabiya",
+        status = PlaybackStatus.Playing,
+      )
+    )
   }
 }

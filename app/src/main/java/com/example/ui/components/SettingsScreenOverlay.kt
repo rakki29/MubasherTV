@@ -73,6 +73,7 @@ import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
 import com.example.model.DpadUpDownAction
 import com.example.model.OkButtonAction
+import com.example.network.DohProvider
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.theme.BroadcastBackground
@@ -92,6 +93,7 @@ enum class SettingsTab {
   LANGUAGE,
   CHANNELS,
   PLAYLISTS,
+  NETWORK,
   REMOTE,
   DIAGNOSTICS,
 }
@@ -111,6 +113,8 @@ fun SettingsScreenOverlay(
   onDismissEditChannel: () -> Unit,
   onUpdateChannelUrl: (String, String) -> Boolean,
   onResetToDefault: () -> Unit,
+  onUpdateNetworkPreferences: (DohProvider, String, Boolean) -> Boolean,
+  onClearHlsProxy: () -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
@@ -122,12 +126,18 @@ fun SettingsScreenOverlay(
   if (!visible) return
 
   val strings = LocalAppStrings.current
-  var activeTab by remember { mutableStateOf(SettingsTab.LANGUAGE) }
+  var activeTab by remember(visible, state.settingsInitialTab) {
+    mutableStateOf(state.settingsInitialTab)
+  }
   val firstTabFocusRequester = remember { FocusRequester() }
+  val networkTabFocusRequester = remember { FocusRequester() }
 
-  LaunchedEffect(Unit) {
+  LaunchedEffect(visible, state.settingsInitialTab) {
     delay(16L)
-    runCatching { firstTabFocusRequester.requestFocus() }
+    val targetRequester =
+      if (state.settingsInitialTab == SettingsTab.NETWORK) networkTabFocusRequester
+      else firstTabFocusRequester
+    runCatching { targetRequester.requestFocus() }
   }
 
   BoxWithConstraints(
@@ -245,6 +255,14 @@ fun SettingsScreenOverlay(
                 modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_playlists"),
               )
               SettingsTabChip(
+                label = strings.settingsTabNetwork,
+                iconPainter = painterResource(R.drawable.ic_dns_network),
+                selected = activeTab == SettingsTab.NETWORK,
+                focusRequester = networkTabFocusRequester,
+                onClick = { activeTab = SettingsTab.NETWORK },
+                modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_network"),
+              )
+              SettingsTabChip(
                 label = strings.settingsTabRemote,
                 iconPainter = painterResource(R.drawable.ic_remote),
                 selected = activeTab == SettingsTab.REMOTE,
@@ -272,6 +290,8 @@ fun SettingsScreenOverlay(
               onDeletePlaylist = onDeletePlaylist,
               onEditChannel = onStartEditChannel,
               onResetToDefault = onResetToDefault,
+              onUpdateNetworkPreferences = onUpdateNetworkPreferences,
+              onClearHlsProxy = onClearHlsProxy,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
@@ -320,6 +340,14 @@ fun SettingsScreenOverlay(
                 testTag = "settings_tab_playlists",
               )
               SettingsSidebarItem(
+                label = strings.settingsTabNetwork,
+                iconPainter = painterResource(R.drawable.ic_dns_network),
+                selected = activeTab == SettingsTab.NETWORK,
+                focusRequester = networkTabFocusRequester,
+                onClick = { activeTab = SettingsTab.NETWORK },
+                testTag = "settings_tab_network",
+              )
+              SettingsSidebarItem(
                 label = strings.settingsTabRemote,
                 iconPainter = painterResource(R.drawable.ic_remote),
                 selected = activeTab == SettingsTab.REMOTE,
@@ -347,6 +375,8 @@ fun SettingsScreenOverlay(
               onDeletePlaylist = onDeletePlaylist,
               onEditChannel = onStartEditChannel,
               onResetToDefault = onResetToDefault,
+              onUpdateNetworkPreferences = onUpdateNetworkPreferences,
+              onClearHlsProxy = onClearHlsProxy,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
@@ -387,6 +417,8 @@ private fun SettingsContentContainer(
   onDeletePlaylist: (String) -> Unit,
   onEditChannel: (Channel) -> Unit,
   onResetToDefault: () -> Unit,
+  onUpdateNetworkPreferences: (DohProvider, String, Boolean) -> Boolean,
+  onClearHlsProxy: () -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
@@ -429,6 +461,14 @@ private fun SettingsContentContainer(
           onDeletePlaylist = onDeletePlaylist,
           onEditChannel = onEditChannel,
           onResetToDefault = onResetToDefault,
+        )
+      }
+
+      SettingsTab.NETWORK -> {
+        NetworkSettingsSection(
+          state = state,
+          onUpdateNetworkPreferences = onUpdateNetworkPreferences,
+          onClearHlsProxy = onClearHlsProxy,
         )
       }
 
@@ -990,6 +1030,126 @@ private fun PlaylistsSettingsSection(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun NetworkSettingsSection(
+  state: MubasherUiState,
+  onUpdateNetworkPreferences: (DohProvider, String, Boolean) -> Boolean,
+  onClearHlsProxy: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val prefs = state.networkPreferences
+  var proxyUrlText by remember(prefs.hlsProxyUrl) { mutableStateOf(prefs.hlsProxyUrl) }
+  var proxyFranceOnly by remember(prefs.proxyFranceTntOnly) {
+    mutableStateOf(prefs.proxyFranceTntOnly)
+  }
+
+  Text(
+    text = strings.networkSectionTitle,
+    style = MaterialTheme.typography.titleLarge,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.networkSectionDesc,
+    style = MaterialTheme.typography.bodyMedium,
+    color = BroadcastTextSecondary,
+  )
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  Text(
+    text = strings.networkDohTitle,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.networkDohDesc,
+    style = MaterialTheme.typography.labelSmall,
+    color = BroadcastTextSecondary,
+  )
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    DohProvider.entries.forEach { provider ->
+      val label =
+        when (provider) {
+          DohProvider.SYSTEM -> strings.dohSystemLabel
+          DohProvider.DNS_SB -> strings.dohDnsSbLabel
+          DohProvider.CLOUDFLARE -> strings.dohCloudflareLabel
+          DohProvider.GOOGLE -> strings.dohGoogleLabel
+          DohProvider.QUAD9 -> strings.dohQuad9Label
+        }
+      val endpointSub =
+        if (provider.dohEndpointUrl.isNotBlank()) provider.dohEndpointUrl else null
+      SelectableOptionRow(
+        title = label,
+        subtitle = endpointSub,
+        selected = prefs.dohProvider == provider,
+        onClick = { onUpdateNetworkPreferences(provider, proxyUrlText, proxyFranceOnly) },
+        testTag = "doh_option_${provider.key}",
+      )
+    }
+  }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  Text(
+    text = strings.networkHlsProxyTitle,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.networkHlsProxyDesc,
+    style = MaterialTheme.typography.labelSmall,
+    color = BroadcastTextSecondary,
+  )
+
+  OutlinedTextField(
+    value = proxyUrlText,
+    onValueChange = { proxyUrlText = it },
+    placeholder = { Text(strings.networkHlsProxyHint) },
+    singleLine = true,
+    colors = textFieldColors(),
+    modifier = Modifier.fillMaxWidth().testTag("hls_proxy_url_input"),
+  )
+
+  SelectableOptionRow(
+    title = strings.networkProxyFranceOnlyLabel,
+    subtitle = strings.networkProxyFranceOnlyDesc,
+    selected = proxyFranceOnly,
+    onClick = {
+      val nextValue = !proxyFranceOnly
+      proxyFranceOnly = nextValue
+      onUpdateNetworkPreferences(prefs.dohProvider, proxyUrlText, nextValue)
+    },
+    testTag = "proxy_france_only_toggle",
+  )
+
+  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Button(
+      onClick = {
+        onUpdateNetworkPreferences(prefs.dohProvider, proxyUrlText, proxyFranceOnly)
+      },
+      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("save_network_settings_button"),
+    ) {
+      Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
+    }
+
+    OutlinedButton(
+      onClick = {
+        proxyUrlText = ""
+        onClearHlsProxy()
+      },
+      border = BorderStroke(1.dp, BroadcastBorder),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_hls_proxy_button"),
+    ) {
+      Text(strings.actionClearProxy, color = Color.White)
     }
   }
 }
