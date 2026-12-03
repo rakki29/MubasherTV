@@ -47,7 +47,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +88,8 @@ import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChannelSidebarPanel(
@@ -161,6 +165,10 @@ fun ChannelSidebarPanel(
             remember(displayedChannels, activeId) {
               activeId != null && displayedChannels.any { it.id == activeId }
             }
+          val firstChannelFocusRequester = remember { FocusRequester() }
+          val lastChannelFocusRequester = remember { FocusRequester() }
+          val wrapScope = rememberCoroutineScope()
+
           if (displayedChannels.isEmpty()) {
             Box(
               modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
@@ -187,12 +195,42 @@ fun ChannelSidebarPanel(
                 ) { index, channel ->
                   val isSelected = channel.id == activeId
                   val isAnchor = if (hasActiveInList) isSelected else index == 0
+                  val isFirst = index == 0
+                  val isLast = index == displayedChannels.lastIndex
                   CleanNexTvChannelRow(
                     channelName = channel.displayName(language),
                     logoUrl = channel.logoUrl,
                     programTitle = programTitleProvider(channel),
                     isSelected = isSelected,
                     focusRequester = if (isAnchor) activeChannelFocusRequester else null,
+                    firstFocusRequester = if (isFirst) firstChannelFocusRequester else null,
+                    lastFocusRequester = if (isLast) lastChannelFocusRequester else null,
+                    onWrapUpToLast =
+                      if (isFirst && displayedChannels.size > 1) {
+                        {
+                          wrapScope.launch {
+                            listState.scrollToItem(displayedChannels.lastIndex)
+                            withFrameNanos { }
+                            delay(16L)
+                            runCatching { lastChannelFocusRequester.requestFocus() }
+                          }
+                        }
+                      } else {
+                        null
+                      },
+                    onWrapDownToFirst =
+                      if (isLast && displayedChannels.size > 1) {
+                        {
+                          wrapScope.launch {
+                            listState.scrollToItem(0)
+                            withFrameNanos { }
+                            delay(16L)
+                            runCatching { firstChannelFocusRequester.requestFocus() }
+                          }
+                        }
+                      } else {
+                        null
+                      },
                     onClick = {
                       onUserInteraction()
                       onSelectChannelId(channel.id)
@@ -222,6 +260,10 @@ private fun CleanNexTvChannelRow(
   programTitle: String,
   isSelected: Boolean,
   focusRequester: FocusRequester?,
+  firstFocusRequester: FocusRequester?,
+  lastFocusRequester: FocusRequester?,
+  onWrapUpToLast: (() -> Unit)?,
+  onWrapDownToFirst: (() -> Unit)?,
   onClick: () -> Unit,
   onSecondLeft: () -> Unit,
   onCloseRight: () -> Unit,
@@ -250,6 +292,8 @@ private fun CleanNexTvChannelRow(
         .fillMaxWidth()
         .minimumInteractiveComponentSize()
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .then(if (firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
+        .then(if (lastFocusRequester != null) Modifier.focusRequester(lastFocusRequester) else Modifier)
         .onFocusChanged {
           isFocused = it.isFocused
           if (it.isFocused) onFocused()
@@ -257,6 +301,22 @@ private fun CleanNexTvChannelRow(
         .onPreviewKeyEvent { event ->
           if (event.type == KeyEventType.KeyDown) {
             when (event.key) {
+              Key.DirectionUp -> {
+                if (onWrapUpToLast != null) {
+                  onWrapUpToLast()
+                  true
+                } else {
+                  false
+                }
+              }
+              Key.DirectionDown -> {
+                if (onWrapDownToFirst != null) {
+                  onWrapDownToFirst()
+                  true
+                } else {
+                  false
+                }
+              }
               Key.DirectionLeft -> {
                 onSecondLeft()
                 true

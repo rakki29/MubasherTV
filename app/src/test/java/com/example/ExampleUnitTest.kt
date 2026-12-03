@@ -779,4 +779,84 @@ class ExampleUnitTest {
       )
     )
   }
+
+  @Test
+  fun nextAndPreviousChannelWrapWithinSelectedCategoryInsteadOfAllChannels() {
+    val all = PlaylistRepository.INSTANT_FALLBACK_CHANNELS
+    val franceState = MubasherUiState(channels = all, selectedCategory = CategoryKeys.FRANCE_TNT)
+    val franceFirstGlobalIdx = all.indexOfFirst { it.id == "fr_france24" }
+    val franceLastGlobalIdx = all.indexOfFirst { it.id == "fr_france5" }
+
+    // From last channel of France TNT, Next must wrap back to first channel of France TNT (NOT News index 0)
+    assertEquals(
+      franceFirstGlobalIdx,
+      MubasherViewModel.resolveAdjacentChannelIndex(
+        allChannels = all,
+        scopedChannels = franceState.sidebarChannels,
+        currentIndex = franceLastGlobalIdx,
+        step = +1,
+      ),
+    )
+
+    // From first channel of France TNT, Previous must wrap back to last channel of France TNT
+    assertEquals(
+      franceLastGlobalIdx,
+      MubasherViewModel.resolveAdjacentChannelIndex(
+        allChannels = all,
+        scopedChannels = franceState.sidebarChannels,
+        currentIndex = franceFirstGlobalIdx,
+        step = -1,
+      ),
+    )
+
+    // Moroccan TV category wraps strictly between Al Aoula and Medi1 TV
+    val marocState = MubasherUiState(channels = all, selectedCategory = CategoryKeys.SNRT_MAROC)
+    val aoulaGlobalIdx = all.indexOfFirst { it.id == "snrt_al_aoula" }
+    val medi1GlobalIdx = all.indexOfFirst { it.id == "ma_medi1tv" }
+    assertEquals(
+      aoulaGlobalIdx,
+      MubasherViewModel.resolveAdjacentChannelIndex(
+        allChannels = all,
+        scopedChannels = marocState.sidebarChannels,
+        currentIndex = medi1GlobalIdx,
+        step = +1,
+      ),
+    )
+
+    // Favorites wraps within favorited channels only
+    val favState =
+      MubasherUiState(
+        channels = all,
+        selectedCategory = CategoryKeys.FAVORITES,
+        favoriteIds = setOf("aljazeera_ar", "ma_2m"),
+      )
+    val ajIdx = all.indexOfFirst { it.id == "aljazeera_ar" }
+    val twoMIdx = all.indexOfFirst { it.id == "ma_2m" }
+    assertEquals(
+      ajIdx,
+      MubasherViewModel.resolveAdjacentChannelIndex(
+        allChannels = all,
+        scopedChannels = favState.sidebarChannels,
+        currentIndex = twoMIdx,
+        step = +1,
+      ),
+    )
+
+    // Empty favorites safely falls back to all channels
+    val emptyFavState =
+      MubasherUiState(
+        channels = all,
+        selectedCategory = CategoryKeys.FAVORITES,
+        favoriteIds = emptySet(),
+      )
+    assertEquals(
+      0,
+      MubasherViewModel.resolveAdjacentChannelIndex(
+        allChannels = all,
+        scopedChannels = emptyFavState.sidebarChannels,
+        currentIndex = all.lastIndex,
+        step = +1,
+      ),
+    )
+  }
 }

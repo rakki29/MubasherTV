@@ -793,19 +793,31 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun nextChannel() {
-    val channels = _uiState.value.channels
-    if (channels.isEmpty()) return
-    val next = (_uiState.value.currentIndex + 1) % channels.size
-    selectChannel(next, closeMenus = false)
+    val st = _uiState.value
+    val next =
+      resolveAdjacentChannelIndex(
+        allChannels = st.channels,
+        scopedChannels = st.sidebarChannels,
+        currentIndex = st.currentIndex,
+        step = +1,
+      )
+    if (next >= 0) {
+      selectChannel(next, closeMenus = false)
+    }
   }
 
   fun previousChannel() {
-    val channels = _uiState.value.channels
-    if (channels.isEmpty()) return
+    val st = _uiState.value
     val prev =
-      if (_uiState.value.currentIndex - 1 < 0) channels.lastIndex
-      else _uiState.value.currentIndex - 1
-    selectChannel(prev, closeMenus = false)
+      resolveAdjacentChannelIndex(
+        allChannels = st.channels,
+        scopedChannels = st.sidebarChannels,
+        currentIndex = st.currentIndex,
+        step = -1,
+      )
+    if (prev >= 0) {
+      selectChannel(prev, closeMenus = false)
+    }
   }
 
   // --- OSD Flow (Sidebar -> Playlist Drawer, Bottom InfoBar, EPG, Settings) ---
@@ -1159,6 +1171,26 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       return status is PlaybackStatus.Playing ||
         status is PlaybackStatus.Buffering ||
         status is PlaybackStatus.Reconnecting
+    }
+
+    fun resolveAdjacentChannelIndex(
+      allChannels: List<Channel>,
+      scopedChannels: List<Channel>,
+      currentIndex: Int,
+      step: Int,
+    ): Int {
+      if (allChannels.isEmpty()) return -1
+      val pool = scopedChannels.ifEmpty { allChannels }
+      val currentId = allChannels.getOrNull(currentIndex)?.id
+      val scopedIndex = if (currentId != null) pool.indexOfFirst { it.id == currentId } else -1
+      val nextScopedIndex =
+        if (scopedIndex >= 0) {
+          Math.floorMod(scopedIndex + step, pool.size)
+        } else {
+          if (step >= 0) 0 else pool.lastIndex
+        }
+      val targetId = pool[nextScopedIndex].id
+      return allChannels.indexOfFirst { it.id == targetId }.takeIf { it >= 0 } ?: 0
     }
   }
 }
