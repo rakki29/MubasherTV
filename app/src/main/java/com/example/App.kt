@@ -92,6 +92,21 @@ class App : Application(), ImageLoaderFactory {
             host.endsWith("lequipe.fr") ||
             host.endsWith("ktotv.com") ||
             urlStr.contains("live-kto", ignoreCase = true) ||
+            host.endsWith("tf1.fr") ||
+            host.endsWith("tf1info.fr") ||
+            host.endsWith("tf1plus.fr") ||
+            host.endsWith("lci.fr") ||
+            host.endsWith("m6.fr") ||
+            host.endsWith("6play.fr") ||
+            host.endsWith("m6plus.fr") ||
+            host.endsWith("m6web.fr") ||
+            host.endsWith("bedrock.tech") ||
+            host.endsWith("gulli.fr") ||
+            host.endsWith("rmcbfmplay.com") ||
+            host.endsWith("rmcstory.fr") ||
+            host.endsWith("rmcdecouverte.com") ||
+            host.endsWith("cstar.fr") ||
+            host.endsWith("mycanal.fr") ||
             host.endsWith("dailymotion.com") ||
             host.endsWith("dmxleo.com") ||
             host.endsWith("dmcdn.net") ||
@@ -174,6 +189,19 @@ class App : Application(), ImageLoaderFactory {
         val needsKtoHeaders = host.endsWith("ktotv.com") || urlStr.contains("live-kto", ignoreCase = true)
         val needsLequipeHeaders = host.endsWith("lequipe.fr")
         val needsEuronewsHeaders = host.endsWith("euronews.com") || host.endsWith("alteox.app")
+        val needsTf1Headers =
+          host.endsWith("tf1.fr") || host.endsWith("tf1info.fr") || host.endsWith("tf1plus.fr") || host.endsWith("lci.fr")
+        val needsM6Headers =
+          host.endsWith("m6.fr") ||
+            host.endsWith("6play.fr") ||
+            host.endsWith("m6plus.fr") ||
+            host.endsWith("m6web.fr") ||
+            host.endsWith("bedrock.tech") ||
+            host.endsWith("gulli.fr")
+        val needsRmcHeaders =
+          host.endsWith("rmcbfmplay.com") ||
+            host.endsWith("rmcstory.fr") ||
+            host.endsWith("rmcdecouverte.com")
         val needsBbcHeaders =
           host.endsWith("bbc.com") ||
             host.endsWith("bbc.co.uk") ||
@@ -248,6 +276,18 @@ class App : Application(), ImageLoaderFactory {
             needsEuronewsHeaders -> {
               builder.header("Referer", "https://fr.euronews.com/")
               builder.header("Origin", "https://fr.euronews.com")
+            }
+            needsTf1Headers -> {
+              builder.header("Referer", "https://www.tf1.fr/")
+              builder.header("Origin", "https://www.tf1.fr")
+            }
+            needsM6Headers -> {
+              builder.header("Referer", "https://www.m6.fr/")
+              builder.header("Origin", "https://www.m6.fr")
+            }
+            needsRmcHeaders -> {
+              builder.header("Referer", "https://www.rmcbfmplay.com/")
+              builder.header("Origin", "https://www.rmcbfmplay.com")
             }
             needsBbcHeaders -> {
               builder.header("Referer", "https://www.bbc.com/")

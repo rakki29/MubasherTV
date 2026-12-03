@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -99,6 +102,7 @@ fun MubasherPlayerScreen(
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val strings = AppStringsProvider.forLanguage(state.language)
+  val context = LocalContext.current
 
   val sidebarListState = rememberLazyListState()
   val sidebarActiveFocusRequester = remember { FocusRequester() }
@@ -380,6 +384,18 @@ fun MubasherPlayerScreen(
         onUpdateOsdTimeout = { sec -> viewModel.updateOsdTimeout(sec) },
         onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
         onOpenDebugLog = { viewModel.toggleDebugLog() },
+        onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
+        onOpenUpdateUrl = { url ->
+          runCatching {
+            val intent =
+              Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+            context.startActivity(intent)
+          }.onFailure { err ->
+            AppLogger.logError("openUpdateUrl", err)
+          }
+        },
         onClose = { viewModel.closeSettingsScreen() },
       )
 

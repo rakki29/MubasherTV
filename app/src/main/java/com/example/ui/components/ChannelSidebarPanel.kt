@@ -602,20 +602,22 @@ private fun PlaylistCategoryDrawer(
 ) {
   val strings = LocalAppStrings.current
 
-  Column(
-    modifier =
-      modifier
-        .widthIn(min = 230.dp, max = 275.dp)
-        .fillMaxHeight()
-        .background(Color(0xF5090A0D))
-        .border(1.dp, BroadcastBorder)
-        .windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(horizontal = 12.dp, vertical = 14.dp)
-        .verticalScroll(rememberScrollState())
-        .focusGroup()
-        .testTag("playlist_category_drawer"),
-    verticalArrangement = Arrangement.spacedBy(7.dp),
-  ) {
+  @OptIn(ExperimentalFoundationApi::class)
+  CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
+    Column(
+      modifier =
+        modifier
+          .widthIn(min = 230.dp, max = 275.dp)
+          .fillMaxHeight()
+          .background(Color(0xF5090A0D))
+          .border(1.dp, BroadcastBorder)
+          .windowInsetsPadding(WindowInsets.safeDrawing)
+          .padding(horizontal = 12.dp, vertical = 14.dp)
+          .verticalScroll(rememberScrollState())
+          .focusGroup()
+          .testTag("playlist_category_drawer"),
+      verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
     if (showCompactBackButton) {
       Surface(
         onClick = {
@@ -738,6 +740,7 @@ private fun PlaylistCategoryDrawer(
         color = BroadcastTextSecondary,
         modifier = Modifier.padding(top = 6.dp, start = 6.dp, end = 6.dp),
       )
+    }
     }
   }
 }

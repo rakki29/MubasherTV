@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.util.Xml
+import com.example.BuildConfig
 import com.example.R
 import com.example.config.AppConstants
 import com.example.i18n.AppLanguage
@@ -45,6 +46,7 @@ class PlaylistRepository(private val context: Context) {
     val playlistData: PlaylistData,
     val favorites: Set<String>,
     val lastChannelId: String?,
+    val selectedCategory: String = com.example.ui.CategoryKeys.ALL,
   )
 
   private val prefs by lazy {
@@ -197,6 +199,51 @@ class PlaylistRepository(private val context: Context) {
       prefs.edit().putString(AppConstants.KEY_LAST_CHANNEL_ID, channelId).apply()
     } catch (t: Throwable) {
       AppLogger.logError("saveLastChannelId", t)
+    }
+  }
+
+  fun getSelectedCategory(): String =
+    try {
+      val saved = prefs.getString(AppConstants.KEY_SELECTED_CATEGORY, null)?.trim().orEmpty()
+      when {
+        saved.isEmpty() -> com.example.ui.CategoryKeys.ALL
+        saved.equals(com.example.ui.CategoryKeys.ALL, ignoreCase = true) -> com.example.ui.CategoryKeys.ALL
+        saved.equals(com.example.ui.CategoryKeys.FAVORITES, ignoreCase = true) -> com.example.ui.CategoryKeys.FAVORITES
+        else -> normalizeCategoryKey(saved)
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("getSelectedCategory", t)
+      com.example.ui.CategoryKeys.ALL
+    }
+
+  fun saveSelectedCategory(category: String) {
+    try {
+      val trimmed = category.trim()
+      val normalized =
+        when {
+          trimmed.isEmpty() -> com.example.ui.CategoryKeys.ALL
+          trimmed.equals(com.example.ui.CategoryKeys.ALL, ignoreCase = true) -> com.example.ui.CategoryKeys.ALL
+          trimmed.equals(com.example.ui.CategoryKeys.FAVORITES, ignoreCase = true) -> com.example.ui.CategoryKeys.FAVORITES
+          else -> normalizeCategoryKey(trimmed)
+        }
+      prefs.edit().putString(AppConstants.KEY_SELECTED_CATEGORY, normalized).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveSelectedCategory", t)
+    }
+  }
+
+  private fun migrateOnAppUpgradeIfNeeded() {
+    try {
+      val storedVersion = prefs.getInt(AppConstants.KEY_LAST_APP_VERSION_CODE, 0)
+      if (storedVersion >= BuildConfig.VERSION_CODE) return
+      prefs
+        .edit()
+        .putInt(AppConstants.KEY_LAST_APP_VERSION_CODE, BuildConfig.VERSION_CODE)
+        .remove(AppConstants.KEY_SNRT_LAST_SYNC_MS)
+        .apply()
+      AppLogger.log("Upgraded app data schema from versionCode=$storedVersion to ${BuildConfig.VERSION_CODE}")
+    } catch (t: Throwable) {
+      AppLogger.logError("migrateOnAppUpgradeIfNeeded", t)
     }
   }
 
@@ -626,6 +673,7 @@ class PlaylistRepository(private val context: Context) {
 
   suspend fun loadStartupSnapshot(): StartupSnapshot =
     withContext(Dispatchers.IO) {
+      migrateOnAppUpgradeIfNeeded()
       val lang = getLanguage()
       val remotePrefs = getRemotePreferences()
       val networkPrefs = getNetworkPreferences()
@@ -635,6 +683,7 @@ class PlaylistRepository(private val context: Context) {
       val playlist = loadCachedOrBundledPlaylist(activeSource.id)
       val favorites = getFavoriteChannelIds()
       val lastChannelId = getLastChannelId()
+      val selectedCategory = getSelectedCategory()
       StartupSnapshot(
         language = lang,
         remotePreferences = remotePrefs,
@@ -644,6 +693,7 @@ class PlaylistRepository(private val context: Context) {
         playlistData = playlist,
         favorites = favorites,
         lastChannelId = lastChannelId,
+        selectedCategory = selectedCategory,
       )
     }
 
@@ -1136,7 +1186,19 @@ class PlaylistRepository(private val context: Context) {
         "LEquipe.fr" to listOf("LEquipe.fr", "LaChaineLEquipe.fr", "fr_lequipe"),
         "France2.fr" to listOf("France2.fr", "fr_france2"),
         "France3.fr" to listOf("France3.fr", "fr_france3"),
+        "France4.fr" to listOf("France4.fr", "fr_france4"),
         "France5.fr" to listOf("France5.fr", "fr_france5"),
+        "TF1.fr" to listOf("TF1.fr", "fr_tf1"),
+        "M6.fr" to listOf("M6.fr", "fr_m6"),
+        "W9.fr" to listOf("W9.fr", "fr_w9"),
+        "TMC.fr" to listOf("TMC.fr", "fr_tmc"),
+        "TFX.fr" to listOf("TFX.fr", "fr_tfx"),
+        "LCI.fr" to listOf("LCI.fr", "fr_lci"),
+        "Gulli.fr" to listOf("Gulli.fr", "fr_gulli"),
+        "6ter.fr" to listOf("6ter.fr", "fr_6ter"),
+        "RMCStory.fr" to listOf("RMCStory.fr", "fr_rmcstory"),
+        "RMCDecouverte.fr" to listOf("RMCDecouverte.fr", "RMCDécouverte.fr", "fr_rmcdecouverte"),
+        "CStar.fr" to listOf("CStar.fr", "CSTAR.fr", "fr_cstar"),
       )
 
     val BUILT_IN_SNRT_CHANNELS: List<Channel> =
@@ -1423,7 +1485,7 @@ class PlaylistRepository(private val context: Context) {
           id = "fr_bfmbusiness",
           nameAr = "بي إف إم بزنس (BFM Business)",
           nameEn = "BFM Business",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business.svg?width=320",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business_2020.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_BFM_BUSINESS_PRIMARY,
           backupStreamUrl = "",
           programTitle = "Économie, bourse et entreprises en direct",
@@ -1498,6 +1560,174 @@ class PlaylistRepository(private val context: Context) {
           backupStreamUrl = "",
           programTitle = "France Télévisions • Culture et documentaires",
           epgId = "France5.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 36,
+          id = "fr_tf1",
+          nameAr = "تي إف 1 (TF1)",
+          nameEn = "TF1",
+          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_TF1_2013.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TF1_PRIMARY,
+          backupStreamUrl = "https://www.tf1.fr/tf1/direct",
+          programTitle = "TF1+ • Chaîne généraliste en direct",
+          epgId = "TF1.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 37,
+          id = "fr_m6",
+          nameAr = "إم 6 (M6)",
+          nameEn = "M6",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_M6_PRIMARY,
+          backupStreamUrl = "https://www.m6.fr/m6/direct",
+          programTitle = "M6+ • Chaîne généraliste en direct",
+          epgId = "M6.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 38,
+          id = "fr_france4",
+          nameAr = "فرانس 4 (France 4)",
+          nameEn = "France 4",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE4_PRIMARY,
+          backupStreamUrl = "https://www.france.tv/france-4/direct.html",
+          programTitle = "France Télévisions • Culture et jeunesse",
+          epgId = "France4.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 39,
+          id = "fr_w9",
+          nameAr = "دبليو 9 (W9)",
+          nameEn = "W9",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/W9_2018.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_W9_PRIMARY,
+          backupStreamUrl = "https://www.m6.fr/w9/direct",
+          programTitle = "M6+ • Divertissement et musique",
+          epgId = "W9.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 40,
+          id = "fr_tmc",
+          nameAr = "تي إم سي (TMC)",
+          nameEn = "TMC",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/TMC_logo_2016.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TMC_PRIMARY,
+          backupStreamUrl = "https://www.tf1.fr/tmc/direct",
+          programTitle = "TF1+ • Divertissement et magazines",
+          epgId = "TMC.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 41,
+          id = "fr_tfx",
+          nameAr = "تي إف إكس (TFX)",
+          nameEn = "TFX",
+          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/TFX_logo.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TFX_PRIMARY,
+          backupStreamUrl = "https://www.tf1.fr/tfx/direct",
+          programTitle = "TF1+ • Séries et divertissement",
+          epgId = "TFX.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 42,
+          id = "fr_lci",
+          nameAr = "إل سي آي (LCI)",
+          nameEn = "LCI",
+          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/LCI_-_Logo_(Ao%C3%BBt_2017).svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_LCI_PRIMARY,
+          backupStreamUrl = "https://www.tf1info.fr/direct/",
+          programTitle = "L'info en continu • Groupe TF1",
+          epgId = "LCI.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 43,
+          id = "fr_gulli",
+          nameAr = "غولي (Gulli)",
+          nameEn = "Gulli",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_Gulli_2023.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_GULLI_PRIMARY,
+          backupStreamUrl = "https://www.gulli.fr/",
+          programTitle = "Jeunesse et famille en direct",
+          epgId = "Gulli.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 44,
+          id = "fr_6ter",
+          nameAr = "6 تير (6ter)",
+          nameEn = "6ter",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_6ter_2016.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_6TER_PRIMARY,
+          backupStreamUrl = "https://www.m6.fr/6ter/direct",
+          programTitle = "M6+ • Cinéma, séries et famille",
+          epgId = "6ter.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 45,
+          id = "fr_rmcstory",
+          nameAr = "آر إم سي ستوري (RMC Story)",
+          nameEn = "RMC Story",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/RMC_Story_logo_2018.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_RMC_STORY_PRIMARY,
+          backupStreamUrl = "https://www.rmcbfmplay.com/",
+          programTitle = "RMC BFM Play • Documentaires et société",
+          epgId = "RMCStory.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 46,
+          id = "fr_rmcdecouverte",
+          nameAr = "آر إم سي ديكوفيرت (RMC Découverte)",
+          nameEn = "RMC Découverte",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_RMC_D%C3%A9couverte_2017.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_RMC_DECOUVERTE_PRIMARY,
+          backupStreamUrl = "https://www.rmcbfmplay.com/",
+          programTitle = "RMC BFM Play • Découverte et sciences",
+          epgId = "RMCDecouverte.fr",
+          category = CATEGORY_FRANCE_TNT,
+          country = "FR",
+          status = "online",
+        ),
+        Channel(
+          number = 47,
+          id = "fr_cstar",
+          nameAr = "سي ستار (CStar)",
+          nameEn = "CStar",
+          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_CStar_2016.svg?width=320",
+          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_CSTAR_PRIMARY,
+          backupStreamUrl = "https://www.dailymotion.com/cstar",
+          programTitle = "Musique, clips et divertissement",
+          epgId = "CStar.fr",
           category = CATEGORY_FRANCE_TNT,
           country = "FR",
           status = "online",
@@ -1717,7 +1947,9 @@ class PlaylistRepository(private val context: Context) {
                   existing.logoUrl.contains("BFMTV_2019.png", ignoreCase = true) ||
                   existing.logoUrl.contains("CNews_logo_2017.png", ignoreCase = true) ||
                   existing.logoUrl.contains("LCP_logo_2021.png", ignoreCase = true) ||
-                  existing.logoUrl.contains("Public_Senat_logo_2019.png", ignoreCase = true)
+                  existing.logoUrl.contains("Public_Senat_logo_2019.png", ignoreCase = true) ||
+                  existing.logoUrl.contains("Logo_BFM_Business.svg", ignoreCase = true) ||
+                  (frCanonical.id == "fr_bfmbusiness" && !existing.logoUrl.contains("Logo_BFM_Business_2020", ignoreCase = true))
               existing.copy(
                 streamUrl = if (hasBrokenFrStream) frCanonical.streamUrl else existing.streamUrl,
                 backupStreamUrl =

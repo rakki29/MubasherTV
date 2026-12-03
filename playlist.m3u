@@ -57,7 +57,7 @@ https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lcp/lcp-dm.m3u
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/publicsenat/publicsenat-dm.m3u8
 #EXTINF:-1 tvg-id="EuronewsFrench.fr" tvg-name="يورونيوز (فرنسية) (Euronews Français)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Euronews._2016_alternative_logo.png?width=320" group-title="France TNT",يورونيوز (فرنسية) (Euronews Français)
 https://euronews.alteox.app/hls/fr_stream.m3u8
-#EXTINF:-1 tvg-id="BFMBusiness.fr" tvg-name="بي إف إم بزنس (BFM Business) (BFM Business)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business.svg?width=320" group-title="France TNT",بي إف إم بزنس (BFM Business) (BFM Business)
+#EXTINF:-1 tvg-id="BFMBusiness.fr" tvg-name="بي إف إم بزنس (BFM Business) (BFM Business)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business_2020.svg?width=320" group-title="France TNT",بي إف إم بزنس (BFM Business) (BFM Business)
 https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE$BFM_BUSINESS/index.m3u8
 #EXTINF:-1 tvg-id="KTOTV.fr" tvg-name="قناة كاتو (KTO) (KTO TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/KTO_t%C3%A9l%C3%A9vision_catholique_-_logo_2022.png?width=320" group-title="France TNT",قناة كاتو (KTO) (KTO TV)
 https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8
@@ -69,3 +69,28 @@ https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/franc
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8
 #EXTINF:-1 tvg-id="France5.fr" tvg-name="فرانس 5 (France 5) (France 5)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320" group-title="France TNT",فرانس 5 (France 5) (France 5)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8
+#EXTINF:-1 tvg-id="TF1.fr" tvg-name="تي إف 1 (TF1) (TF1)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_TF1_2013.svg?width=320" group-title="France TNT",تي إف 1 (TF1) (TF1)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8
+#EXTINF:-1 tvg-id="M6.fr" tvg-name="إم 6 (M6) (M6)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320" group-title="France TNT",إم 6 (M6) (M6)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8
+#EXTINF:-1 tvg-id="France4.fr" tvg-name="فرانس 4 (France 4) (France 4)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320" group-title="France TNT",فرانس 4 (France 4) (France 4)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8
+#EXTINF:-1 tvg-id="W9.fr" tvg-name="دبليو 9 (W9) (W9)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/W9_2018.svg?width=320" group-title="France TNT",دبليو 9 (W9) (W9)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8
+#EXTINF:-1 tvg-id="TMC.fr" tvg-name="تي إم سي (TMC) (TMC)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/TMC_logo_2016.svg?width=320" group-title="France TNT",تي إم سي (TMC) (TMC)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tmc.m3u8
+#EXTINF:-1 tvg-id="TFX.fr" tvg-name="تي إف إكس (TFX) (TFX)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/TFX_logo.svg?width=320" group-title="France TNT",تي إف إكس (TFX) (TFX)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tfx.m3u8
+#EXTINF:-1 tvg-id="LCI.fr" tvg-name="إل سي آي (LCI) (LCI)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/LCI_-_Logo_(Ao%C3%BBt_2017).svg?width=320" group-title="France TNT",إل سي آي (LCI) (LCI)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/lci.m3u8
+#EXTINF:-1 tvg-id="Gulli.fr" tvg-name="غولي (Gulli) (Gulli)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_Gulli_2023.svg?width=320" group-title="France TNT",غولي (Gulli) (Gulli)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/gulli.m3u8
+#EXTINF:-1 tvg-id="6ter.fr" tvg-name="6 تير (6ter) (6ter)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_6ter_2016.svg?width=320" group-title="France TNT",6 تير (6ter) (6ter)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8
+#EXTINF:-1 tvg-id="RMCStory.fr" tvg-name="آر إم سي ستوري (RMC Story) (RMC Story)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/RMC_Story_logo_2018.svg?width=320" group-title="France TNT",آر إم سي ستوري (RMC Story) (RMC Story)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcstory.m3u8
+#EXTINF:-1 tvg-id="RMCDecouverte.fr" tvg-name="آر إم سي ديكوفيرت (RMC Découverte) (RMC Découverte)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_RMC_D%C3%A9couverte_2017.svg?width=320" group-title="France TNT",آر إم سي ديكوفيرت (RMC Découverte) (RMC Découverte)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcdecouverte.m3u8
+#EXTINF:-1 tvg-id="CStar.fr" tvg-name="سي ستار (CStar) (CStar)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_CStar_2016.svg?width=320" group-title="France TNT",سي ستار (CStar) (CStar)
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/canalplus/cstar-dm.m3u8
+

@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.App
+import com.example.BuildConfig
 import com.example.config.AppConstants
 import com.example.data.PlaylistRepository
 import com.example.i18n.AppLanguage
@@ -28,6 +29,8 @@ import com.example.player.MubasherPlayerManager
 import com.example.player.PlaybackStatus
 import com.example.ui.components.SettingsTab
 import com.example.util.AppLogger
+import com.example.util.AppUpdateChecker
+import com.example.util.AppUpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -98,6 +101,7 @@ data class MubasherUiState(
   val isDebugLogVisible: Boolean = false,
   val isRefreshingPlaylist: Boolean = false,
   val isZoomFill: Boolean = false,
+  val appUpdateState: AppUpdateState = AppUpdateState.Idle,
   val focusRequestTarget: OsdFocusTarget = OsdFocusTarget.NONE,
   val focusRequestId: Int = 0,
 ) {
@@ -250,16 +254,23 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       try {
         // Run ALL SharedPreferences, bundled JSON parsing, and OkHttp client initialization off Main thread
-        val (snapshot, initialIndex, initialEpg) =
+        val (snapshot, restoredCategory, initialIndex, initialEpg) =
           withContext(Dispatchers.IO) {
             App.sharedClient(appContext)
             val snap = repository.loadStartupSnapshot()
+            val groups =
+              snap.playlistData.channels
+                .map { CategoryKeys.normalize(it.category) }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+            val availableCats = listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES) + groups
+            val restoredCat = resolveRestoredCategory(snap.selectedCategory, availableCats)
             val idx =
               snap.playlistData.channels.indexOfFirst { it.id == snap.lastChannelId }
                 .takeIf { it >= 0 } ?: 0
             val ch = snap.playlistData.channels.getOrNull(idx)
             val epg = ch?.let { computeChannelEpg(it, emptyMap(), snap.language) }
-            Triple(snap, idx, epg)
+            QuadTuple(snap, restoredCat, idx, epg)
           }
 
         _uiState.update {
@@ -270,6 +281,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             playlistSources = snapshot.playlistSources,
             activePlaylistId = snapshot.activeSource.id,
             activePlaylistUrl = snapshot.activeSource.url,
+            selectedCategory = restoredCategory,
             channels = snapshot.playlistData.channels,
             currentIndex = initialIndex,
             currentChannelEpg = initialEpg,
@@ -292,11 +304,16 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         // Let the player acquire buffer & first video frame before syncing remote Gist M3U
         delay(650L)
         refreshPlaylist(silent = true)
+
+        delay(3500L)
+        checkForUpdates(silent = true)
       } catch (t: Throwable) {
         AppLogger.logError("initializeOfflineFirstAndStart", t)
       }
     }
   }
+
+  private data class QuadTuple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
   private fun computeChannelEpg(
     channel: Channel,
@@ -592,6 +609,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         val activeSource = repository.getActivePlaylistSource(lang)
         val cached = repository.loadCachedOrBundledPlaylist(activeSource.id)
 
+        repository.saveSelectedCategory(CategoryKeys.ALL)
         val firstCh = cached.channels.firstOrNull()
         val firstEpg = firstCh?.let { computeChannelEpg(it, _uiState.value.epgMap, lang) }
         _uiState.update {
@@ -628,6 +646,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
     val effectiveName = name.trim().ifBlank { "Custom M3U" }
     val source = repository.addCustomPlaylist(effectiveName, cleanUrl)
+    repository.saveSelectedCategory(CategoryKeys.ALL)
     val sources = repository.getAllPlaylistSources(_uiState.value.language)
     _uiState.update {
       it.copy(
@@ -746,6 +765,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun resetToDefaultPlaylist() {
     val strings = AppStringsProvider.forLanguage(_uiState.value.language)
     repository.resetToDefaultPlaylist()
+    repository.saveSelectedCategory(CategoryKeys.ALL)
     viewModelScope.launch {
       val lang = _uiState.value.language
       val sources = repository.getAllPlaylistSources(lang)
@@ -768,6 +788,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun selectCategory(category: String) {
+    repository.saveSelectedCategory(category)
     _uiState.update {
       it.copy(
         selectedCategory = category,
@@ -1192,6 +1213,40 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     _uiState.update { it.copy(isDebugLogVisible = false) }
   }
 
+  fun checkForUpdates(silent: Boolean = false) {
+    viewModelScope.launch {
+      if (!silent) {
+        _uiState.update { it.copy(appUpdateState = AppUpdateState.Checking) }
+      }
+      val result =
+        AppUpdateChecker.fetchLatestRelease(
+          currentVersion = BuildConfig.VERSION_NAME,
+          httpClient = App.sharedClient(appContext),
+        )
+      result
+        .onSuccess { info ->
+          _uiState.update {
+            it.copy(
+              appUpdateState =
+                if (info.hasUpdate) AppUpdateState.Available(info)
+                else AppUpdateState.UpToDate(BuildConfig.VERSION_NAME),
+            )
+          }
+          if (info.hasUpdate) {
+            AppLogger.log("App update available: v${info.latestVersion} (${info.downloadUrl})")
+          }
+        }
+        .onFailure { err ->
+          if (!silent) {
+            _uiState.update {
+              it.copy(appUpdateState = AppUpdateState.Error(err.message ?: "error"))
+            }
+          }
+          AppLogger.log("Update check skipped/failed: ${err.message}")
+        }
+    }
+  }
+
   private fun showSafeToast(message: String) {
     viewModelScope.launch(Dispatchers.Main) {
       try {
@@ -1208,6 +1263,23 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   companion object {
+    fun resolveRestoredCategory(
+      savedCategory: String,
+      availableCategories: List<String>,
+    ): String {
+      val clean = savedCategory.trim()
+      if (clean.isEmpty() || clean.equals(CategoryKeys.ALL, ignoreCase = true)) {
+        return CategoryKeys.ALL
+      }
+      if (clean.equals(CategoryKeys.FAVORITES, ignoreCase = true)) {
+        return CategoryKeys.FAVORITES
+      }
+      val normalized = CategoryKeys.normalize(clean)
+      return availableCategories.firstOrNull {
+        CategoryKeys.normalize(it).equals(normalized, ignoreCase = true)
+      } ?: CategoryKeys.ALL
+    }
+
     fun shouldReuseActivePlayback(
       currentChannelId: String?,
       targetChannelId: String,

@@ -24,6 +24,7 @@ import com.example.player.SnrtTokenStore
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.MubasherViewModel
+import com.example.util.AppUpdateChecker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -195,8 +196,8 @@ class ExampleUnitTest {
           channels = listOf(newsCh, staleSnrt, stale2m, slowMedi1),
         )
       )
-    assertEquals(26, mergedOnce.channels.size)
-    assertEquals((1..26).toList(), mergedOnce.channels.map { it.number })
+    assertEquals(38, mergedOnce.channels.size)
+    assertEquals((1..38).toList(), mergedOnce.channels.map { it.number })
     val upgradedAoula = mergedOnce.channels.first { it.id == "snrt_al_aoula" }
     assertTrue(upgradedAoula.streamUrl.contains("easybroadcast.io"))
     assertFalse(upgradedAoula.logoUrl.contains("assets/img/channels"))
@@ -210,7 +211,7 @@ class ExampleUnitTest {
     assertEquals(MoroccanPartnerResolver.CANONICAL_MEDI1TV_PRIMARY, upgradedMedi1.streamUrl)
 
     val mergedTwice = PlaylistRepository.ensureBuiltInSnrtChannels(mergedOnce)
-    assertEquals(26, mergedTwice.channels.size)
+    assertEquals(38, mergedTwice.channels.size)
   }
 
   @Test
@@ -240,7 +241,7 @@ class ExampleUnitTest {
     assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_medi1tv" })
 
     val franceOnlyState = state.copy(selectedCategory = CategoryKeys.FRANCE_TNT)
-    assertEquals(16, franceOnlyState.sidebarChannels.size)
+    assertEquals(28, franceOnlyState.sidebarChannels.size)
     assertTrue(
       franceOnlyState.sidebarChannels.all { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
     )
@@ -249,6 +250,12 @@ class ExampleUnitTest {
     assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_franceinfo" })
     assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_france2" })
     assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_lequipe" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_tf1" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_m6" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_lci" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_w9" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_rmcstory" })
+    assertTrue(franceOnlyState.sidebarChannels.any { it.id == "fr_cstar" })
   }
 
   @Test
@@ -565,13 +572,36 @@ class ExampleUnitTest {
     assertEquals(null, NewsStreamResolver.canonicalKeyFor(france24Fr))
     assertEquals(NewsStreamResolver.KEY_FRANCE24_AR, NewsStreamResolver.canonicalKeyFor(france24Ar))
 
-    // Verify all 16 French logos use valid Wikimedia Commons / fr.wikipedia URLs (no legacy broken guessed filenames)
+    val tf1 = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_tf1" }
+    val m6 = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_m6" }
+    val lci = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_lci" }
+    val bfmBusiness = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_bfmbusiness" }
+
+    assertEquals(FranceTntStreamResolver.KEY_TF1, FranceTntStreamResolver.canonicalKeyFor(tf1))
+    assertEquals(FranceTntStreamResolver.KEY_M6, FranceTntStreamResolver.canonicalKeyFor(m6))
+    assertEquals(FranceTntStreamResolver.KEY_LCI, FranceTntStreamResolver.canonicalKeyFor(lci))
+    assertEquals(FranceTntStreamResolver.KEY_BFM_BUSINESS, FranceTntStreamResolver.canonicalKeyFor(bfmBusiness))
+    assertTrue(bfmBusiness.logoUrl.contains("Logo_BFM_Business_2020.svg"))
+
+    // Verify all 28 French logos use valid Wikimedia Commons / fr.wikipedia URLs
+    assertEquals(28, PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.size)
     PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.forEach { ch ->
       assertTrue("Missing logo for ${ch.id}", ch.logoUrl.startsWith("https://"))
       if (ch.id != "fr_euronews" && ch.id != "fr_france24" && ch.id != "fr_kto") {
         assertTrue("Expected verified SVG thumbnail URL for ${ch.id}", ch.logoUrl.contains(".svg?width="))
       }
     }
+
+    // Legacy broken BFM Business logo upgrades cleanly on app upgrade
+    val legacyBfmBiz = bfmBusiness.copy(logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business.svg?width=320")
+    val repaired =
+      PlaylistRepository.ensureBuiltInSnrtChannels(
+        PlaylistData(updatedAt = "12:00", epgUrl = "", channels = listOf(legacyBfmBiz))
+      )
+    assertEquals(
+      "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business_2020.svg?width=320",
+      repaired.channels.first { it.id == "fr_bfmbusiness" }.logoUrl,
+    )
 
     val arteConfigJson =
       """
@@ -609,6 +639,10 @@ class ExampleUnitTest {
       https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE${'$'}BFM_TV/index.m3u8
       #EXTINF:-1 tvg-id="Arte.fr",ARTE Français
       https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8
+      #EXTINF:-1 tvg-id="TF1.fr",TF1
+      https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8
+      #EXTINF:-1 tvg-id="M6.fr",M6
+      https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8
       """.trimIndent()
     val updates = FranceTntStreamResolver.parseFranceUpdatesFromM3u(frM3u)
     assertEquals(
@@ -619,6 +653,16 @@ class ExampleUnitTest {
       listOf("https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8"),
       updates[FranceTntStreamResolver.KEY_ARTE_FR],
     )
+    assertEquals(
+      listOf("https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8"),
+      updates[FranceTntStreamResolver.KEY_TF1],
+    )
+    assertEquals(
+      listOf("https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8"),
+      updates[FranceTntStreamResolver.KEY_M6],
+    )
+    assertEquals("https://www.tf1.fr/", FranceTntStreamResolver.effectiveRefererForUrl(tf1.streamUrl, "https://default.example/"))
+    assertEquals("https://www.m6.fr/", FranceTntStreamResolver.effectiveRefererForUrl(m6.streamUrl, "https://default.example/"))
 
     AppLanguage.entries.forEach { lang ->
       assertNotNull(PlaylistRepository.snrtHourlyTitles(arte, lang))
@@ -650,7 +694,7 @@ class ExampleUnitTest {
     assertEquals(9, marocOrdered.size)
 
     val franceOrdered = reordered.filter { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
-    assertEquals(16, franceOrdered.size)
+    assertEquals(28, franceOrdered.size)
   }
 
   @Test
@@ -787,7 +831,7 @@ class ExampleUnitTest {
     val all = PlaylistRepository.INSTANT_FALLBACK_CHANNELS
     val franceState = MubasherUiState(channels = all, selectedCategory = CategoryKeys.FRANCE_TNT)
     val franceFirstGlobalIdx = all.indexOfFirst { it.id == "fr_france24" }
-    val franceLastGlobalIdx = all.indexOfFirst { it.id == "fr_france5" }
+    val franceLastGlobalIdx = all.indexOfFirst { it.id == "fr_cstar" }
 
     // From last channel of France TNT, Next must wrap back to first channel of France TNT (NOT News index 0)
     assertEquals(
@@ -930,6 +974,22 @@ class ExampleUnitTest {
         DynamicNetworkProxySelector.select(java.net.URI("https://d123456.cloudfront.net/hls/seg.m4s"))[0],
       )
 
+      // BFM Business is free-to-air outside France and blocked behind VPN/proxy IPs, so keep it direct
+      val bfmBusiness = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_bfmbusiness" }
+      NetworkRuntimeConfig.setActivePlaybackChannel(bfmBusiness)
+      assertFalse(NetworkRuntimeConfig.isActivePlaybackFranceTnt())
+      assertEquals(
+        java.net.Proxy.NO_PROXY,
+        DynamicNetworkProxySelector.select(java.net.URI(bfmBusiness.streamUrl))[0],
+      )
+      assertFalse(NetworkRuntimeConfig.shouldProxyUrl(bfmBusiness.streamUrl, NetworkPreferences(hlsProxyUrl = "https://relay.workers.dev/?url=", proxyFranceTntOnly = true)))
+
+      // GitHub API release checks always bypass user proxy
+      assertEquals(
+        java.net.Proxy.NO_PROXY,
+        DynamicNetworkProxySelector.select(java.net.URI("https://api.github.com/repos/rakkikhalid-eng/MubasherTV/releases/latest"))[0],
+      )
+
       // 3. When proxyFranceTntOnly = false with SOCKS5, non-France channels also use SOCKS proxy
       NetworkRuntimeConfig.update(
         NetworkPreferences(
@@ -947,5 +1007,69 @@ class ExampleUnitTest {
       NetworkRuntimeConfig.update(NetworkPreferences())
       NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
     }
+  }
+
+  @Test
+  fun categoryPersistenceRestoresSavedCategoryAndFallsBackSafely() {
+    val available =
+      listOf(
+        CategoryKeys.ALL,
+        CategoryKeys.FAVORITES,
+        CategoryKeys.NEWS,
+        CategoryKeys.SNRT_MAROC,
+        CategoryKeys.FRANCE_TNT,
+      )
+    assertEquals(
+      CategoryKeys.FRANCE_TNT,
+      MubasherViewModel.resolveRestoredCategory("France TNT", available),
+    )
+    assertEquals(
+      CategoryKeys.SNRT_MAROC,
+      MubasherViewModel.resolveRestoredCategory("snrt maroc", available),
+    )
+    assertEquals(
+      CategoryKeys.FAVORITES,
+      MubasherViewModel.resolveRestoredCategory(CategoryKeys.FAVORITES, available),
+    )
+    assertEquals(
+      CategoryKeys.ALL,
+      MubasherViewModel.resolveRestoredCategory("  ", available),
+    )
+    assertEquals(
+      CategoryKeys.ALL,
+      MubasherViewModel.resolveRestoredCategory("RemovedCustomGroup", available),
+    )
+  }
+
+  @Test
+  fun appUpdateCheckerParsesLatestReleaseAndComparesSemanticVersions() {
+    assertTrue(AppUpdateChecker.isNewerVersion("v1.1", "1.0"))
+    assertTrue(AppUpdateChecker.isNewerVersion("v1.2.0", "1.1"))
+    assertTrue(AppUpdateChecker.isNewerVersion("2.0", "1.9.5"))
+    assertFalse(AppUpdateChecker.isNewerVersion("v1.1", "1.1"))
+    assertFalse(AppUpdateChecker.isNewerVersion("v1.0.5", "1.1"))
+
+    val releaseJson =
+      """
+      {
+        "tag_name": "v1.2",
+        "name": "Mubasher TV v1.2",
+        "body": "Bug fixes and TNT improvements",
+        "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.2",
+        "assets": [
+          {
+            "name": "MubasherTV-v1.2.apk",
+            "browser_download_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.2/MubasherTV-v1.2.apk"
+          }
+        ]
+      }
+      """.trimIndent()
+    val info = AppUpdateChecker.parseLatestReleaseJson(releaseJson, currentVersion = "1.1")
+    assertEquals("1.2", info.latestVersion)
+    assertTrue(info.hasUpdate)
+    assertEquals(
+      "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.2/MubasherTV-v1.2.apk",
+      info.downloadUrl,
+    )
   }
 }

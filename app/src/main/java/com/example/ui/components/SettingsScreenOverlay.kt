@@ -1,10 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppLanguage
@@ -82,6 +86,7 @@ import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
+import com.example.util.AppUpdateState
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
@@ -126,6 +131,8 @@ fun SettingsScreenOverlay(
   onUpdateOsdTimeout: (Int) -> Unit,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
+  onCheckForUpdates: () -> Unit,
+  onOpenUpdateUrl: (String) -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -205,25 +212,45 @@ fun SettingsScreenOverlay(
             }
           }
 
-          var closeFocused by remember { mutableStateOf(false) }
-          Surface(
-            onClick = onClose,
-            shape = RoundedCornerShape(12.dp),
-            color = if (closeFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
-            border = BorderStroke(1.5.dp, if (closeFocused) BroadcastOrange else BroadcastBorder),
-            modifier =
-              Modifier
-                .minimumInteractiveComponentSize()
-                .onFocusChanged { closeFocused = it.isFocused }
-                .testTag("settings_close_button"),
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = BroadcastSurfaceElevated,
+              border = BorderStroke(1.dp, BroadcastBorder),
+              modifier = Modifier.testTag("settings_version_badge"),
             ) {
-              Icon(Icons.Rounded.Close, contentDescription = strings.actionClose, tint = BroadcastTextPrimary, modifier = Modifier.size(18.dp))
-              Text(text = strings.actionClose, style = MaterialTheme.typography.labelMedium, color = BroadcastTextPrimary)
+              Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelMedium,
+                color = BroadcastOrange,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              )
+            }
+
+            var closeFocused by remember { mutableStateOf(false) }
+            Surface(
+              onClick = onClose,
+              shape = RoundedCornerShape(12.dp),
+              color = if (closeFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
+              border = BorderStroke(1.5.dp, if (closeFocused) BroadcastOrange else BroadcastBorder),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .onFocusChanged { closeFocused = it.isFocused }
+                  .testTag("settings_close_button"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = strings.actionClose, tint = BroadcastTextPrimary, modifier = Modifier.size(18.dp))
+                Text(text = strings.actionClose, style = MaterialTheme.typography.labelMedium, color = BroadcastTextPrimary)
+              }
             }
           }
         }
@@ -234,10 +261,12 @@ fun SettingsScreenOverlay(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            @OptIn(ExperimentalFoundationApi::class)
+            CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
+              Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
               SettingsTabChip(
                 label = strings.settingsTabLanguage,
                 iconPainter = painterResource(R.drawable.ic_language),
@@ -282,6 +311,7 @@ fun SettingsScreenOverlay(
                 onClick = { activeTab = SettingsTab.DIAGNOSTICS },
                 modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_diagnostics"),
               )
+              }
             }
 
             SettingsContentContainer(
@@ -303,6 +333,8 @@ fun SettingsScreenOverlay(
               onUpdateOsdTimeout = onUpdateOsdTimeout,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
+              onCheckForUpdates = onCheckForUpdates,
+              onOpenUpdateUrl = onOpenUpdateUrl,
               modifier = Modifier.weight(1f).fillMaxWidth(),
             )
           }
@@ -311,18 +343,21 @@ fun SettingsScreenOverlay(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
           ) {
-            Column(
-              modifier =
-                Modifier
-                  .weight(0.28f)
-                  .fillMaxHeight()
-                  .clip(RoundedCornerShape(20.dp))
-                  .background(BroadcastSurfaceGlass)
-                  .border(1.dp, BroadcastBorder, RoundedCornerShape(20.dp))
-                  .padding(12.dp)
-                  .focusGroup(),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            @OptIn(ExperimentalFoundationApi::class)
+            CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
+              Column(
+                modifier =
+                  Modifier
+                    .weight(0.28f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(BroadcastSurfaceGlass)
+                    .border(1.dp, BroadcastBorder, RoundedCornerShape(20.dp))
+                    .padding(12.dp)
+                    .verticalScroll(rememberScrollState())
+                    .focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
               SettingsSidebarItem(
                 label = strings.settingsTabLanguage,
                 iconPainter = painterResource(R.drawable.ic_language),
@@ -367,6 +402,7 @@ fun SettingsScreenOverlay(
                 onClick = { activeTab = SettingsTab.DIAGNOSTICS },
                 testTag = "settings_tab_diagnostics",
               )
+              }
             }
 
             SettingsContentContainer(
@@ -388,6 +424,8 @@ fun SettingsScreenOverlay(
               onUpdateOsdTimeout = onUpdateOsdTimeout,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
+              onCheckForUpdates = onCheckForUpdates,
+              onOpenUpdateUrl = onOpenUpdateUrl,
               modifier = Modifier.weight(0.72f).fillMaxHeight(),
             )
           }
@@ -430,68 +468,76 @@ private fun SettingsContentContainer(
   onUpdateOsdTimeout: (Int) -> Unit,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
+  onCheckForUpdates: () -> Unit,
+  onOpenUpdateUrl: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier =
-      modifier
-        .clip(RoundedCornerShape(20.dp))
-        .background(BroadcastSurfaceGlass)
-        .border(1.dp, BroadcastBorder, RoundedCornerShape(20.dp))
-        .padding(18.dp)
-        .verticalScroll(rememberScrollState()),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
-  ) {
-    when (activeTab) {
-      SettingsTab.LANGUAGE -> {
-        LanguageSettingsSection(
-          selectedLanguage = state.language,
-          onSelectLanguage = onSelectLanguage,
-        )
-      }
+  @OptIn(ExperimentalFoundationApi::class)
+  CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
+    Column(
+      modifier =
+        modifier
+          .clip(RoundedCornerShape(20.dp))
+          .background(BroadcastSurfaceGlass)
+          .border(1.dp, BroadcastBorder, RoundedCornerShape(20.dp))
+          .padding(18.dp)
+          .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      when (activeTab) {
+        SettingsTab.LANGUAGE -> {
+          LanguageSettingsSection(
+            selectedLanguage = state.language,
+            onSelectLanguage = onSelectLanguage,
+          )
+        }
 
-      SettingsTab.CHANNELS -> {
-        ChannelOrderSettingsSection(
-          state = state,
-          onMoveChannelInCategory = onMoveChannelInCategory,
-          onResetCategoryOrder = onResetCategoryOrder,
-        )
-      }
+        SettingsTab.CHANNELS -> {
+          ChannelOrderSettingsSection(
+            state = state,
+            onMoveChannelInCategory = onMoveChannelInCategory,
+            onResetCategoryOrder = onResetCategoryOrder,
+          )
+        }
 
-      SettingsTab.PLAYLISTS -> {
-        PlaylistsSettingsSection(
-          state = state,
-          onUpdateActivePlaylistUrl = onUpdateActivePlaylistUrl,
-          onAddCustomPlaylist = onAddCustomPlaylist,
-          onSwitchPlaylist = onSwitchPlaylist,
-          onDeletePlaylist = onDeletePlaylist,
-          onEditChannel = onEditChannel,
-          onResetToDefault = onResetToDefault,
-        )
-      }
+        SettingsTab.PLAYLISTS -> {
+          PlaylistsSettingsSection(
+            state = state,
+            onUpdateActivePlaylistUrl = onUpdateActivePlaylistUrl,
+            onAddCustomPlaylist = onAddCustomPlaylist,
+            onSwitchPlaylist = onSwitchPlaylist,
+            onDeletePlaylist = onDeletePlaylist,
+            onEditChannel = onEditChannel,
+            onResetToDefault = onResetToDefault,
+          )
+        }
 
-      SettingsTab.NETWORK -> {
-        NetworkSettingsSection(
-          state = state,
-          onUpdateNetworkPreferences = onUpdateNetworkPreferences,
-          onClearHlsProxy = onClearHlsProxy,
-        )
-      }
+        SettingsTab.NETWORK -> {
+          NetworkSettingsSection(
+            state = state,
+            onUpdateNetworkPreferences = onUpdateNetworkPreferences,
+            onClearHlsProxy = onClearHlsProxy,
+          )
+        }
 
-      SettingsTab.REMOTE -> {
-        RemoteSettingsSection(
-          state = state,
-          onUpdateUpDownAction = onUpdateUpDownAction,
-          onUpdateOkAction = onUpdateOkAction,
-          onUpdateOsdTimeout = onUpdateOsdTimeout,
-        )
-      }
+        SettingsTab.REMOTE -> {
+          RemoteSettingsSection(
+            state = state,
+            onUpdateUpDownAction = onUpdateUpDownAction,
+            onUpdateOkAction = onUpdateOkAction,
+            onUpdateOsdTimeout = onUpdateOsdTimeout,
+          )
+        }
 
-      SettingsTab.DIAGNOSTICS -> {
-        DiagnosticsSettingsSection(
-          onRefreshPlaylist = onRefreshPlaylist,
-          onOpenDebugLog = onOpenDebugLog,
-        )
+        SettingsTab.DIAGNOSTICS -> {
+          DiagnosticsSettingsSection(
+            state = state,
+            onRefreshPlaylist = onRefreshPlaylist,
+            onOpenDebugLog = onOpenDebugLog,
+            onCheckForUpdates = onCheckForUpdates,
+            onOpenUpdateUrl = onOpenUpdateUrl,
+          )
+        }
       }
     }
   }
@@ -1428,8 +1474,11 @@ private fun RemoteSettingsSection(
 
 @Composable
 private fun DiagnosticsSettingsSection(
+  state: MubasherUiState,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
+  onCheckForUpdates: () -> Unit,
+  onOpenUpdateUrl: (String) -> Unit,
 ) {
   val strings = LocalAppStrings.current
 
@@ -1467,6 +1516,66 @@ private fun DiagnosticsSettingsSection(
       Icon(painterResource(R.drawable.ic_bug_report), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.size(6.dp))
       Text(strings.openDebugConsoleButton, color = Color.White)
+    }
+  }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  Text(
+    text = strings.updateSectionTitle,
+    style = MaterialTheme.typography.titleMedium,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.versionLabel(BuildConfig.VERSION_NAME),
+    style = MaterialTheme.typography.bodyMedium,
+    color = BroadcastOrange,
+    fontWeight = FontWeight.SemiBold,
+  )
+
+  val updateStatusText =
+    when (val upd = state.appUpdateState) {
+      AppUpdateState.Idle -> null
+      AppUpdateState.Checking -> strings.updateChecking
+      is AppUpdateState.UpToDate -> strings.updateUpToDate(upd.currentVersion)
+      is AppUpdateState.Available -> strings.updateAvailable(upd.info.latestVersion)
+      is AppUpdateState.Error -> strings.updateCheckFailed
+    }
+  if (updateStatusText != null) {
+    Text(
+      text = updateStatusText,
+      style = MaterialTheme.typography.bodySmall,
+      color =
+        if (state.appUpdateState is AppUpdateState.Available) BroadcastEmerald
+        else BroadcastTextSecondary,
+      modifier = Modifier.testTag("update_status_text"),
+    )
+  }
+
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    OutlinedButton(
+      onClick = onCheckForUpdates,
+      border = BorderStroke(1.dp, BroadcastBorder),
+      modifier = Modifier.minimumInteractiveComponentSize().testTag("check_updates_button"),
+    ) {
+      Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+      Spacer(modifier = Modifier.size(6.dp))
+      Text(strings.updateCheckButton, color = Color.White)
+    }
+
+    val available = state.appUpdateState as? AppUpdateState.Available
+    if (available != null) {
+      Button(
+        onClick = { onOpenUpdateUrl(available.info.downloadUrl) },
+        colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = Color(0xFF090A0D)),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("download_update_button"),
+      ) {
+        Text(strings.updateDownloadButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
+      }
     }
   }
 }

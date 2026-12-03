@@ -45,6 +45,18 @@ object FranceTntStreamResolver {
   const val KEY_FRANCE2 = "fr_france2"
   const val KEY_FRANCE3 = "fr_france3"
   const val KEY_FRANCE5 = "fr_france5"
+  const val KEY_TF1 = "fr_tf1"
+  const val KEY_M6 = "fr_m6"
+  const val KEY_FRANCE4 = "fr_france4"
+  const val KEY_W9 = "fr_w9"
+  const val KEY_TMC = "fr_tmc"
+  const val KEY_TFX = "fr_tfx"
+  const val KEY_LCI = "fr_lci"
+  const val KEY_GULLI = "fr_gulli"
+  const val KEY_6TER = "fr_6ter"
+  const val KEY_RMC_STORY = "fr_rmcstory"
+  const val KEY_RMC_DECOUVERTE = "fr_rmcdecouverte"
+  const val KEY_CSTAR = "fr_cstar"
 
   const val CANONICAL_FRANCE24_FR_PRIMARY =
     "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8"
@@ -91,9 +103,37 @@ object FranceTntStreamResolver {
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8"
   const val CANONICAL_FRANCE5_PRIMARY =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8"
+  const val CANONICAL_TF1_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8"
+  const val CANONICAL_M6_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8"
+  const val CANONICAL_FRANCE4_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8"
+  const val CANONICAL_W9_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8"
+  const val CANONICAL_TMC_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tmc.m3u8"
+  const val CANONICAL_TFX_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tfx.m3u8"
+  const val CANONICAL_LCI_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/lci.m3u8"
+  const val CANONICAL_GULLI_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/gulli.m3u8"
+  const val CANONICAL_6TER_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8"
+  const val CANONICAL_RMC_STORY_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcstory.m3u8"
+  const val CANONICAL_RMC_DECOUVERTE_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcdecouverte.m3u8"
+  const val CANONICAL_CSTAR_PRIMARY =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/canalplus/cstar-dm.m3u8"
 
   const val IPTV_ORG_FR_M3U_URL = "https://iptv-org.github.io/iptv/countries/fr.m3u"
   const val IPTV_ORG_FRA_M3U_URL = "https://iptv-org.github.io/iptv/languages/fra.m3u"
+  const val PARATV_MAIN_M3U_URL =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/main/paratv.m3u"
+  const val PARATV_RMC_BFM_M3U_URL =
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/group/rmc-bfm/rmc-bfm.m3u"
   private const val ACCEPT_LANGUAGE_FR = "fr-FR,fr;q=0.9,en-US;q=0.7,en;q=0.6"
   private const val RESOLVED_CACHE_TTL_MS = 10L * 60L * 1000L
   private const val M3U_CACHE_TTL_MS = 15L * 60L * 1000L
@@ -223,9 +263,12 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.bfmtv.com/economie/replay-emissions/bfm-business-en-direct/"),
         dailymotionProfiles = listOf("bfmbusiness"),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_BFM_BUSINESS_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_BFM_BUSINESS_PRIMARY,
+          "${CANONICAL_BFM_BUSINESS_PRIMARY}?start=LIVE&end=END",
+        ),
         referer = "https://www.bfmtv.com/",
-        isFastStaticCdn = true,
+        isFastStaticCdn = false,
       ),
       ChannelSpec(
         key = KEY_KTO,
@@ -270,6 +313,132 @@ object FranceTntStreamResolver {
         dailymotionIds = emptyList(),
         staticCandidates = listOf(CANONICAL_FRANCE5_PRIMARY),
         referer = "https://www.france.tv/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_TF1,
+        pageUrls = listOf("https://www.tf1.fr/tf1/direct"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_TF1_PRIMARY),
+        referer = "https://www.tf1.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_M6,
+        pageUrls = listOf("https://www.m6.fr/m6/direct"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(
+          CANONICAL_M6_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/m6.m3u8",
+        ),
+        referer = "https://www.m6.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_FRANCE4,
+        pageUrls = listOf("https://www.france.tv/france-4/direct.html"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_FRANCE4_PRIMARY),
+        referer = "https://www.france.tv/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_W9,
+        pageUrls = listOf("https://www.m6.fr/w9/direct"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(
+          CANONICAL_W9_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/w9.m3u8",
+        ),
+        referer = "https://www.m6.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_TMC,
+        pageUrls = listOf("https://www.tf1.fr/tmc/direct"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_TMC_PRIMARY),
+        referer = "https://www.tf1.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_TFX,
+        pageUrls = listOf("https://www.tf1.fr/tfx/direct"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_TFX_PRIMARY),
+        referer = "https://www.tf1.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_LCI,
+        pageUrls = listOf("https://www.tf1info.fr/direct/"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_LCI_PRIMARY),
+        referer = "https://www.tf1info.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_GULLI,
+        pageUrls = listOf("https://replay.gulli.fr/"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(
+          CANONICAL_GULLI_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/gulli.m3u8",
+        ),
+        referer = "https://www.gulli.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_6TER,
+        pageUrls = listOf("https://www.m6.fr/6ter/direct"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(
+          CANONICAL_6TER_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/6ter.m3u8",
+        ),
+        referer = "https://www.m6.fr/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_RMC_STORY,
+        pageUrls = listOf("https://www.rmcbfmplay.com/"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(
+          CANONICAL_RMC_STORY_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/bfmrmc/rmcstory.m3u8",
+        ),
+        referer = "https://www.rmcbfmplay.com/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_RMC_DECOUVERTE,
+        pageUrls = listOf("https://www.rmcbfmplay.com/"),
+        dailymotionProfiles = emptyList(),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(
+          CANONICAL_RMC_DECOUVERTE_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/bfmrmc/rmcdecouverte.m3u8",
+        ),
+        referer = "https://www.rmcbfmplay.com/",
+        isFastStaticCdn = false,
+      ),
+      ChannelSpec(
+        key = KEY_CSTAR,
+        pageUrls = listOf("https://www.dailymotion.com/cstar"),
+        dailymotionProfiles = listOf("cstar"),
+        dailymotionIds = emptyList(),
+        staticCandidates = listOf(CANONICAL_CSTAR_PRIMARY),
+        referer = "https://www.dailymotion.com/",
         isFastStaticCdn = false,
       ),
     ).associateBy { it.key }
@@ -339,8 +508,32 @@ object FranceTntStreamResolver {
         KEY_FRANCE2
       id == "fr_france3" || id == "france3" || id.startsWith("france3_") || epg.startsWith("france3.") || url.contains("france3.m3u8") || nameEn == "france 3" ->
         KEY_FRANCE3
+      id == "fr_france4" || id == "france4" || id.startsWith("france4_") || epg.startsWith("france4.") || url.contains("france4.m3u8") || nameEn == "france 4" ->
+        KEY_FRANCE4
       id == "fr_france5" || id == "france5" || id.startsWith("france5_") || epg.startsWith("france5.") || url.contains("france5.m3u8") || nameEn == "france 5" ->
         KEY_FRANCE5
+      id == "fr_tf1" || id == "tf1" || id.startsWith("tf1_") || epg.startsWith("tf1.") || url.endsWith("/tf1.m3u8") || nameEn == "tf1" ->
+        KEY_TF1
+      id == "fr_m6" || id == "m6" || id.startsWith("m6_") || epg.startsWith("m6.") || url.endsWith("/m6.m3u8") || nameEn == "m6" ->
+        KEY_M6
+      id == "fr_w9" || id == "w9" || id.startsWith("w9_") || epg.startsWith("w9.") || url.endsWith("/w9.m3u8") || nameEn == "w9" ->
+        KEY_W9
+      id == "fr_tmc" || id == "tmc" || id.startsWith("tmc_") || epg.startsWith("tmc.") || url.endsWith("/tmc.m3u8") || nameEn == "tmc" ->
+        KEY_TMC
+      id == "fr_tfx" || id == "tfx" || id.startsWith("tfx_") || epg.startsWith("tfx.") || url.endsWith("/tfx.m3u8") || nameEn == "tfx" ->
+        KEY_TFX
+      id == "fr_lci" || id == "lci" || id.startsWith("lci_") || epg.startsWith("lci.") || url.endsWith("/lci.m3u8") || nameEn == "lci" ->
+        KEY_LCI
+      id == "fr_gulli" || id == "gulli" || id.startsWith("gulli_") || epg.startsWith("gulli.") || url.contains("gulli.m3u8") || nameEn == "gulli" ->
+        KEY_GULLI
+      id == "fr_6ter" || id == "6ter" || id.startsWith("6ter_") || epg.startsWith("6ter.") || url.contains("6ter.m3u8") || nameEn == "6ter" ->
+        KEY_6TER
+      id.contains("rmcstory") || epg.startsWith("rmcstory") || url.contains("rmcstory") || nameEn.contains("rmc story") ->
+        KEY_RMC_STORY
+      id.contains("rmcdecouverte") || epg.startsWith("rmcdecouverte") || url.contains("rmcdecouverte") || nameEn.contains("rmc découverte") || nameEn.contains("rmc decouverte") ->
+        KEY_RMC_DECOUVERTE
+      id.contains("cstar") || epg.startsWith("cstar.") || url.contains("cstar") || nameEn == "cstar" ->
+        KEY_CSTAR
       id.contains("euronews") || epg.contains("euronews") || url.contains("euronews") || nameEn.contains("euronews") ->
         KEY_EURONEWS_FR
       else -> null
@@ -566,8 +759,32 @@ object FranceTntStreamResolver {
         KEY_FRANCE2
       normId.startsWith("france3.") || normName == "france 3" ->
         KEY_FRANCE3
+      normId.startsWith("france4.") || normName == "france 4" ->
+        KEY_FRANCE4
       normId.startsWith("france5.") || normName == "france 5" ->
         KEY_FRANCE5
+      normId.startsWith("tf1.") || normName == "tf1" ->
+        KEY_TF1
+      normId.startsWith("m6.") || normName == "m6" ->
+        KEY_M6
+      normId.startsWith("w9.") || normName == "w9" ->
+        KEY_W9
+      normId.startsWith("tmc.") || normName == "tmc" ->
+        KEY_TMC
+      normId.startsWith("tfx.") || normName == "tfx" ->
+        KEY_TFX
+      normId.startsWith("lci.") || normName == "lci" ->
+        KEY_LCI
+      normId.startsWith("gulli.") || normName == "gulli" ->
+        KEY_GULLI
+      normId.startsWith("6ter.") || normName == "6ter" ->
+        KEY_6TER
+      normId.startsWith("rmcstory") || normName == "rmc story" ->
+        KEY_RMC_STORY
+      normId.startsWith("rmcdecouverte") || normName == "rmc découverte" || normName == "rmc decouverte" ->
+        KEY_RMC_DECOUVERTE
+      normId.startsWith("cstar.") || normName == "cstar" ->
+        KEY_CSTAR
       (normId.startsWith("euronews") && normId.contains("fr")) || normUrl.contains("euronews-fr") || normUrl.contains("fr_stream.m3u8") || normName == "euronews french" || normName == "euronews français" ->
         KEY_EURONEWS_FR
       else -> null
@@ -766,7 +983,7 @@ object FranceTntStreamResolver {
       }
     }
 
-  private fun effectiveRefererForUrl(url: String, defaultReferer: String): String {
+  internal fun effectiveRefererForUrl(url: String, defaultReferer: String): String {
     val lower = url.lowercase(Locale.US)
     return when {
       lower.contains("dailymotion.com") ||
@@ -775,6 +992,9 @@ object FranceTntStreamResolver {
         lower.contains("dm-event.net") -> "https://www.dailymotion.com/"
       lower.contains("artelive") || lower.contains("arte.tv") -> "https://www.arte.tv/"
       lower.contains("ftven.fr") || lower.contains("francetv") -> "https://www.france.tv/"
+      lower.contains("tf1plus") || lower.contains("tf1.fr") -> "https://www.tf1.fr/"
+      lower.contains("m6plus") || lower.contains("m6.fr") || lower.contains("6play") || lower.contains("bedrock.tech") -> "https://www.m6.fr/"
+      lower.contains("rmcbfm") -> "https://www.rmcbfmplay.com/"
       else -> defaultReferer
     }
   }
@@ -885,8 +1105,11 @@ object FranceTntStreamResolver {
       return cachedFrM3u
     }
     val combined = mutableMapOf<String, LinkedHashSet<String>>()
-    for (m3uUrl in listOf(IPTV_ORG_FR_M3U_URL, IPTV_ORG_FRA_M3U_URL)) {
-      val body = fetchTextUrl(m3uUrl, client, referer = "https://iptv-org.github.io/") ?: continue
+    for (m3uUrl in listOf(PARATV_MAIN_M3U_URL, PARATV_RMC_BFM_M3U_URL, IPTV_ORG_FR_M3U_URL, IPTV_ORG_FRA_M3U_URL)) {
+      val referer =
+        if (m3uUrl.contains("github", ignoreCase = true)) "https://github.com/"
+        else "https://iptv-org.github.io/"
+      val body = fetchTextUrl(m3uUrl, client, referer = referer) ?: continue
       parseFranceUpdatesFromM3u(body).forEach { (k, urls) ->
         combined.getOrPut(k) { LinkedHashSet() }.addAll(urls)
       }

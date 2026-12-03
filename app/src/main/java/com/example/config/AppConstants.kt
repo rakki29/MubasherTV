@@ -36,6 +36,8 @@ object AppConstants {
   const val KEY_NETWORK_PROXY_MODE = "network_proxy_mode"
   const val KEY_NETWORK_PROXY_HOST = "network_proxy_host"
   const val KEY_NETWORK_PROXY_PORT = "network_proxy_port"
+  const val KEY_SELECTED_CATEGORY = "selected_category"
+  const val KEY_LAST_APP_VERSION_CODE = "last_app_version_code"
 
   const val STREAM_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

@@ -113,13 +113,16 @@ object NetworkRuntimeConfig {
 
   fun isFranceTntChannel(channel: Channel?): Boolean {
     if (channel == null) return false
+    val idLower = channel.id.lowercase(Locale.US)
+    val epgLower = channel.epgId.lowercase(Locale.US)
+    if (idLower == "fr_bfmbusiness" || epgLower == "bfmbusiness.fr") {
+      return false
+    }
     val normCategory = CategoryKeys.normalize(channel.category)
     if (normCategory.equals(PlaylistRepository.CATEGORY_FRANCE_TNT, ignoreCase = true)) {
       return true
     }
     if (channel.country.equals("FR", ignoreCase = true)) {
-      val idLower = channel.id.lowercase(Locale.US)
-      val epgLower = channel.epgId.lowercase(Locale.US)
       if (!idLower.contains("france24_ar") && !epgLower.contains("france24arabic")) {
         return true
       }
@@ -167,8 +170,19 @@ object NetworkRuntimeConfig {
       "ktotv.com",
       "tf1.fr",
       "tf1info.fr",
+      "tf1plus.fr",
+      "lci.fr",
       "6play.fr",
       "m6.fr",
+      "m6web.fr",
+      "m6plus.fr",
+      "bedrock.tech",
+      "gulli.fr",
+      "rmcbfmplay.com",
+      "rmcstory.fr",
+      "rmcdecouverte.com",
+      "cstar.fr",
+      "mycanal.fr",
     )
 
   private val NON_PROXIED_HOSTS =
@@ -182,6 +196,7 @@ object NetworkRuntimeConfig {
       "raw.githubusercontent.com",
       "gist.githubusercontent.com",
       "github.com",
+      "api.github.com",
       "iptv-org.github.io",
     )
 
@@ -318,6 +333,9 @@ object NetworkRuntimeConfig {
     ) {
       return true
     }
+    if (lowerUrl.contains("bfm_business") || lowerUrl.contains("bfmbusiness")) {
+      return true
+    }
     return lowerUrl.contains("al_aoula") ||
       lowerUrl.contains("al_maghribia") ||
       lowerUrl.contains("arryadia") ||
@@ -334,6 +352,9 @@ object NetworkRuntimeConfig {
   }
 
   private fun isFranceTntUrl(lowerUrl: String, targetHost: String): Boolean {
+    if (lowerUrl.contains("bfm_business") || lowerUrl.contains("bfmbusiness")) {
+      return false
+    }
     if (FRANCE_TNT_PROXY_HOSTS.any { targetHost == it || targetHost.endsWith(".$it") }) {
       return !(targetHost.endsWith("france24.com") &&
         (lowerUrl.contains("f24_ar") || lowerUrl.contains("/2037222/")))
@@ -348,9 +369,13 @@ object NetworkRuntimeConfig {
         lowerUrl.contains("lequipe") ||
         lowerUrl.contains("ftven") ||
         lowerUrl.contains("tv5_monde") ||
-        lowerUrl.contains("bfm") ||
+        lowerUrl.contains("bfm_tv") ||
         lowerUrl.contains("cnews") ||
-        lowerUrl.contains("publicsenat")
+        lowerUrl.contains("publicsenat") ||
+        lowerUrl.contains("tf1") ||
+        lowerUrl.contains("m6") ||
+        lowerUrl.contains("6play") ||
+        lowerUrl.contains("gulli")
     }
     return false
   }

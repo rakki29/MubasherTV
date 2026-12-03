@@ -61,6 +61,12 @@ def referer_for_url(url: str) -> str | None:
         return "https://www.lequipe.fr/"
     if "bfm" in lower:
         return "https://www.bfmtv.com/"
+    if "tf1" in lower:
+        return "https://www.tf1.fr/"
+    if "m6" in lower or "6play" in lower or "gulli" in lower:
+        return "https://www.m6.fr/"
+    if "rmcbfm" in lower:
+        return "https://www.rmcbfmplay.com/"
     return None
 
 
