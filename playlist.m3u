@@ -64,11 +64,11 @@ https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8
 #EXTINF:-1 tvg-id="LEquipe.fr" tvg-name="ليكيب الرياضية (L'Équipe) (L'Équipe)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo-lequipe.svg?width=320" group-title="France TNT",ليكيب الرياضية (L'Équipe) (L'Équipe)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lequipe/lequipe-dm.m3u8
 #EXTINF:-1 tvg-id="France2.fr" tvg-name="فرانس 2 (France 2) (France 2)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320" group-title="France TNT",فرانس 2 (France 2) (France 2)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8
 #EXTINF:-1 tvg-id="France3.fr" tvg-name="فرانس 3 (France 3) (France 3)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_3_2018.svg?width=320" group-title="France TNT",فرانس 3 (France 3) (France 3)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8
 #EXTINF:-1 tvg-id="France5.fr" tvg-name="فرانس 5 (France 5) (France 5)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320" group-title="France TNT",فرانس 5 (France 5) (France 5)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8
 #EXTINF:-1 tvg-id="TF1.fr" tvg-name="تي إف 1 (TF1) (TF1)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_TF1_2013.svg?width=320" group-title="France TNT",تي إف 1 (TF1) (TF1)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8
 #EXTINF:-1 tvg-id="M6.fr" tvg-name="إم 6 (M6) (M6)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320" group-title="France TNT",إم 6 (M6) (M6)
@@ -93,4 +93,3 @@ https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcstory.m
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcdecouverte.m3u8
 #EXTINF:-1 tvg-id="CStar.fr" tvg-name="سي ستار (CStar) (CStar)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_CStar_2016.svg?width=320" group-title="France TNT",سي ستار (CStar) (CStar)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/canalplus/cstar-dm.m3u8
-
