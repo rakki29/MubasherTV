@@ -380,6 +380,7 @@ private fun ChannelListColumn(
         activeChannelFocusRequester = activeChannelFocusRequester,
         onPlayRecording = onPlayRecording,
         onDeleteRecording = onDeleteRecording,
+        onSelectCategory = onSelectCategory,
         onSecondDpadLeft = onSecondDpadLeft,
         onCloseSidebar = onCloseSidebar,
         onUserInteraction = onUserInteraction,
@@ -398,37 +399,44 @@ private fun ChannelListColumn(
     val wrapScope = rememberCoroutineScope()
 
     if (displayedChannels.isEmpty()) {
-      Box(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .weight(1f)
-            .focusRequester(activeChannelFocusRequester)
-            .onPreviewKeyEvent { event ->
-              if (event.type == KeyEventType.KeyDown) {
-                when (event.key) {
-                  Key.DirectionLeft -> {
-                    onSecondDpadLeft()
-                    true
-                  }
-                  Key.DirectionRight -> {
-                    onCloseSidebar()
-                    true
-                  }
-                  else -> false
-                }
-              } else {
-                false
-              }
-            }
-            .focusable()
-            .padding(16.dp),
-        contentAlignment = Alignment.Center,
+      Column(
+        modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
       ) {
         Text(
-          text = strings.favoritesCategory,
-          style = MaterialTheme.typography.bodyMedium,
-          color = BroadcastTextSecondary,
+          text = categoryLabel(state.selectedCategory, strings),
+          style = MaterialTheme.typography.titleMedium,
+          color = BroadcastTextPrimary,
+          fontWeight = FontWeight.Bold,
+        )
+        SidebarActionChipButton(
+          label = strings.allChannelsCategory,
+          focusRequester = activeChannelFocusRequester,
+          onClick = {
+            onUserInteraction()
+            onSelectCategory(CategoryKeys.ALL)
+          },
+          onLeft = {
+            onUserInteraction()
+            onSecondDpadLeft()
+          },
+          onRight = onCloseSidebar,
+          testTag = "empty_category_all_channels_button",
+        )
+        SidebarActionChipButton(
+          label = strings.categoriesHeader,
+          focusRequester = null,
+          onClick = {
+            onUserInteraction()
+            onSecondDpadLeft()
+          },
+          onLeft = {
+            onUserInteraction()
+            onSecondDpadLeft()
+          },
+          onRight = onCloseSidebar,
+          testTag = "empty_category_drawer_button",
         )
       }
     } else {
@@ -502,11 +510,78 @@ private fun ChannelListColumn(
 }
 
 @Composable
+private fun SidebarActionChipButton(
+  label: String,
+  focusRequester: FocusRequester?,
+  onClick: () -> Unit,
+  onLeft: () -> Unit,
+  onRight: () -> Unit,
+  testTag: String,
+  highlighted: Boolean = false,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(10.dp),
+    color =
+      when {
+        isFocused -> BroadcastCardFocused
+        highlighted -> BroadcastCrimson.copy(alpha = 0.24f)
+        else -> BroadcastSurfaceElevated
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused) 2.dp else 1.dp,
+        color = if (isFocused) Color.White else if (highlighted) BroadcastCrimson else BroadcastBorder,
+      ),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .onFocusChanged { isFocused = it.isFocused }
+        .onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown) {
+            when (event.key) {
+              Key.DirectionLeft -> {
+                onLeft()
+                true
+              }
+              Key.DirectionRight -> {
+                onRight()
+                true
+              }
+              else -> false
+            }
+          } else {
+            false
+          }
+        }
+        .testTag(testTag),
+  ) {
+    Box(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = Color.White,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
 private fun RecordingsSidebarContent(
   state: MubasherUiState,
   activeChannelFocusRequester: FocusRequester,
   onPlayRecording: (RecordingItem) -> Unit,
   onDeleteRecording: (String) -> Unit,
+  onSelectCategory: (String) -> Unit,
   onSecondDpadLeft: () -> Unit,
   onCloseSidebar: () -> Unit,
   onUserInteraction: () -> Unit,
@@ -525,47 +600,150 @@ private fun RecordingsSidebarContent(
       }
     }
 
-  if (state.recordings.isEmpty()) {
-    Box(
-      modifier =
-        modifier
-          .focusRequester(activeChannelFocusRequester)
-          .onPreviewKeyEvent { event ->
-            if (event.type == KeyEventType.KeyDown) {
-              when (event.key) {
-                Key.DirectionLeft -> {
-                  onSecondDpadLeft()
-                  true
-                }
-                Key.DirectionRight -> {
-                  onCloseSidebar()
-                  true
-                }
-                else -> false
-              }
-            } else {
-              false
-            }
-          }
-          .focusable()
-          .padding(16.dp),
-      contentAlignment = Alignment.Center,
+  Column(
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    // Always expose quick exit/switch controls on both TV & phone so Recordings never traps navigation
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = strings.noRecordingsMessage,
-        style = MaterialTheme.typography.bodyMedium,
-        color = BroadcastTextSecondary,
-      )
+      var backFocused by remember { mutableStateOf(false) }
+      Surface(
+        onClick = {
+          onUserInteraction()
+          onSelectCategory(CategoryKeys.ALL)
+        },
+        shape = RoundedCornerShape(10.dp),
+        color = if (backFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
+        border = BorderStroke(if (backFocused) 2.dp else 1.dp, if (backFocused) Color.White else BroadcastBorder),
+        modifier =
+          Modifier
+            .weight(1f)
+            .minimumInteractiveComponentSize()
+            .onFocusChanged { backFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+              if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
+                onSecondDpadLeft()
+                true
+              } else {
+                false
+              }
+            }
+            .testTag("recordings_back_to_all_button"),
+      ) {
+        Text(
+          text = strings.allChannelsCategory,
+          style = MaterialTheme.typography.labelMedium,
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+        )
+      }
+
+      var catFocused by remember { mutableStateOf(false) }
+      Surface(
+        onClick = {
+          onUserInteraction()
+          onSecondDpadLeft()
+        },
+        shape = RoundedCornerShape(10.dp),
+        color = if (catFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
+        border = BorderStroke(if (catFocused) 2.dp else 1.dp, if (catFocused) Color.White else BroadcastBorder),
+        modifier =
+          Modifier
+            .minimumInteractiveComponentSize()
+            .onFocusChanged { catFocused = it.isFocused }
+            .testTag("recordings_categories_button"),
+      ) {
+        Text(
+          text = strings.categoriesHeader,
+          style = MaterialTheme.typography.labelMedium,
+          color = BroadcastOrange,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+        )
+      }
+
+      var closeFocused by remember { mutableStateOf(false) }
+      Surface(
+        onClick = onCloseSidebar,
+        shape = RoundedCornerShape(10.dp),
+        color = if (closeFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
+        border = BorderStroke(if (closeFocused) 2.dp else 1.dp, if (closeFocused) Color.White else BroadcastBorder),
+        modifier =
+          Modifier
+            .minimumInteractiveComponentSize()
+            .size(44.dp)
+            .onFocusChanged { closeFocused = it.isFocused }
+            .testTag("recordings_close_button"),
+      ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+          Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = strings.actionClose,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
     }
-    return
-  }
+
+    if (state.recordings.isEmpty()) {
+      Column(
+        modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+      ) {
+        Text(
+          text = strings.noRecordingsMessage,
+          style = MaterialTheme.typography.bodyMedium,
+          color = BroadcastTextSecondary,
+        )
+        SidebarActionChipButton(
+          label = strings.allChannelsCategory,
+          focusRequester = activeChannelFocusRequester,
+          highlighted = true,
+          onClick = {
+            onUserInteraction()
+            onSelectCategory(CategoryKeys.ALL)
+          },
+          onLeft = {
+            onUserInteraction()
+            onSecondDpadLeft()
+          },
+          onRight = onCloseSidebar,
+          testTag = "recordings_empty_all_channels_button",
+        )
+        SidebarActionChipButton(
+          label = strings.categoriesHeader,
+          focusRequester = null,
+          onClick = {
+            onUserInteraction()
+            onSecondDpadLeft()
+          },
+          onLeft = {
+            onUserInteraction()
+            onSecondDpadLeft()
+          },
+          onRight = onCloseSidebar,
+          testTag = "recordings_empty_categories_button",
+        )
+      }
+      return
+    }
 
   @OptIn(ExperimentalFoundationApi::class)
   CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
     LazyColumn(
       contentPadding = PaddingValues(vertical = 4.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
-      modifier = modifier,
+      modifier = Modifier.fillMaxWidth().weight(1f),
     ) {
       var globalIndex = 0
       groupedRecordings.forEach { (channelHeader, items) ->
@@ -710,6 +888,7 @@ private fun RecordingsSidebarContent(
         }
       }
     }
+  }
   }
 }
 

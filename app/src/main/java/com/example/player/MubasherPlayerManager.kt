@@ -304,8 +304,21 @@ class MubasherPlayerManager(
           if (ch != null && FranceTntStreamResolver.needsDynamicResolution(ch)) {
             FranceTntStreamResolver.invalidateRememberedUrl(ch, currentAttemptedUrl)
           }
-          val rawBackup = resolvedBackupUrl.ifBlank { ch?.backupStreamUrl.orEmpty() }.trim()
-          val backup = rawBackup.takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
+          val rawBackup =
+            resolvedBackupUrl.ifBlank {
+              if (ch != null && FranceTntStreamResolver.isExplicitSingleSourceOverride(ch)) {
+                ""
+              } else {
+                ch?.backupStreamUrl.orEmpty()
+              }
+            }.trim()
+          val backup =
+            rawBackup
+              .takeIf {
+                FranceTntStreamResolver.isPlayableStreamUrl(it) &&
+                  (ch == null || FranceTntStreamResolver.isUrlAllowedByChannelOverride(ch, it))
+              }
+              .orEmpty()
 
           // Try playable backup URL immediately if available and not yet tried
           if (
@@ -340,10 +353,27 @@ class MubasherPlayerManager(
       }
     }
 
+  private fun stopPlaybackForSwitch() {
+    try {
+      exoPlayerInstance?.apply {
+        playWhenReady = false
+        stop()
+        clearMediaItems()
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("stopPlaybackForSwitch", t)
+    }
+    _isPlaying.value = false
+    _videoQualities.value = emptyList()
+    _audioTracks.value = emptyList()
+    _subtitleTracks.value = emptyList()
+  }
+
   fun playChannel(channel: Channel) {
     try {
       resolveJob?.cancel()
       reconnectJob?.cancel()
+      stopPlaybackForSwitch()
       reconnectAttempt = 0
       activeUrlIndex = 0
       isPlayingLocalRecording = false
@@ -450,7 +480,13 @@ class MubasherPlayerManager(
               if (resolved != null) {
                 resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
                 resolvedBackupUrl =
-                  resolved.fallbackUrl.trim().takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
+                  resolved.fallbackUrl
+                    .trim()
+                    .takeIf {
+                      FranceTntStreamResolver.isPlayableStreamUrl(it) &&
+                        FranceTntStreamResolver.isUrlAllowedByChannelOverride(channel, it)
+                    }
+                    .orEmpty()
                 if (resolved.discoveredBaseUrl.isNotBlank() &&
                   resolved.discoveredBaseUrl != channel.streamUrl
                 ) {
@@ -534,6 +570,7 @@ class MubasherPlayerManager(
       }
       resolveJob?.cancel()
       reconnectJob?.cancel()
+      stopPlaybackForSwitch()
       reconnectAttempt = 0
       activeUrlIndex = 0
       isPlayingLocalRecording = true
@@ -980,7 +1017,10 @@ class MubasherPlayerManager(
                   resolvedPrimaryUrl = refreshed.primaryUrl
                   resolvedBackupUrl =
                     refreshed.fallbackUrl
-                      .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                      .takeIf {
+                        FranceTntStreamResolver.isPlayableStreamUrl(it) &&
+                          FranceTntStreamResolver.isUrlAllowedByChannelOverride(channel, it)
+                      }
                       .orEmpty()
                   if (refreshed.discoveredBaseUrl.isNotBlank() &&
                     refreshed.discoveredBaseUrl != channel.streamUrl

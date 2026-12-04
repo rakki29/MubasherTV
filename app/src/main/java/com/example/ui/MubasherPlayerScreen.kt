@@ -121,14 +121,16 @@ fun MubasherPlayerScreen(
     try {
       when (state.focusRequestTarget) {
         OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL -> {
-          if (state.isSidebarVisible && state.sidebarChannels.isNotEmpty()) {
-            val activeId = state.currentChannel?.id
-            val idx =
-              state.sidebarChannels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
-            val isAlreadyVisible =
-              sidebarListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
-            if (idx == 0 || !isAlreadyVisible) {
-              sidebarListState.scrollToItem((idx - 1).coerceAtLeast(0))
+          if (state.isSidebarVisible) {
+            if (state.sidebarChannels.isNotEmpty()) {
+              val activeId = state.currentChannel?.id
+              val idx =
+                state.sidebarChannels.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
+              val isAlreadyVisible =
+                sidebarListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+              if (idx == 0 || !isAlreadyVisible) {
+                sidebarListState.scrollToItem((idx - 1).coerceAtLeast(0))
+              }
             }
             withFrameNanos { }
             delay(24L)

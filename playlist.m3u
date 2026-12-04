@@ -60,17 +60,17 @@ https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8
 #EXTINF:-1 tvg-id="LEquipe.fr" tvg-name="ليكيب الرياضية (L'Équipe) (L'Équipe)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo-lequipe.svg?width=320" group-title="France TNT",ليكيب الرياضية (L'Équipe) (L'Équipe)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lequipe/lequipe-dm.m3u8
 #EXTINF:-1 tvg-id="France2.fr" tvg-name="فرانس 2 (France 2) (France 2)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320" group-title="France TNT",فرانس 2 (France 2) (France 2)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8
+https://r.eu.cdn-redge.media/livehls/oeu/mt/live/france_2/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="France3.fr" tvg-name="فرانس 3 (France 3) (France 3)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_3_2018.svg?width=320" group-title="France TNT",فرانس 3 (France 3) (France 3)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8
+https://r.eu.cdn-redge.media/livehls/oeu/mt/live/france_3/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="France5.fr" tvg-name="فرانس 5 (France 5) (France 5)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320" group-title="France TNT",فرانس 5 (France 5) (France 5)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8
+https://r.eu.cdn-redge.media/livehls/oeu/mt/live/france_5/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="TF1.fr" tvg-name="تي إف 1 (TF1) (TF1)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_TF1_2013.svg?width=320" group-title="France TNT",تي إف 1 (TF1) (TF1)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8
+https://r.eu.cdn-redge.media/livehls/oeu/mt/live/tf1/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="M6.fr" tvg-name="إم 6 (M6) (M6)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320" group-title="France TNT",إم 6 (M6) (M6)
 https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/m6_fr/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="France4.fr" tvg-name="فرانس 4 (France 4) (France 4)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320" group-title="France TNT",فرانس 4 (France 4) (France 4)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8
+https://r.eu.cdn-redge.media/livehls/oeu/mt/live/france_4/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="W9.fr" tvg-name="دبليو 9 (W9) (W9)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/W9_2018.svg?width=320" group-title="France TNT",دبليو 9 (W9) (W9)
 https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/w9_fr/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="TMC.fr" tvg-name="تي إم سي (TMC) (TMC)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/TMC_logo_2016.svg?width=320" group-title="France TNT",تي إم سي (TMC) (TMC)

@@ -80,6 +80,7 @@ enum class NetworkProxyMode(
 enum class FranceTntSourcePriority(
   val key: String,
 ) {
+  NONE("none"),
   AUTO("auto"),
   PARATV_FIRST("paratv_first"),
   REDGE_FIRST("redge_first"),
@@ -378,7 +379,21 @@ object NetworkRuntimeConfig {
       (lowerUrl.contains("m6_fr") ||
         lowerUrl.contains("w9_fr") ||
         lowerUrl.contains("6ter_fr") ||
-        lowerUrl.contains("arte_fr"))
+        lowerUrl.contains("arte_fr") ||
+        lowerUrl.contains("/tf1/") ||
+        lowerUrl.contains("/tf1_fr/") ||
+        lowerUrl.contains("/tmc/") ||
+        lowerUrl.contains("/tmc_fr/") ||
+        lowerUrl.contains("/tfx/") ||
+        lowerUrl.contains("/tfx_fr/") ||
+        lowerUrl.contains("/lci/") ||
+        lowerUrl.contains("/lci_fr/") ||
+        lowerUrl.contains("/gulli/") ||
+        lowerUrl.contains("/gulli_fr/") ||
+        lowerUrl.contains("france_2") ||
+        lowerUrl.contains("france_3") ||
+        lowerUrl.contains("france_4") ||
+        lowerUrl.contains("france_5"))
     ) {
       return true
     }

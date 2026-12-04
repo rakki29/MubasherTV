@@ -670,7 +670,14 @@ class ExampleUnitTest {
       listOf("https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8"),
       updates[FranceTntStreamResolver.KEY_M6],
     )
-    assertEquals("https://www.tf1.fr/", FranceTntStreamResolver.effectiveRefererForUrl(tf1.streamUrl, "https://default.example/"))
+    assertEquals(
+      "https://www.tf1.fr/",
+      FranceTntStreamResolver.effectiveRefererForUrl(
+        FranceTntStreamResolver.CANONICAL_TF1_PARATV,
+        "https://default.example/",
+      ),
+    )
+    assertEquals("https://default.example/", FranceTntStreamResolver.effectiveRefererForUrl(tf1.streamUrl, "https://default.example/"))
     assertEquals(
       "https://www.m6.fr/",
       FranceTntStreamResolver.effectiveRefererForUrl(
@@ -1339,7 +1346,7 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun recordingsCategoryAppearsRightAfterFavoritesAndRestoresOnLaunch() {
+  fun recordingsCategoryAppearsRightAfterFavoritesAndDoesNotTrapColdLaunch() {
     val sampleChannels =
       listOf(
         Channel(1, "aj", "الجزيرة", "Al Jazeera", "", "https://example.com/aj.m3u8", epgId = "AlJazeera.qa", category = "News"),
@@ -1351,8 +1358,12 @@ class ExampleUnitTest {
       state.availableCategories,
     )
     assertEquals(
-      CategoryKeys.RECORDINGS,
+      CategoryKeys.ALL,
       MubasherViewModel.resolveRestoredCategory(CategoryKeys.RECORDINGS, state.availableCategories),
+    )
+    assertEquals(
+      CategoryKeys.FAVORITES,
+      MubasherViewModel.resolveRestoredCategory(CategoryKeys.FAVORITES, state.availableCategories),
     )
   }
 
@@ -1454,5 +1465,122 @@ class ExampleUnitTest {
     assertTrue(htmlInfo.hasUpdate)
     assertFalse(htmlInfo.isDirectApk)
     assertEquals("https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.3", htmlInfo.downloadUrl)
+  }
+
+  @Test
+  fun franceTntSourcePriorityNoneAndStrictOverrideIsolation() {
+    assertEquals(FranceTntSourcePriority.NONE, FranceTntSourcePriority.fromKey("none"))
+
+    val configured = listOf("https://cdn.example.com/configured/tf1.m3u8")
+    val redge = listOf(FranceTntStreamResolver.CANONICAL_TF1_REDGE)
+    val paraTv = listOf(FranceTntStreamResolver.CANONICAL_TF1_PARATV)
+    val official = listOf("https://live-hls.tf1.fr/tf1/master.m3u8")
+    val other = listOf("https://mirror.example.org/free-tv/tf1.m3u8")
+
+    val noneOrder =
+      FranceTntStreamResolver.orderCandidatesByPriority(
+        priority = FranceTntSourcePriority.NONE,
+        configuredUrls = configured,
+        paraTvUrls = paraTv,
+        redgeUrls = redge,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertEquals(
+      listOf(
+        "https://cdn.example.com/configured/tf1.m3u8",
+        FranceTntStreamResolver.CANONICAL_TF1_REDGE,
+        "https://live-hls.tf1.fr/tf1/master.m3u8",
+        FranceTntStreamResolver.CANONICAL_TF1_PARATV,
+        "https://mirror.example.org/free-tv/tf1.m3u8",
+      ),
+      noneOrder,
+    )
+
+    // Strict REDGE override NEVER mixes ParaTV/Official/Other links into candidates
+    val strictRedge =
+      FranceTntStreamResolver.candidatesForOverride(
+        overrideMode = ChannelSourceOverride.REDGE,
+        priority = FranceTntSourcePriority.PARATV_FIRST,
+        configuredUrls = paraTv,
+        paraTvUrls = paraTv,
+        redgeUrls = redge,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertEquals(redge, strictRedge)
+
+    // Strict PARATV override NEVER mixes Redge/Official links into candidates
+    val strictPara =
+      FranceTntStreamResolver.candidatesForOverride(
+        overrideMode = ChannelSourceOverride.PARATV,
+        priority = FranceTntSourcePriority.REDGE_FIRST,
+        configuredUrls = redge,
+        paraTvUrls = paraTv,
+        redgeUrls = redge,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertEquals(paraTv, strictPara)
+
+    // Strict OFFICIAL override NEVER mixes ParaTV or Redge links
+    val strictOfficial =
+      FranceTntStreamResolver.candidatesForOverride(
+        overrideMode = ChannelSourceOverride.OFFICIAL,
+        priority = FranceTntSourcePriority.REDGE_FIRST,
+        configuredUrls = redge + paraTv,
+        paraTvUrls = paraTv,
+        redgeUrls = redge,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertEquals(official, strictOfficial)
+  }
+
+  @Test
+  fun all26FrenchChannelsCoveredAcross5SettingsGroupsAndRedgeBypassWorks() {
+    val groupedKeys =
+      FranceTntStreamResolver.FRANCE_TV_GROUP_KEYS +
+        FranceTntStreamResolver.TF1_GROUP_KEYS +
+        FranceTntStreamResolver.M6_GROUP_KEYS +
+        FranceTntStreamResolver.NEWS_INFO_GROUP_KEYS +
+        FranceTntStreamResolver.CULTURE_SPORTS_GROUP_KEYS
+
+    assertEquals(26, groupedKeys.size)
+    assertEquals(26, groupedKeys.distinct().size)
+    val builtInKeys =
+      PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.mapNotNull { FranceTntStreamResolver.canonicalKeyFor(it) }
+    assertEquals(builtInKeys.toSet(), groupedKeys.toSet())
+
+    val proxyPrefs =
+      NetworkPreferences(
+        proxyFranceTntOnly = true,
+        networkProxyMode = NetworkProxyMode.HTTP,
+        networkProxyHost = "192.168.1.25",
+        networkProxyPort = 8080,
+      )
+    try {
+      NetworkRuntimeConfig.setActivePlaybackFranceTnt(true)
+      assertFalse(
+        NetworkRuntimeConfig.shouldUseNetworkProxy(
+          FranceTntStreamResolver.CANONICAL_FRANCE2_REDGE,
+          proxyPrefs,
+        )
+      )
+      assertFalse(
+        NetworkRuntimeConfig.shouldUseNetworkProxy(
+          FranceTntStreamResolver.CANONICAL_TF1_REDGE,
+          proxyPrefs,
+        )
+      )
+      assertFalse(
+        NetworkRuntimeConfig.shouldUseNetworkProxy(
+          FranceTntStreamResolver.CANONICAL_GULLI_REDGE,
+          proxyPrefs,
+        )
+      )
+    } finally {
+      NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
+    }
   }
 }

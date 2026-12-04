@@ -1054,7 +1054,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun selectCategory(category: String) {
-    repository.saveSelectedCategory(category)
+    if (!category.equals(CategoryKeys.RECORDINGS, ignoreCase = true)) {
+      repository.saveSelectedCategory(category)
+    }
     _uiState.update {
       it.copy(
         selectedCategory = category,
@@ -1164,7 +1166,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   fun openChannelSidebar() {
     _uiState.update {
+      val safeCategory =
+        if (it.selectedCategory == CategoryKeys.RECORDINGS && it.recordings.isEmpty()) {
+          CategoryKeys.ALL
+        } else {
+          it.selectedCategory
+        }
       it.copy(
+        selectedCategory = safeCategory,
         isSidebarVisible = true,
         isPlaylistDrawerVisible = false,
         isEpgScreenVisible = false,
@@ -1204,7 +1213,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun hideSidebarAndDrawer() {
     sidebarHideJob?.cancel()
     _uiState.update {
+      val safeCategory =
+        if (it.selectedCategory == CategoryKeys.RECORDINGS && it.recordings.isEmpty()) {
+          CategoryKeys.ALL
+        } else {
+          it.selectedCategory
+        }
       it.copy(
+        selectedCategory = safeCategory,
         isSidebarVisible = false,
         isPlaylistDrawerVisible = false,
         focusRequestTarget = OsdFocusTarget.NONE,
@@ -1572,7 +1588,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     sidebarHideJob?.cancel()
     bottomBarHideJob?.cancel()
     _uiState.update {
+      val safeCategory =
+        if (it.selectedCategory == CategoryKeys.RECORDINGS && it.recordings.isEmpty()) {
+          CategoryKeys.ALL
+        } else {
+          it.selectedCategory
+        }
       it.copy(
+        selectedCategory = safeCategory,
         isSidebarVisible = false,
         isPlaylistDrawerVisible = false,
         isBottomBarVisible = false,
@@ -1860,14 +1883,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       availableCategories: List<String>,
     ): String {
       val clean = savedCategory.trim()
-      if (clean.isEmpty() || clean.equals(CategoryKeys.ALL, ignoreCase = true)) {
+      if (clean.isEmpty() ||
+        clean.equals(CategoryKeys.ALL, ignoreCase = true) ||
+        clean.equals(CategoryKeys.RECORDINGS, ignoreCase = true)
+      ) {
         return CategoryKeys.ALL
       }
       if (clean.equals(CategoryKeys.FAVORITES, ignoreCase = true)) {
         return CategoryKeys.FAVORITES
-      }
-      if (clean.equals(CategoryKeys.RECORDINGS, ignoreCase = true)) {
-        return CategoryKeys.RECORDINGS
       }
       val normalized = CategoryKeys.normalize(clean)
       return availableCategories.firstOrNull {

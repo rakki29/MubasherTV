@@ -1741,7 +1741,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 2",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE2_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8",
           programTitle = "France Télévisions • Chaîne généraliste",
           epgId = "France2.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1755,7 +1755,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 3",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_3_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE3_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8",
           programTitle = "France Télévisions • Information et régions",
           epgId = "France3.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1769,7 +1769,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 5",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE5_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8",
           programTitle = "France Télévisions • Culture et documentaires",
           epgId = "France5.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1783,7 +1783,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "TF1",
           logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_TF1_2013.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TF1_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/tf1.m3u8",
+          backupStreamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TF1_PARATV,
           programTitle = "TF1+ • Chaîne généraliste en direct",
           epgId = "TF1.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1811,7 +1811,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 4",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE4_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8",
           programTitle = "France Télévisions • Culture et jeunesse",
           epgId = "France4.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -2155,8 +2155,11 @@ class PlaylistRepository(private val context: Context) {
             if (frCanonical != null) {
               val isStaleFranceTv =
                 frCanonical.id in setOf("fr_france2", "fr_france3", "fr_france4", "fr_france5") &&
-                  existing.streamUrl.contains("/streams/francetv/", ignoreCase = true) &&
-                  !existing.streamUrl.contains("/backup/", ignoreCase = true)
+                  existing.streamUrl.contains("/streams/francetv/", ignoreCase = true)
+              val isStaleTf1 =
+                frCanonical.id == "fr_tf1" &&
+                  (existing.streamUrl.contains("/streams/tf1/", ignoreCase = true) ||
+                    existing.streamUrl.contains("/streams/tf1plus/", ignoreCase = true))
               val isStaleArte =
                 frCanonical.id == "fr_arte" &&
                   (existing.streamUrl.endsWith("/artelive_fr/index.m3u8", ignoreCase = true) ||
@@ -2170,6 +2173,7 @@ class PlaylistRepository(private val context: Context) {
                   com.example.player.MoroccanPartnerResolver.isRawIpUrl(existing.streamUrl) ||
                   (frCanonical.id == "fr_france24" && (existing.streamUrl.contains("F24_AR", ignoreCase = true) || existing.streamUrl.contains("/2037222/"))) ||
                   isStaleFranceTv ||
+                  isStaleTf1 ||
                   isStaleArte ||
                   isStaleM6Group ||
                   (frCanonical.id in setOf("fr_franceinfo", "fr_cnews", "fr_euronews") && !existing.streamUrl.contains(".m3u8", ignoreCase = true))

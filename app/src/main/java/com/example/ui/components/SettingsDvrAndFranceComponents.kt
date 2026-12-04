@@ -102,12 +102,31 @@ internal fun FranceTntSourceSettingsBlock(
       )
 
     options.forEach { (priority, title, desc) ->
+      val isSelected = selectedPriority == priority
       SettingsOptionRow(
         title = title,
         subtitle = desc,
-        selected = selectedPriority == priority,
-        onClick = { onUpdateFranceSourcePreferences(priority, rememberWorkingLinks) },
+        selected = isSelected,
+        onClick = {
+          val nextPriority = if (isSelected) FranceTntSourcePriority.NONE else priority
+          onUpdateFranceSourcePreferences(nextPriority, rememberWorkingLinks)
+        },
         testTag = "${tagPrefix}france_source_${priority.key}",
+      )
+    }
+
+    if (selectedPriority == FranceTntSourcePriority.NONE) {
+      Text(
+        text = strings.franceSourceUncheckedHint,
+        style = MaterialTheme.typography.labelSmall,
+        color = BroadcastEmerald,
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(BroadcastEmerald.copy(alpha = 0.12f))
+            .border(1.dp, BroadcastEmerald.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
       )
     }
 
@@ -152,32 +171,73 @@ internal fun FranceTntSourceSettingsBlock(
     )
 
     ChannelGroupOverrideSection(
+      groupId = "francetv",
+      groupTitle = strings.franceTvGroupLabel,
+      channelKeys = FranceTntStreamResolver.FRANCE_TV_GROUP_KEYS,
+      channelOverrides = channelOverrides,
+      onSetChannelSourceOverride = onSetChannelSourceOverride,
+      tagPrefix = tagPrefix,
+      defaultExpanded = true,
+    )
+
+    ChannelGroupOverrideSection(
+      groupId = "tf1",
       groupTitle = strings.tf1GroupLabel,
       channelKeys = FranceTntStreamResolver.TF1_GROUP_KEYS,
       channelOverrides = channelOverrides,
       onSetChannelSourceOverride = onSetChannelSourceOverride,
       tagPrefix = tagPrefix,
+      defaultExpanded = true,
     )
 
     ChannelGroupOverrideSection(
+      groupId = "m6",
       groupTitle = strings.m6GroupLabel,
       channelKeys = FranceTntStreamResolver.M6_GROUP_KEYS,
       channelOverrides = channelOverrides,
       onSetChannelSourceOverride = onSetChannelSourceOverride,
       tagPrefix = tagPrefix,
+      defaultExpanded = true,
+    )
+
+    ChannelGroupOverrideSection(
+      groupId = "news",
+      groupTitle = strings.franceNewsGroupLabel,
+      channelKeys = FranceTntStreamResolver.NEWS_INFO_GROUP_KEYS,
+      channelOverrides = channelOverrides,
+      onSetChannelSourceOverride = onSetChannelSourceOverride,
+      tagPrefix = tagPrefix,
+      defaultExpanded = false,
+    )
+
+    ChannelGroupOverrideSection(
+      groupId = "culture_sports",
+      groupTitle = strings.franceCultureSportsGroupLabel,
+      channelKeys = FranceTntStreamResolver.CULTURE_SPORTS_GROUP_KEYS,
+      channelOverrides = channelOverrides,
+      onSetChannelSourceOverride = onSetChannelSourceOverride,
+      tagPrefix = tagPrefix,
+      defaultExpanded = false,
     )
   }
 }
 
 @Composable
 private fun ChannelGroupOverrideSection(
+  groupId: String,
   groupTitle: String,
   channelKeys: List<String>,
   channelOverrides: Map<String, ChannelSourceOverride>,
   onSetChannelSourceOverride: (String, ChannelSourceOverride) -> Unit,
   tagPrefix: String,
+  defaultExpanded: Boolean,
 ) {
   val strings = LocalAppStrings.current
+  var expanded by remember(groupId) { mutableStateOf(defaultExpanded) }
+  var headerFocused by remember { mutableStateOf(false) }
+  val activeOverrideCount =
+    channelKeys.count { (channelOverrides[it] ?: ChannelSourceOverride.OFF) != ChannelSourceOverride.OFF }
+
   Column(
     modifier =
       Modifier
@@ -188,69 +248,109 @@ private fun ChannelGroupOverrideSection(
         .padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Text(
-      text = groupTitle,
-      style = MaterialTheme.typography.labelLarge,
-      color = BroadcastOrange,
-      fontWeight = FontWeight.Bold,
-    )
-
-    channelKeys.forEach { chKey ->
-      val currentMode = channelOverrides[chKey] ?: ChannelSourceOverride.OFF
-      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Surface(
+      onClick = { expanded = !expanded },
+      shape = RoundedCornerShape(8.dp),
+      color = if (headerFocused) BroadcastCardFocused else Color.Transparent,
+      border = if (headerFocused) BorderStroke(1.dp, BroadcastOrange) else null,
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .minimumInteractiveComponentSize()
+          .onFocusChanged { headerFocused = it.isFocused }
+          .testTag("${tagPrefix}france_group_toggle_$groupId"),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
         Text(
-          text = franceChannelDisplayLabel(chKey),
-          style = MaterialTheme.typography.bodyMedium,
-          color = Color.White,
-          fontWeight = FontWeight.SemiBold,
+          text = groupTitle,
+          style = MaterialTheme.typography.labelLarge,
+          color = BroadcastOrange,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
         )
         Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          ChannelSourceOverride.entries.forEach { mode ->
-            val selected = currentMode == mode
-            val modeLabel =
-              when (mode) {
-                ChannelSourceOverride.OFF -> strings.channelSourceOff
-                ChannelSourceOverride.AUTO -> strings.channelSourceAuto
-                ChannelSourceOverride.PARATV -> strings.channelSourceParaTv
-                ChannelSourceOverride.REDGE -> strings.channelSourceRedge
-                ChannelSourceOverride.OFFICIAL -> strings.channelSourceOfficial
+          if (activeOverrideCount > 0) {
+            Text(
+              text = "$activeOverrideCount/${channelKeys.size}",
+              style = MaterialTheme.typography.labelSmall,
+              color = BroadcastEmerald,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Text(
+            text = if (expanded) "▲" else "▼",
+            style = MaterialTheme.typography.labelSmall,
+            color = BroadcastTextSecondary,
+          )
+        }
+      }
+    }
+
+    if (expanded) {
+      channelKeys.forEach { chKey ->
+        val currentMode = channelOverrides[chKey] ?: ChannelSourceOverride.OFF
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+          Text(
+            text = franceChannelDisplayLabel(chKey),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            ChannelSourceOverride.entries.forEach { mode ->
+              val selected = currentMode == mode
+              val modeLabel =
+                when (mode) {
+                  ChannelSourceOverride.OFF -> strings.channelSourceOff
+                  ChannelSourceOverride.AUTO -> strings.channelSourceAuto
+                  ChannelSourceOverride.PARATV -> strings.channelSourceParaTv
+                  ChannelSourceOverride.REDGE -> strings.channelSourceRedge
+                  ChannelSourceOverride.OFFICIAL -> strings.channelSourceOfficial
+                }
+              var chipFocused by remember { mutableStateOf(false) }
+              Surface(
+                onClick = { onSetChannelSourceOverride(chKey, mode) },
+                shape = RoundedCornerShape(10.dp),
+                color =
+                  when {
+                    chipFocused -> BroadcastCardFocused
+                    selected -> BroadcastCrimson.copy(alpha = 0.25f)
+                    else -> BroadcastSurface
+                  },
+                border =
+                  BorderStroke(
+                    width = if (chipFocused || selected) 1.5.dp else 1.dp,
+                    color =
+                      when {
+                        chipFocused -> BroadcastOrange
+                        selected -> BroadcastEmerald
+                        else -> BroadcastBorder
+                      },
+                  ),
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .onFocusChanged { chipFocused = it.isFocused }
+                    .testTag("${tagPrefix}channel_override_${chKey}_${mode.key}"),
+              ) {
+                Text(
+                  text = modeLabel,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (chipFocused || selected) Color.White else BroadcastTextSecondary,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
               }
-            var chipFocused by remember { mutableStateOf(false) }
-            Surface(
-              onClick = { onSetChannelSourceOverride(chKey, mode) },
-              shape = RoundedCornerShape(10.dp),
-              color =
-                when {
-                  chipFocused -> BroadcastCardFocused
-                  selected -> BroadcastCrimson.copy(alpha = 0.25f)
-                  else -> BroadcastSurface
-                },
-              border =
-                BorderStroke(
-                  width = if (chipFocused || selected) 1.5.dp else 1.dp,
-                  color =
-                    when {
-                      chipFocused -> BroadcastOrange
-                      selected -> BroadcastEmerald
-                      else -> BroadcastBorder
-                    },
-                ),
-              modifier =
-                Modifier
-                  .minimumInteractiveComponentSize()
-                  .onFocusChanged { chipFocused = it.isFocused }
-                  .testTag("${tagPrefix}channel_override_${chKey}_${mode.key}"),
-            ) {
-              Text(
-                text = modeLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (chipFocused || selected) Color.White else BroadcastTextSecondary,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              )
             }
           }
         }
@@ -261,6 +361,11 @@ private fun ChannelGroupOverrideSection(
 
 private fun franceChannelDisplayLabel(key: String): String =
   when (key) {
+    FranceTntStreamResolver.KEY_FRANCE2 -> "France 2"
+    FranceTntStreamResolver.KEY_FRANCE3 -> "France 3"
+    FranceTntStreamResolver.KEY_FRANCE4 -> "France 4"
+    FranceTntStreamResolver.KEY_FRANCE5 -> "France 5"
+    FranceTntStreamResolver.KEY_FRANCEINFO -> "franceinfo:"
     FranceTntStreamResolver.KEY_TF1 -> "TF1"
     FranceTntStreamResolver.KEY_TMC -> "TMC"
     FranceTntStreamResolver.KEY_TFX -> "TFX"
@@ -269,6 +374,19 @@ private fun franceChannelDisplayLabel(key: String): String =
     FranceTntStreamResolver.KEY_W9 -> "W9"
     FranceTntStreamResolver.KEY_6TER -> "6ter"
     FranceTntStreamResolver.KEY_GULLI -> "Gulli"
+    FranceTntStreamResolver.KEY_FRANCE24_FR -> "France 24 FR"
+    FranceTntStreamResolver.KEY_BFMTV -> "BFMTV"
+    FranceTntStreamResolver.KEY_CNEWS -> "CNEWS"
+    FranceTntStreamResolver.KEY_BFM_BUSINESS -> "BFM Business"
+    FranceTntStreamResolver.KEY_EURONEWS_FR -> "Euronews FR"
+    FranceTntStreamResolver.KEY_ARTE_FR -> "ARTE"
+    FranceTntStreamResolver.KEY_TV5_FBS -> "TV5Monde FBS"
+    FranceTntStreamResolver.KEY_TV5_INFO -> "TV5Monde Info"
+    FranceTntStreamResolver.KEY_LEQUIPE -> "L'Équipe"
+    FranceTntStreamResolver.KEY_RMC_STORY -> "RMC Story"
+    FranceTntStreamResolver.KEY_RMC_DECOUVERTE -> "RMC Découverte"
+    FranceTntStreamResolver.KEY_CSTAR -> "CStar"
+    FranceTntStreamResolver.KEY_KTO -> "KTO TV"
     else -> key.uppercase()
   }
 
