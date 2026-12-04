@@ -12,6 +12,7 @@ import com.example.model.PlaylistData
 import com.example.network.DohProvider
 import com.example.network.DynamicDohDns
 import com.example.network.DynamicNetworkProxySelector
+import com.example.network.FranceTntSourcePriority
 import com.example.network.NetworkPreferences
 import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
@@ -1071,5 +1072,172 @@ class ExampleUnitTest {
       "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.2/MubasherTV-v1.2.apk",
       info.downloadUrl,
     )
+  }
+
+  @Test
+  fun franceTntSourcePriorityOrdersCandidatesCorrectly() {
+    val configured = listOf("https://www.tf1.fr/tf1/direct", "https://cdn.example.com/configured/tf1.m3u8")
+    val paraTv = listOf("https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8")
+    val official = listOf("https://live-hls.tf1.fr/tf1/master.m3u8")
+    val other = listOf("https://mirror.example.org/free-tv/tf1.m3u8")
+
+    val autoOrder =
+      FranceTntStreamResolver.orderCandidatesByPriority(
+        priority = FranceTntSourcePriority.AUTO,
+        configuredUrls = configured,
+        paraTvUrls = paraTv,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertFalse(autoOrder.any { it.contains("/tf1/direct") })
+    assertEquals(
+      listOf(
+        "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8",
+        "https://live-hls.tf1.fr/tf1/master.m3u8",
+        "https://mirror.example.org/free-tv/tf1.m3u8",
+        "https://cdn.example.com/configured/tf1.m3u8",
+      ),
+      autoOrder,
+    )
+
+    val paraTvOrder =
+      FranceTntStreamResolver.orderCandidatesByPriority(
+        priority = FranceTntSourcePriority.PARATV_FIRST,
+        configuredUrls = configured,
+        paraTvUrls = paraTv,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertEquals(
+      listOf(
+        "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8",
+        "https://cdn.example.com/configured/tf1.m3u8",
+        "https://live-hls.tf1.fr/tf1/master.m3u8",
+        "https://mirror.example.org/free-tv/tf1.m3u8",
+      ),
+      paraTvOrder,
+    )
+
+    val officialOrder =
+      FranceTntStreamResolver.orderCandidatesByPriority(
+        priority = FranceTntSourcePriority.OFFICIAL_FIRST,
+        configuredUrls = configured,
+        paraTvUrls = paraTv,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertEquals(
+      listOf(
+        "https://live-hls.tf1.fr/tf1/master.m3u8",
+        "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8",
+        "https://mirror.example.org/free-tv/tf1.m3u8",
+        "https://cdn.example.com/configured/tf1.m3u8",
+      ),
+      officialOrder,
+    )
+
+    val otherOrder =
+      FranceTntStreamResolver.orderCandidatesByPriority(
+        priority = FranceTntSourcePriority.OTHER_FIRST,
+        configuredUrls = configured,
+        paraTvUrls = paraTv,
+        officialUrls = official,
+        otherUrls = other,
+      )
+    assertEquals(
+      listOf(
+        "https://mirror.example.org/free-tv/tf1.m3u8",
+        "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8",
+        "https://live-hls.tf1.fr/tf1/master.m3u8",
+        "https://cdn.example.com/configured/tf1.m3u8",
+      ),
+      otherOrder,
+    )
+  }
+
+  @Test
+  fun franceTntIsPlayableStreamUrlRejectsWebpagesAndBuiltInBackupsAreClean() {
+    assertFalse(FranceTntStreamResolver.isPlayableStreamUrl("https://www.tf1.fr/tf1/direct"))
+    assertFalse(FranceTntStreamResolver.isPlayableStreamUrl("https://www.france.tv/france-4/direct.html"))
+    assertFalse(FranceTntStreamResolver.isPlayableStreamUrl("https://www.publicsenat.fr/"))
+    assertFalse(FranceTntStreamResolver.isPlayableStreamUrl(""))
+
+    assertTrue(
+      FranceTntStreamResolver.isPlayableStreamUrl(
+        "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8"
+      )
+    )
+    assertTrue(
+      FranceTntStreamResolver.isPlayableStreamUrl(
+        "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8"
+      )
+    )
+
+    PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.forEach { channel ->
+      assertTrue(
+        "Built-in French channel ${channel.id} has non-playable backupStreamUrl: ${channel.backupStreamUrl}",
+        channel.backupStreamUrl.isBlank() ||
+          FranceTntStreamResolver.isPlayableStreamUrl(channel.backupStreamUrl),
+      )
+    }
+  }
+
+  @Test
+  fun franceTntRememberedUrlsIsolateProxyAndDirectModes() {
+    val directPrefs = NetworkPreferences(rememberWorkingFranceStreams = true)
+    val proxyPrefs =
+      NetworkPreferences(
+        networkProxyMode = NetworkProxyMode.HTTP,
+        networkProxyHost = "192.168.1.42",
+        networkProxyPort = 8080,
+        rememberWorkingFranceStreams = true,
+      )
+    val directUrl = "https://cdn.example.com/direct/tf1.m3u8"
+    val proxyUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8"
+    val tf1Channel = PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.first { it.id == "fr_tf1" }
+
+    try {
+      FranceTntStreamResolver.clearRememberedUrls()
+
+      FranceTntStreamResolver.rememberWorkingUrl(
+        FranceTntStreamResolver.KEY_TF1,
+        directUrl,
+        directPrefs,
+      )
+      FranceTntStreamResolver.rememberWorkingUrl(
+        FranceTntStreamResolver.KEY_TF1,
+        proxyUrl,
+        proxyPrefs,
+      )
+
+      assertEquals(
+        directUrl,
+        FranceTntStreamResolver.getRememberedUrl(FranceTntStreamResolver.KEY_TF1, directPrefs),
+      )
+      assertEquals(
+        proxyUrl,
+        FranceTntStreamResolver.getRememberedUrl(FranceTntStreamResolver.KEY_TF1, proxyPrefs),
+      )
+
+      // Invalidating a failed URL in proxy scope keeps direct scope intact
+      FranceTntStreamResolver.invalidateRememberedUrl(tf1Channel, proxyUrl, proxyPrefs)
+      assertEquals(
+        null,
+        FranceTntStreamResolver.getRememberedUrl(FranceTntStreamResolver.KEY_TF1, proxyPrefs),
+      )
+      assertEquals(
+        directUrl,
+        FranceTntStreamResolver.getRememberedUrl(FranceTntStreamResolver.KEY_TF1, directPrefs),
+      )
+
+      FranceTntStreamResolver.clearRememberedUrls()
+      assertEquals(
+        null,
+        FranceTntStreamResolver.getRememberedUrl(FranceTntStreamResolver.KEY_TF1, directPrefs),
+      )
+    } finally {
+      FranceTntStreamResolver.clearRememberedUrls()
+      NetworkRuntimeConfig.update(NetworkPreferences())
+    }
   }
 }

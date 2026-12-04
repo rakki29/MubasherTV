@@ -134,6 +134,15 @@ class PlaylistRepository(private val context: Context) {
             prefs.getString(AppConstants.KEY_NETWORK_PROXY_HOST, "").orEmpty()
           ),
         networkProxyPort = port,
+        franceTntSourcePriority =
+          com.example.network.FranceTntSourcePriority.fromKey(
+            prefs.getString(
+              AppConstants.KEY_FRANCE_TNT_SOURCE_PRIORITY,
+              com.example.network.FranceTntSourcePriority.AUTO.key,
+            )
+          ),
+        rememberWorkingFranceStreams =
+          prefs.getBoolean(AppConstants.KEY_REMEMBER_FRANCE_WORKING_URLS, true),
       )
     } catch (t: Throwable) {
       AppLogger.logError("getNetworkPreferences", t)
@@ -155,6 +164,14 @@ class PlaylistRepository(private val context: Context) {
         .putString(AppConstants.KEY_NETWORK_PROXY_MODE, networkPrefs.networkProxyMode.key)
         .putString(AppConstants.KEY_NETWORK_PROXY_HOST, cleanHost)
         .putInt(AppConstants.KEY_NETWORK_PROXY_PORT, cleanPort)
+        .putString(
+          AppConstants.KEY_FRANCE_TNT_SOURCE_PRIORITY,
+          networkPrefs.franceTntSourcePriority.key,
+        )
+        .putBoolean(
+          AppConstants.KEY_REMEMBER_FRANCE_WORKING_URLS,
+          networkPrefs.rememberWorkingFranceStreams,
+        )
         .apply()
       NetworkRuntimeConfig.update(
         networkPrefs.copy(
@@ -165,6 +182,49 @@ class PlaylistRepository(private val context: Context) {
       )
     } catch (t: Throwable) {
       AppLogger.logError("saveNetworkPreferences", t)
+    }
+  }
+
+  fun getRememberedFranceUrls(): Map<String, String> =
+    try {
+      val raw = prefs.getString(AppConstants.KEY_REMEMBERED_FRANCE_URLS_JSON, null)
+      if (raw.isNullOrBlank()) {
+        emptyMap()
+      } else {
+        val obj = JSONObject(raw)
+        val map = LinkedHashMap<String, String>()
+        obj.keys().forEach { key ->
+          val value = obj.optString(key, "").trim()
+          if (value.isNotEmpty()) map[key] = value
+        }
+        map
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("getRememberedFranceUrls", t)
+      emptyMap()
+    }
+
+  fun saveRememberedFranceUrls(urls: Map<String, String>) {
+    try {
+      val obj = JSONObject()
+      urls.forEach { (k, v) ->
+        val clean = v.trim()
+        if (k.isNotBlank() && clean.isNotEmpty()) {
+          obj.put(k, clean)
+        }
+      }
+      prefs.edit().putString(AppConstants.KEY_REMEMBERED_FRANCE_URLS_JSON, obj.toString()).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveRememberedFranceUrls", t)
+    }
+  }
+
+  fun clearRememberedFranceUrls() {
+    try {
+      prefs.edit().remove(AppConstants.KEY_REMEMBERED_FRANCE_URLS_JSON).apply()
+      com.example.player.FranceTntStreamResolver.clearRememberedUrls()
+    } catch (t: Throwable) {
+      AppLogger.logError("clearRememberedFranceUrls", t)
     }
   }
 
@@ -240,6 +300,7 @@ class PlaylistRepository(private val context: Context) {
         .edit()
         .putInt(AppConstants.KEY_LAST_APP_VERSION_CODE, BuildConfig.VERSION_CODE)
         .remove(AppConstants.KEY_SNRT_LAST_SYNC_MS)
+        .remove(AppConstants.KEY_REMEMBERED_FRANCE_URLS_JSON)
         .apply()
       AppLogger.log("Upgraded app data schema from versionCode=$storedVersion to ${BuildConfig.VERSION_CODE}")
     } catch (t: Throwable) {
@@ -364,9 +425,11 @@ class PlaylistRepository(private val context: Context) {
         .remove(AppConstants.KEY_DEFAULT_PLAYLIST_URL_OVERRIDE)
         .remove(AppConstants.KEY_CHANNEL_OVERRIDES_JSON)
         .remove(AppConstants.KEY_SNRT_DISCOVERED_URLS_JSON)
+        .remove(AppConstants.KEY_REMEMBERED_FRANCE_URLS_JSON)
         .remove(AppConstants.KEY_SNRT_LAST_SYNC_MS)
         .remove("${AppConstants.KEY_CACHED_PLAYLIST_RAW}${AppConstants.DEFAULT_PLAYLIST_ID}")
         .apply()
+      com.example.player.FranceTntStreamResolver.clearRememberedUrls()
       AppLogger.log("Reset playlist & channel links to built-in default Gist.")
     } catch (t: Throwable) {
       AppLogger.logError("resetToDefaultPlaylist", t)
@@ -428,6 +491,7 @@ class PlaylistRepository(private val context: Context) {
       val obj = JSONObject(raw)
       val map = mutableMapOf<String, String>()
       obj.keys().forEach { key ->
+        if (key.startsWith("fr_", ignoreCase = true)) return@forEach
         val value = obj.optString(key, "").trim()
         if (
           value.isNotEmpty() &&
@@ -445,6 +509,7 @@ class PlaylistRepository(private val context: Context) {
   }
 
   fun saveDiscoveredSnrtUrl(channelId: String, newStreamUrl: String) {
+    if (channelId.startsWith("fr_", ignoreCase = true)) return
     val clean = newStreamUrl.trim().substringBefore("?")
     if (
       clean.isEmpty() ||
@@ -461,6 +526,7 @@ class PlaylistRepository(private val context: Context) {
     try {
       val merged = getDiscoveredSnrtUrls().toMutableMap()
       updates.forEach { (id, url) ->
+        if (id.startsWith("fr_", ignoreCase = true)) return@forEach
         val clean = url.trim().substringBefore("?")
         if (
           clean.isNotEmpty() &&
@@ -604,11 +670,12 @@ class PlaylistRepository(private val context: Context) {
             emptyMap()
           }
 
-        val updates = snrtUpdates + partnerUpdates + newsUpdates + franceUpdates
+        val snrtAndPartnerUpdates = snrtUpdates + partnerUpdates + newsUpdates
+        val updates = snrtAndPartnerUpdates + franceUpdates
         prefs.edit().putLong(AppConstants.KEY_SNRT_LAST_SYNC_MS, now).apply()
         if (updates.isEmpty()) return@withContext channels
 
-        saveDiscoveredSnrtUrls(updates)
+        saveDiscoveredSnrtUrls(snrtAndPartnerUpdates)
         val manualOverrides = getChannelOverrides()
         channels.map { ch ->
           val manual = manualOverrides[ch.id]
@@ -645,12 +712,14 @@ class PlaylistRepository(private val context: Context) {
           val manualOverride = overrides[ch.id]
           val canonicalPartnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(ch)
           val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
-          val canonicalFranceKey = com.example.player.FranceTntStreamResolver.canonicalKeyFor(ch)
           val rawAutoDiscovered =
-            discovered[ch.id]
-              ?: canonicalPartnerKey?.let { discovered[it] }
-              ?: canonicalNewsKey?.let { discovered[it] }
-              ?: canonicalFranceKey?.let { discovered[it] }
+            if (com.example.player.FranceTntStreamResolver.canonicalKeyFor(ch) != null) {
+              null
+            } else {
+              discovered[ch.id]
+                ?: canonicalPartnerKey?.let { discovered[it] }
+                ?: canonicalNewsKey?.let { discovered[it] }
+            }
           val autoDiscovered =
             rawAutoDiscovered?.takeUnless { candidate ->
               com.example.player.MoroccanPartnerResolver.isRawIpUrl(candidate) ||
@@ -678,6 +747,10 @@ class PlaylistRepository(private val context: Context) {
       val remotePrefs = getRemotePreferences()
       val networkPrefs = getNetworkPreferences()
       NetworkRuntimeConfig.update(networkPrefs)
+      com.example.player.FranceTntStreamResolver.onRememberedUrlsChanged = { updatedMap ->
+        saveRememberedFranceUrls(updatedMap)
+      }
+      com.example.player.FranceTntStreamResolver.syncRememberedUrlsFromStore(getRememberedFranceUrls())
       val sources = getAllPlaylistSources(lang)
       val activeSource = getActivePlaylistSource(lang)
       val playlist = loadCachedOrBundledPlaylist(activeSource.id)
@@ -1403,7 +1476,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "franceinfo:",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Franceinfo.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCEINFO_PRIMARY,
-          backupStreamUrl = "https://www.dailymotion.com/embed/video/x4rdeu6",
+          backupStreamUrl = "",
           programTitle = "L'actualité en temps réel • France Télévisions",
           epgId = "FranceInfo.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1417,7 +1490,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "BFMTV",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFMTV_2019.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_BFMTV_PRIMARY,
-          backupStreamUrl = "https://www.bfmtv.com/mediaplayer/live-video/",
+          backupStreamUrl = "",
           programTitle = "Première chaîne d'information de France",
           epgId = "BFMTV.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1431,7 +1504,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "CNEWS",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/CNews_logo.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_CNEWS_PRIMARY,
-          backupStreamUrl = "https://www.cnews.fr/le-direct",
+          backupStreamUrl = "",
           programTitle = "Le direct CNEWS",
           epgId = "CNews.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1445,7 +1518,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "LCP",
           logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_LCP-AN_(2019).svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_LCP_PRIMARY,
-          backupStreamUrl = "https://lcp.fr/direct",
+          backupStreamUrl = "",
           programTitle = "La Chaîne Parlementaire • Débats en direct",
           epgId = "LCP.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1459,7 +1532,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "Public Sénat",
           logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_Public_S%C3%A9nat_(2019).svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_PUBLIC_SENAT_PRIMARY,
-          backupStreamUrl = "https://www.publicsenat.fr/",
+          backupStreamUrl = "",
           programTitle = "Débats parlementaires et société",
           epgId = "PublicSenat.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1473,7 +1546,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "Euronews Français",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Euronews._2016_alternative_logo.png?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_EURONEWS_FR_PRIMARY,
-          backupStreamUrl = "https://fr.euronews.com/live",
+          backupStreamUrl = "",
           programTitle = "L'actualité européenne en français",
           epgId = "EuronewsFrench.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1529,7 +1602,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 2",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE2_PRIMARY,
-          backupStreamUrl = "",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8",
           programTitle = "France Télévisions • Chaîne généraliste",
           epgId = "France2.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1543,7 +1616,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 3",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_3_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE3_PRIMARY,
-          backupStreamUrl = "",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8",
           programTitle = "France Télévisions • Information et régions",
           epgId = "France3.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1557,7 +1630,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 5",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE5_PRIMARY,
-          backupStreamUrl = "",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8",
           programTitle = "France Télévisions • Culture et documentaires",
           epgId = "France5.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1571,7 +1644,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "TF1",
           logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_TF1_2013.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TF1_PRIMARY,
-          backupStreamUrl = "https://www.tf1.fr/tf1/direct",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/tf1.m3u8",
           programTitle = "TF1+ • Chaîne généraliste en direct",
           epgId = "TF1.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1585,7 +1658,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "M6",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_M6_PRIMARY,
-          backupStreamUrl = "https://www.m6.fr/m6/direct",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/m6.m3u8",
           programTitle = "M6+ • Chaîne généraliste en direct",
           epgId = "M6.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1599,7 +1672,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "France 4",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE4_PRIMARY,
-          backupStreamUrl = "https://www.france.tv/france-4/direct.html",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8",
           programTitle = "France Télévisions • Culture et jeunesse",
           epgId = "France4.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1613,7 +1686,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "W9",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/W9_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_W9_PRIMARY,
-          backupStreamUrl = "https://www.m6.fr/w9/direct",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/w9.m3u8",
           programTitle = "M6+ • Divertissement et musique",
           epgId = "W9.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1627,7 +1700,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "TMC",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/TMC_logo_2016.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TMC_PRIMARY,
-          backupStreamUrl = "https://www.tf1.fr/tmc/direct",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/tmc.m3u8",
           programTitle = "TF1+ • Divertissement et magazines",
           epgId = "TMC.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1641,7 +1714,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "TFX",
           logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/TFX_logo.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_TFX_PRIMARY,
-          backupStreamUrl = "https://www.tf1.fr/tfx/direct",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/tfx.m3u8",
           programTitle = "TF1+ • Séries et divertissement",
           epgId = "TFX.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1655,7 +1728,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "LCI",
           logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/LCI_-_Logo_(Ao%C3%BBt_2017).svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_LCI_PRIMARY,
-          backupStreamUrl = "https://www.tf1info.fr/direct/",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/lci.m3u8",
           programTitle = "L'info en continu • Groupe TF1",
           epgId = "LCI.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1669,7 +1742,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "Gulli",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_Gulli_2023.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_GULLI_PRIMARY,
-          backupStreamUrl = "https://www.gulli.fr/",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/gulli.m3u8",
           programTitle = "Jeunesse et famille en direct",
           epgId = "Gulli.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1683,7 +1756,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "6ter",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_6ter_2016.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_6TER_PRIMARY,
-          backupStreamUrl = "https://www.m6.fr/6ter/direct",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/6ter.m3u8",
           programTitle = "M6+ • Cinéma, séries et famille",
           epgId = "6ter.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1697,7 +1770,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "RMC Story",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/RMC_Story_logo_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_RMC_STORY_PRIMARY,
-          backupStreamUrl = "https://www.rmcbfmplay.com/",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/bfmrmc/rmcstory.m3u8",
           programTitle = "RMC BFM Play • Documentaires et société",
           epgId = "RMCStory.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1711,7 +1784,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "RMC Découverte",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_RMC_D%C3%A9couverte_2017.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_RMC_DECOUVERTE_PRIMARY,
-          backupStreamUrl = "https://www.rmcbfmplay.com/",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/bfmrmc/rmcdecouverte.m3u8",
           programTitle = "RMC BFM Play • Découverte et sciences",
           epgId = "RMCDecouverte.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1725,7 +1798,7 @@ class PlaylistRepository(private val context: Context) {
           nameEn = "CStar",
           logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_CStar_2016.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_CSTAR_PRIMARY,
-          backupStreamUrl = "https://www.dailymotion.com/cstar",
+          backupStreamUrl = "",
           programTitle = "Musique, clips et divertissement",
           epgId = "CStar.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1950,10 +2023,13 @@ class PlaylistRepository(private val context: Context) {
                   existing.logoUrl.contains("Public_Senat_logo_2019.png", ignoreCase = true) ||
                   existing.logoUrl.contains("Logo_BFM_Business.svg", ignoreCase = true) ||
                   (frCanonical.id == "fr_bfmbusiness" && !existing.logoUrl.contains("Logo_BFM_Business_2020", ignoreCase = true))
+              val hasNonPlayableFrBackup =
+                existing.backupStreamUrl.isNotBlank() &&
+                  !com.example.player.FranceTntStreamResolver.isPlayableStreamUrl(existing.backupStreamUrl)
               existing.copy(
                 streamUrl = if (hasBrokenFrStream) frCanonical.streamUrl else existing.streamUrl,
                 backupStreamUrl =
-                  if (existing.backupStreamUrl.isBlank() || hasBrokenFrStream) {
+                  if (existing.backupStreamUrl.isBlank() || hasBrokenFrStream || hasNonPlayableFrBackup) {
                     frCanonical.backupStreamUrl
                   } else {
                     existing.backupStreamUrl

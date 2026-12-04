@@ -305,6 +305,12 @@ class App : Application(), ImageLoaderFactory {
     try {
       val prefs = getSharedPreferences(AppConstants.PREFS_NAME, MODE_PRIVATE)
       val proxyMode = NetworkProxyMode.fromKey(prefs.getString(AppConstants.KEY_NETWORK_PROXY_MODE, null))
+      val frPriority =
+        com.example.network.FranceTntSourcePriority.fromKey(
+          prefs.getString(AppConstants.KEY_FRANCE_TNT_SOURCE_PRIORITY, null)
+        )
+      val rememberFrLinks =
+        prefs.getBoolean(AppConstants.KEY_REMEMBER_FRANCE_WORKING_URLS, true)
       NetworkRuntimeConfig.update(
         NetworkPreferences(
           dohProvider = DohProvider.fromKey(prefs.getString(AppConstants.KEY_DOH_PROVIDER, null)),
@@ -313,6 +319,8 @@ class App : Application(), ImageLoaderFactory {
           networkProxyMode = proxyMode,
           networkProxyHost = prefs.getString(AppConstants.KEY_NETWORK_PROXY_HOST, "").orEmpty(),
           networkProxyPort = prefs.getInt(AppConstants.KEY_NETWORK_PROXY_PORT, proxyMode.defaultPort),
+          franceTntSourcePriority = frPriority,
+          rememberWorkingFranceStreams = rememberFrLinks,
         )
       )
       AppLogger.log("App.onCreate: fast startup initialized.")

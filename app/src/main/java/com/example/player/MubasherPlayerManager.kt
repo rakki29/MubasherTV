@@ -109,6 +109,7 @@ class MubasherPlayerManager(
   private var currentChannel: Channel? = null
   private var resolvedPrimaryUrl: String = ""
   private var resolvedBackupUrl: String = ""
+  private var currentAttemptedUrl: String = ""
   private var activeUrlIndex = 0
   private var tuneGeneration = 0L
   private var resolveJob: Job? = null
@@ -266,10 +267,20 @@ class MubasherPlayerManager(
 
           val httpCode = findHttpStatusCode(error)
           val ch = currentChannel
-          val backup = resolvedBackupUrl.ifBlank { ch?.backupStreamUrl.orEmpty() }.trim()
+          if (ch != null && FranceTntStreamResolver.needsDynamicResolution(ch)) {
+            FranceTntStreamResolver.invalidateRememberedUrl(ch, currentAttemptedUrl)
+          }
+          val rawBackup = resolvedBackupUrl.ifBlank { ch?.backupStreamUrl.orEmpty() }.trim()
+          val backup = rawBackup.takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
 
-          // Try backup URL immediately if available and not yet tried
-          if (ch != null && activeUrlIndex == 0 && backup.isNotEmpty() && !backup.equals(resolvedPrimaryUrl, ignoreCase = true)) {
+          // Try playable backup URL immediately if available and not yet tried
+          if (
+            ch != null &&
+              activeUrlIndex == 0 &&
+              backup.isNotEmpty() &&
+              !backup.equals(currentAttemptedUrl, ignoreCase = true) &&
+              !backup.equals(resolvedPrimaryUrl, ignoreCase = true)
+          ) {
             activeUrlIndex = 1
             AppLogger.log("Switching to backup HLS URL for ${ch.nameEn}")
             startStreamInternal(backup)
@@ -287,6 +298,7 @@ class MubasherPlayerManager(
             return
           }
 
+          activeUrlIndex = 0
           scheduleReconnect(error.localizedMessage ?: "Stream connection error")
         } catch (t: Throwable) {
           AppLogger.logError("onPlayerError handler", t)
@@ -304,8 +316,10 @@ class MubasherPlayerManager(
       val expectedGen = tuneGeneration
       currentChannel = channel
       com.example.network.NetworkRuntimeConfig.setActivePlaybackChannel(channel)
-      resolvedPrimaryUrl = channel.streamUrl.ifBlank { channel.backupStreamUrl }.trim()
-      resolvedBackupUrl = channel.backupStreamUrl.trim()
+      val safeInitialBackup =
+        channel.backupStreamUrl.trim().takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
+      resolvedPrimaryUrl = channel.streamUrl.ifBlank { safeInitialBackup }.trim()
+      resolvedBackupUrl = safeInitialBackup
 
       val targetUrl = resolvedPrimaryUrl
       if (targetUrl.isEmpty()) {
@@ -332,7 +346,8 @@ class MubasherPlayerManager(
               }
               if (resolved != null) {
                 resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
-                resolvedBackupUrl = resolved.fallbackUrl
+                resolvedBackupUrl =
+                  resolved.fallbackUrl.trim().takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
                 if (resolved.discoveredBaseUrl.isNotBlank() &&
                   resolved.discoveredBaseUrl != channel.streamUrl
                 ) {
@@ -365,7 +380,8 @@ class MubasherPlayerManager(
               }
               if (resolved != null) {
                 resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
-                resolvedBackupUrl = resolved.fallbackUrl
+                resolvedBackupUrl =
+                  resolved.fallbackUrl.trim().takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
                 if (resolved.discoveredBaseUrl.isNotBlank() &&
                   resolved.discoveredBaseUrl != channel.streamUrl
                 ) {
@@ -398,7 +414,8 @@ class MubasherPlayerManager(
               }
               if (resolved != null) {
                 resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
-                resolvedBackupUrl = resolved.fallbackUrl
+                resolvedBackupUrl =
+                  resolved.fallbackUrl.trim().takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
                 if (resolved.discoveredBaseUrl.isNotBlank() &&
                   resolved.discoveredBaseUrl != channel.streamUrl
                 ) {
@@ -431,7 +448,10 @@ class MubasherPlayerManager(
               }
               if (resolved != null) {
                 resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
-                resolvedBackupUrl = resolved.fallbackUrl
+                resolvedBackupUrl =
+                  resolved.fallbackUrl
+                    .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                    .orEmpty()
                 if (resolved.discoveredBaseUrl.isNotBlank() &&
                   resolved.discoveredBaseUrl != channel.streamUrl
                 ) {
@@ -579,6 +599,7 @@ class MubasherPlayerManager(
       return
     }
     try {
+      currentAttemptedUrl = streamUrl
       _status.value = PlaybackStatus.Buffering
       _telemetry.value = StreamTelemetry(streamUrl = streamUrl, bufferStateLabel = "Connecting...")
 
@@ -808,18 +829,21 @@ class MubasherPlayerManager(
           AppLogger.log("Reconnecting #$attempt/${AppConstants.RECONNECT_MAX_ATTEMPTS} in ${backoffMs}ms")
           delay(backoffMs)
           if (tuneGeneration == expectedGen && currentChannel?.id == channel.id) {
-            val backup = resolvedBackupUrl.ifBlank { channel.backupStreamUrl }.trim()
+            val rawBackup = resolvedBackupUrl.ifBlank { channel.backupStreamUrl }.trim()
+            val backup =
+              rawBackup.takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }.orEmpty()
             val url =
-              if (activeUrlIndex == 1 && backup.isNotEmpty()) {
-                backup
-              } else if (MoroccanPartnerResolver.needsDynamicResolution(channel)) {
+              if (MoroccanPartnerResolver.needsDynamicResolution(channel)) {
                 val refreshed =
                   withTimeoutOrNull(9_000L) {
                     MoroccanPartnerResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
                   }
                 if (refreshed != null) {
                   resolvedPrimaryUrl = refreshed.primaryUrl
-                  resolvedBackupUrl = refreshed.fallbackUrl
+                  resolvedBackupUrl =
+                    refreshed.fallbackUrl
+                      .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                      .orEmpty()
                   if (refreshed.discoveredBaseUrl.isNotBlank() &&
                     refreshed.discoveredBaseUrl != channel.streamUrl
                   ) {
@@ -836,7 +860,10 @@ class MubasherPlayerManager(
                   }
                 if (refreshed != null) {
                   resolvedPrimaryUrl = refreshed.primaryUrl
-                  resolvedBackupUrl = refreshed.fallbackUrl
+                  resolvedBackupUrl =
+                    refreshed.fallbackUrl
+                      .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                      .orEmpty()
                   if (refreshed.discoveredBaseUrl.isNotBlank() &&
                     refreshed.discoveredBaseUrl != channel.streamUrl
                   ) {
@@ -853,7 +880,10 @@ class MubasherPlayerManager(
                   }
                 if (refreshed != null) {
                   resolvedPrimaryUrl = refreshed.primaryUrl
-                  resolvedBackupUrl = refreshed.fallbackUrl
+                  resolvedBackupUrl =
+                    refreshed.fallbackUrl
+                      .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                      .orEmpty()
                   if (refreshed.discoveredBaseUrl.isNotBlank() &&
                     refreshed.discoveredBaseUrl != channel.streamUrl
                   ) {
@@ -864,22 +894,37 @@ class MubasherPlayerManager(
                   backup.ifBlank { channel.streamUrl }
                 }
               } else if (FranceTntStreamResolver.needsDynamicResolution(channel)) {
+                FranceTntStreamResolver.invalidateRememberedUrl(channel, currentAttemptedUrl)
                 val refreshed =
                   withTimeoutOrNull(9_000L) {
                     FranceTntStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
                   }
                 if (refreshed != null) {
                   resolvedPrimaryUrl = refreshed.primaryUrl
-                  resolvedBackupUrl = refreshed.fallbackUrl
+                  resolvedBackupUrl =
+                    refreshed.fallbackUrl
+                      .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                      .orEmpty()
                   if (refreshed.discoveredBaseUrl.isNotBlank() &&
                     refreshed.discoveredBaseUrl != channel.streamUrl
                   ) {
                     onSnrtSourceDiscovered?.invoke(channel.id, refreshed.discoveredBaseUrl)
                   }
-                  refreshed.primaryUrl.ifBlank { backup }
+                  when {
+                    refreshed.primaryUrl.isNotBlank() &&
+                      !refreshed.primaryUrl.equals(currentAttemptedUrl, ignoreCase = true) ->
+                      refreshed.primaryUrl
+                    resolvedBackupUrl.isNotBlank() &&
+                      !resolvedBackupUrl.equals(currentAttemptedUrl, ignoreCase = true) ->
+                      resolvedBackupUrl
+                    else ->
+                      backup.ifBlank { refreshed.primaryUrl }
+                  }
                 } else {
                   backup.ifBlank { channel.streamUrl }
                 }
+              } else if (activeUrlIndex == 1 && backup.isNotEmpty()) {
+                backup
               } else {
                 channel.streamUrl.ifBlank { backup }
               }

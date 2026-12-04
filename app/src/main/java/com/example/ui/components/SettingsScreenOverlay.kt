@@ -82,6 +82,7 @@ import com.example.model.Channel
 import com.example.model.DpadUpDownAction
 import com.example.model.OkButtonAction
 import com.example.network.DohProvider
+import com.example.network.FranceTntSourcePriority
 import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.ui.CategoryKeys
@@ -125,6 +126,8 @@ fun SettingsScreenOverlay(
   onUpdateChannelUrl: (String, String) -> Boolean,
   onResetToDefault: () -> Unit,
   onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
+  onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onClearRememberedFranceLinks: () -> Unit,
   onClearHlsProxy: () -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
@@ -327,6 +330,8 @@ fun SettingsScreenOverlay(
               onEditChannel = onStartEditChannel,
               onResetToDefault = onResetToDefault,
               onUpdateNetworkPreferences = onUpdateNetworkPreferences,
+              onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+              onClearRememberedFranceLinks = onClearRememberedFranceLinks,
               onClearHlsProxy = onClearHlsProxy,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
@@ -418,6 +423,8 @@ fun SettingsScreenOverlay(
               onEditChannel = onStartEditChannel,
               onResetToDefault = onResetToDefault,
               onUpdateNetworkPreferences = onUpdateNetworkPreferences,
+              onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+              onClearRememberedFranceLinks = onClearRememberedFranceLinks,
               onClearHlsProxy = onClearHlsProxy,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
@@ -462,6 +469,8 @@ private fun SettingsContentContainer(
   onEditChannel: (Channel) -> Unit,
   onResetToDefault: () -> Unit,
   onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
+  onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onClearRememberedFranceLinks: () -> Unit,
   onClearHlsProxy: () -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
@@ -497,6 +506,8 @@ private fun SettingsContentContainer(
             state = state,
             onMoveChannelInCategory = onMoveChannelInCategory,
             onResetCategoryOrder = onResetCategoryOrder,
+            onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+            onClearRememberedFranceLinks = onClearRememberedFranceLinks,
           )
         }
 
@@ -516,6 +527,8 @@ private fun SettingsContentContainer(
           NetworkSettingsSection(
             state = state,
             onUpdateNetworkPreferences = onUpdateNetworkPreferences,
+            onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+            onClearRememberedFranceLinks = onClearRememberedFranceLinks,
             onClearHlsProxy = onClearHlsProxy,
           )
         }
@@ -548,6 +561,8 @@ private fun ChannelOrderSettingsSection(
   state: MubasherUiState,
   onMoveChannelInCategory: (String, String, Int) -> Unit,
   onResetCategoryOrder: (String) -> Unit,
+  onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onClearRememberedFranceLinks: () -> Unit,
 ) {
   val strings = LocalAppStrings.current
   val language = LocalAppLanguage.current
@@ -663,6 +678,17 @@ private fun ChannelOrderSettingsSection(
     }
 
     HorizontalDivider(color = BroadcastBorder)
+
+    if (activeCategory.equals(CategoryKeys.FRANCE_TNT, ignoreCase = true)) {
+      FranceTntSourceSettingsBlock(
+        selectedPriority = state.networkPreferences.franceTntSourcePriority,
+        rememberWorkingLinks = state.networkPreferences.rememberWorkingFranceStreams,
+        onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+        onClearRememberedFranceLinks = onClearRememberedFranceLinks,
+        tagPrefix = "channels_tab_",
+      )
+      HorizontalDivider(color = BroadcastBorder)
+    }
 
     val categoryChannels =
       remember(state.channels, activeCategory) {
@@ -1093,6 +1119,8 @@ private fun PlaylistsSettingsSection(
 private fun NetworkSettingsSection(
   state: MubasherUiState,
   onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
+  onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onClearRememberedFranceLinks: () -> Unit,
   onClearHlsProxy: () -> Unit,
 ) {
   val strings = LocalAppStrings.current
@@ -1290,6 +1318,16 @@ private fun NetworkSettingsSection(
       Text(strings.actionClearProxy, color = Color.White)
     }
   }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  FranceTntSourceSettingsBlock(
+    selectedPriority = prefs.franceTntSourcePriority,
+    rememberWorkingLinks = prefs.rememberWorkingFranceStreams,
+    onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+    onClearRememberedFranceLinks = onClearRememberedFranceLinks,
+    tagPrefix = "",
+  )
 
   HorizontalDivider(color = BroadcastBorder)
 
@@ -1811,6 +1849,74 @@ private fun SelectableOptionRow(
       if (selected) {
         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BroadcastEmerald, modifier = Modifier.size(20.dp))
       }
+    }
+  }
+}
+
+@Composable
+private fun FranceTntSourceSettingsBlock(
+  selectedPriority: FranceTntSourcePriority,
+  rememberWorkingLinks: Boolean,
+  onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onClearRememberedFranceLinks: () -> Unit,
+  tagPrefix: String,
+) {
+  val strings = LocalAppStrings.current
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = strings.franceSourceTitle,
+      style = MaterialTheme.typography.titleMedium,
+      color = BroadcastTextPrimary,
+      fontWeight = FontWeight.Bold,
+    )
+    Text(
+      text = strings.franceSourceDesc,
+      style = MaterialTheme.typography.labelSmall,
+      color = BroadcastTextSecondary,
+    )
+
+    val options =
+      listOf(
+        Triple(FranceTntSourcePriority.AUTO, strings.franceSourceAutoTitle, strings.franceSourceAutoDesc),
+        Triple(FranceTntSourcePriority.PARATV_FIRST, strings.franceSourceParaTvTitle, strings.franceSourceParaTvDesc),
+        Triple(FranceTntSourcePriority.OFFICIAL_FIRST, strings.franceSourceOfficialTitle, strings.franceSourceOfficialDesc),
+        Triple(FranceTntSourcePriority.OTHER_FIRST, strings.franceSourceOtherTitle, strings.franceSourceOtherDesc),
+      )
+
+    options.forEach { (priority, title, desc) ->
+      SelectableOptionRow(
+        title = title,
+        subtitle = desc,
+        selected = selectedPriority == priority,
+        onClick = { onUpdateFranceSourcePreferences(priority, rememberWorkingLinks) },
+        testTag = "${tagPrefix}france_source_${priority.key}",
+      )
+    }
+
+    SelectableOptionRow(
+      title = strings.rememberFranceLinksTitle,
+      subtitle = strings.rememberFranceLinksDesc,
+      selected = rememberWorkingLinks,
+      onClick = { onUpdateFranceSourcePreferences(selectedPriority, !rememberWorkingLinks) },
+      testTag = "${tagPrefix}remember_france_links_toggle",
+    )
+
+    OutlinedButton(
+      onClick = onClearRememberedFranceLinks,
+      border = BorderStroke(1.dp, BroadcastBorder),
+      modifier =
+        Modifier
+          .minimumInteractiveComponentSize()
+          .testTag("${tagPrefix}clear_remembered_france_links_button"),
+    ) {
+      Icon(
+        painterResource(R.drawable.ic_restart_alt),
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier.size(16.dp),
+      )
+      Spacer(modifier = Modifier.size(6.dp))
+      Text(strings.clearRememberedFranceLinksButton, color = Color.White)
     }
   }
 }

@@ -2,7 +2,11 @@ package com.example.player
 
 import com.example.config.AppConstants
 import com.example.model.Channel
+import com.example.network.FranceTntSourcePriority
+import com.example.network.NetworkPreferences
+import com.example.network.NetworkRuntimeConfig
 import com.example.util.AppLogger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,6 +20,7 @@ import java.net.URI
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ResolvedFranceTntStream(
   val primaryUrl: String,
@@ -130,10 +135,19 @@ object FranceTntStreamResolver {
 
   const val IPTV_ORG_FR_M3U_URL = "https://iptv-org.github.io/iptv/countries/fr.m3u"
   const val IPTV_ORG_FRA_M3U_URL = "https://iptv-org.github.io/iptv/languages/fra.m3u"
+  const val FREE_TV_FR_M3U_URL =
+    "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_france.m3u8"
+  const val SCHUMIJO_FR_M3U_URL =
+    "https://raw.githubusercontent.com/schumijo/iptv/main/fr.m3u8"
   const val PARATV_MAIN_M3U_URL =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/main/paratv.m3u"
   const val PARATV_RMC_BFM_M3U_URL =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/playlists/paratv/group/rmc-bfm/rmc-bfm.m3u"
+
+  private val PARATV_M3U_SOURCES = listOf(PARATV_MAIN_M3U_URL, PARATV_RMC_BFM_M3U_URL)
+  private val OTHER_M3U_SOURCES =
+    listOf(FREE_TV_FR_M3U_URL, SCHUMIJO_FR_M3U_URL, IPTV_ORG_FR_M3U_URL, IPTV_ORG_FRA_M3U_URL)
+
   private const val ACCEPT_LANGUAGE_FR = "fr-FR,fr;q=0.9,en-US;q=0.7,en;q=0.6"
   private const val RESOLVED_CACHE_TTL_MS = 10L * 60L * 1000L
   private const val M3U_CACHE_TTL_MS = 15L * 60L * 1000L
@@ -293,7 +307,10 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.france.tv/france-2/direct.html"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_FRANCE2_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_FRANCE2_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8",
+        ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
       ),
@@ -302,7 +319,10 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.france.tv/france-3/direct.html"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_FRANCE3_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_FRANCE3_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8",
+        ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
       ),
@@ -311,7 +331,10 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.france.tv/france-5/direct.html"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_FRANCE5_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_FRANCE5_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8",
+        ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
       ),
@@ -320,7 +343,11 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.tf1.fr/tf1/direct"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_TF1_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_TF1_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/tf1.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1/tf1.m3u8",
+        ),
         referer = "https://www.tf1.fr/",
         isFastStaticCdn = false,
       ),
@@ -341,7 +368,10 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.france.tv/france-4/direct.html"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_FRANCE4_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_FRANCE4_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8",
+        ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
       ),
@@ -362,7 +392,11 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.tf1.fr/tmc/direct"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_TMC_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_TMC_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/tmc.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1/tmc.m3u8",
+        ),
         referer = "https://www.tf1.fr/",
         isFastStaticCdn = false,
       ),
@@ -371,7 +405,11 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.tf1.fr/tfx/direct"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_TFX_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_TFX_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/tfx.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1/tfx.m3u8",
+        ),
         referer = "https://www.tf1.fr/",
         isFastStaticCdn = false,
       ),
@@ -380,7 +418,11 @@ object FranceTntStreamResolver {
         pageUrls = listOf("https://www.tf1info.fr/direct/"),
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_LCI_PRIMARY),
+        staticCandidates = listOf(
+          CANONICAL_LCI_PRIMARY,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/backup/lci.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1/lci.m3u8",
+        ),
         referer = "https://www.tf1info.fr/",
         isFastStaticCdn = false,
       ),
@@ -449,8 +491,12 @@ object FranceTntStreamResolver {
   )
 
   private val resolvedCache = ConcurrentHashMap<String, CachedEntry>()
+  private val rememberedWorkingUrls = ConcurrentHashMap<String, String>()
 
-  @Volatile private var cachedFrM3u: Map<String, List<String>> = emptyMap()
+  @Volatile var onRememberedUrlsChanged: ((Map<String, String>) -> Unit)? = null
+
+  @Volatile private var cachedParaTvM3u: Map<String, List<String>> = emptyMap()
+  @Volatile private var cachedOtherM3u: Map<String, List<String>> = emptyMap()
   @Volatile private var cachedFrM3uAtMs: Long = 0L
 
   private val RAW_IP_HOST_REGEX = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
@@ -542,14 +588,99 @@ object FranceTntStreamResolver {
 
   fun needsDynamicResolution(channel: Channel): Boolean = canonicalKeyFor(channel) != null
 
+  internal fun proxyScopeFor(prefs: NetworkPreferences = NetworkRuntimeConfig.get()): String =
+    if (prefs.hasAnyActiveProxy) "proxy" else "direct"
+
+  private fun scopedKey(
+    key: String,
+    prefs: NetworkPreferences = NetworkRuntimeConfig.get(),
+  ): String = "${proxyScopeFor(prefs)}:$key"
+
+  fun syncRememberedUrlsFromStore(persisted: Map<String, String>) {
+    rememberedWorkingUrls.clear()
+    persisted.forEach { (k, v) ->
+      if (k.isNotBlank() && isDirectHlsUrl(v)) {
+        rememberedWorkingUrls[k] = v
+      }
+    }
+  }
+
+  fun exportRememberedUrls(): Map<String, String> = HashMap(rememberedWorkingUrls)
+
+  internal fun getRememberedUrl(
+    key: String,
+    prefs: NetworkPreferences = NetworkRuntimeConfig.get(),
+  ): String? {
+    val candidate = rememberedWorkingUrls[scopedKey(key, prefs)] ?: return null
+    return candidate.takeIf { isAllowedCandidateForKey(key, it) }
+  }
+
+  internal fun rememberWorkingUrl(
+    key: String,
+    url: String,
+    prefs: NetworkPreferences = NetworkRuntimeConfig.get(),
+  ) {
+    if (!prefs.rememberWorkingFranceStreams) return
+    val clean = url.trim()
+    if (!isAllowedCandidateForKey(key, clean)) return
+    val sKey = scopedKey(key, prefs)
+    val previous = rememberedWorkingUrls[sKey]
+    if (previous != clean) {
+      rememberedWorkingUrls[sKey] = clean
+      onRememberedUrlsChanged?.invoke(exportRememberedUrls())
+    }
+  }
+
+  fun invalidateRememberedUrl(
+    channel: Channel,
+    failedUrl: String? = null,
+    prefs: NetworkPreferences = NetworkRuntimeConfig.get(),
+  ) {
+    val key = canonicalKeyFor(channel) ?: return
+    val sKey = scopedKey(key, prefs)
+    resolvedCache.remove(sKey)
+    val currentRemembered = rememberedWorkingUrls[sKey]
+    if (currentRemembered != null &&
+      (failedUrl.isNullOrBlank() || currentRemembered.equals(failedUrl.trim(), ignoreCase = true))
+    ) {
+      rememberedWorkingUrls.remove(sKey)
+      onRememberedUrlsChanged?.invoke(exportRememberedUrls())
+    }
+  }
+
+  fun clearRememberedUrls() {
+    rememberedWorkingUrls.clear()
+    resolvedCache.clear()
+    onRememberedUrlsChanged?.invoke(emptyMap())
+  }
+
   fun clearCacheFor(channel: Channel) {
-    canonicalKeyFor(channel)?.let { resolvedCache.remove(it) }
+    val key = canonicalKeyFor(channel) ?: return
+    resolvedCache.remove("direct:$key")
+    resolvedCache.remove("proxy:$key")
   }
 
   fun clearAllCache() {
     resolvedCache.clear()
-    cachedFrM3u = emptyMap()
+    cachedParaTvM3u = emptyMap()
+    cachedOtherM3u = emptyMap()
     cachedFrM3uAtMs = 0L
+  }
+
+  internal fun isPlayableStreamUrl(url: String): Boolean {
+    val lower = url.trim().lowercase(Locale.US)
+    if (!lower.startsWith("https://") && !lower.startsWith("http://")) return false
+    if (isRawIpUrl(lower)) return false
+    if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith("/direct") || lower.endsWith("/direct/")) {
+      return false
+    }
+    return lower.contains(".m3u8") ||
+      lower.contains(".mpd") ||
+      lower.contains("m3u8") ||
+      lower.contains("/hls/") ||
+      lower.contains("/shls/") ||
+      lower.contains("playlist") ||
+      lower.contains("manifest")
   }
 
   private fun isRawIpUrl(url: String): Boolean {
@@ -791,6 +922,30 @@ object FranceTntStreamResolver {
     }
   }
 
+  private fun isParaTvUrl(url: String): Boolean =
+    url.contains("Paradise-91/ParaTV", ignoreCase = true)
+
+  internal fun orderCandidatesByPriority(
+    priority: FranceTntSourcePriority,
+    configuredUrls: List<String>,
+    paraTvUrls: List<String>,
+    officialUrls: List<String>,
+    otherUrls: List<String>,
+  ): List<String> {
+    val ordered =
+      when (priority) {
+        FranceTntSourcePriority.AUTO ->
+          paraTvUrls + officialUrls + otherUrls + configuredUrls
+        FranceTntSourcePriority.PARATV_FIRST ->
+          paraTvUrls + configuredUrls + officialUrls + otherUrls
+        FranceTntSourcePriority.OFFICIAL_FIRST ->
+          officialUrls + paraTvUrls + otherUrls + configuredUrls
+        FranceTntSourcePriority.OTHER_FIRST ->
+          otherUrls + paraTvUrls + officialUrls + configuredUrls
+      }
+    return ordered.filter { isDirectHlsUrl(it) }.distinct()
+  }
+
   suspend fun resolveStream(
     channel: Channel,
     client: OkHttpClient,
@@ -802,129 +957,256 @@ object FranceTntStreamResolver {
       val configuredBackup = channel.backupStreamUrl.trim()
 
       if (key == null) {
-        return@withContext ResolvedFranceTntStream(configuredPrimary, configuredBackup)
+        val safeBackup = configuredBackup.takeIf { isPlayableStreamUrl(it) }.orEmpty()
+        return@withContext ResolvedFranceTntStream(configuredPrimary, safeBackup)
       }
 
+      val prefs = NetworkRuntimeConfig.get()
+      val priority = prefs.franceTntSourcePriority
+      val sKey = scopedKey(key, prefs)
       val spec = SPECS[key]
+      val referer = spec?.referer ?: "https://www.france24.com/"
+      val probeTimeoutMs = if (prefs.hasAnyActiveProxy) 4_200L else 2_600L
+
+      val configuredCandidates =
+        listOf(configuredPrimary, configuredBackup).filter { isAllowedCandidateForKey(key, it) }
+      val staticParaTv =
+        spec?.staticCandidates?.filter { isParaTvUrl(it) && isAllowedCandidateForKey(key, it) }.orEmpty()
+      val staticOfficial =
+        spec?.staticCandidates?.filter { !isParaTvUrl(it) && isAllowedCandidateForKey(key, it) }.orEmpty()
+
       if (!forceRefresh) {
-        val cached = resolvedCache[key]
+        val cached = resolvedCache[sKey]
         if (cached != null && System.currentTimeMillis() - cached.timestampMs <= RESOLVED_CACHE_TTL_MS) {
           return@withContext cached.result
         }
-        if (spec?.isFastStaticCdn == true && isAllowedCandidateForKey(key, configuredPrimary)) {
-          val fast =
-            ResolvedFranceTntStream(
-              configuredPrimary,
-              configuredBackup.ifBlank { spec.staticCandidates.getOrElse(1) { "" } },
-            )
-          resolvedCache[key] = CachedEntry(fast, System.currentTimeMillis())
+
+        if (prefs.rememberWorkingFranceStreams) {
+          val remembered = getRememberedUrl(key, prefs)
+          if (!remembered.isNullOrBlank()) {
+            val allStatic =
+              orderCandidatesByPriority(
+                priority = priority,
+                configuredUrls = configuredCandidates,
+                paraTvUrls = staticParaTv + cachedParaTvM3u[key].orEmpty(),
+                officialUrls = staticOfficial,
+                otherUrls = cachedOtherM3u[key].orEmpty(),
+              )
+            val fallback =
+              allStatic.firstOrNull { !it.equals(remembered, ignoreCase = true) }.orEmpty()
+            val fastRemembered = ResolvedFranceTntStream(remembered, fallback, remembered)
+            resolvedCache[sKey] = CachedEntry(fastRemembered, System.currentTimeMillis())
+            AppLogger.log("Using remembered working stream for $key (${proxyScopeFor(prefs)}) -> $remembered")
+            return@withContext fastRemembered
+          }
+        }
+
+        if (spec?.isFastStaticCdn == true &&
+          priority in setOf(FranceTntSourcePriority.AUTO, FranceTntSourcePriority.OFFICIAL_FIRST) &&
+          isAllowedCandidateForKey(key, configuredPrimary)
+        ) {
+          val fastFallback =
+            (staticOfficial + staticParaTv)
+              .firstOrNull { !it.equals(configuredPrimary, ignoreCase = true) && isDirectHlsUrl(it) }
+              .orEmpty()
+          val fast = ResolvedFranceTntStream(configuredPrimary, fastFallback)
+          resolvedCache[sKey] = CachedEntry(fast, System.currentTimeMillis())
           return@withContext fast
         }
       } else {
-        resolvedCache.remove(key)
+        resolvedCache.remove(sKey)
       }
 
       val probeClient =
         client.newBuilder()
-          .connectTimeout(4, TimeUnit.SECONDS)
-          .readTimeout(5, TimeUnit.SECONDS)
+          .connectTimeout(if (prefs.hasAnyActiveProxy) 6 else 4, TimeUnit.SECONDS)
+          .readTimeout(if (prefs.hasAnyActiveProxy) 8 else 5, TimeUnit.SECONDS)
           .build()
 
-      val candidates = LinkedHashSet<String>()
-      if (isAllowedCandidateForKey(key, configuredPrimary)) candidates.add(configuredPrimary)
-      if (isAllowedCandidateForKey(key, configuredBackup)) candidates.add(configuredBackup)
-      spec?.staticCandidates?.filter { isAllowedCandidateForKey(key, it) }?.forEach { candidates.add(it) }
-
-      val referer = spec?.referer ?: "https://www.france24.com/"
-      if (candidates.isNotEmpty() && !forceRefresh) {
-        val fastDirect = probeFastestParallel(candidates.toList(), probeClient, referer, timeoutMs = 2_400L)
-        if (fastDirect != null) {
-          val fallback = candidates.firstOrNull { !it.equals(fastDirect, ignoreCase = true) }
-            ?: configuredBackup.takeIf { isDirectHlsUrl(it) }.orEmpty()
-          val res = ResolvedFranceTntStream(fastDirect, fallback, fastDirect)
-          resolvedCache[key] = CachedEntry(res, System.currentTimeMillis())
-          AppLogger.log("Resolved $key fast CDN -> $fastDirect")
-          return@withContext res
-        }
-      }
-
-      // Parallel resolution: ARTE player config API + Dailymotion live API + official pages + iptv-org fr.m3u
-      val dynamicCandidates = LinkedHashSet<String>()
-      coroutineScope {
-        val arteJob = async {
-          if (key != KEY_ARTE_FR) return@async emptyList()
-          val json = fetchTextUrl(ARTE_FR_PLAYER_CONFIG_API, probeClient, "https://www.arte.tv/")
-            ?: return@async emptyList()
-          extractArteLiveHlsFromConfigJson(json)
-        }
-        val dmJob = async {
-          val dmFound = LinkedHashSet<String>()
-          val dynamicIds = LinkedHashSet<String>()
-          spec?.dailymotionProfiles?.forEach { profile ->
-            val liveJson =
-              fetchTextUrl(
-                url = "https://api.dailymotion.com/user/$profile/videos?live_onair=true&fields=id",
-                client = probeClient,
-                referer = "https://www.dailymotion.com/",
-              )
-            if (!liveJson.isNullOrBlank()) {
-              extractDailymotionLiveIdsFromJson(liveJson).forEach { dynamicIds.add(it) }
+      suspend fun collectOfficialDynamic(includePages: Boolean): List<String> =
+        coroutineScope {
+          val arteJob = async {
+            if (key != KEY_ARTE_FR) return@async emptyList()
+            val json = fetchTextUrl(ARTE_FR_PLAYER_CONFIG_API, probeClient, "https://www.arte.tv/")
+              ?: return@async emptyList()
+            extractArteLiveHlsFromConfigJson(json)
+          }
+          val dmJob = async {
+            val dmFound = LinkedHashSet<String>()
+            val dynamicIds = LinkedHashSet<String>()
+            spec?.dailymotionProfiles?.forEach { profile ->
+              val liveJson =
+                fetchTextUrl(
+                  url = "https://api.dailymotion.com/user/$profile/videos?live_onair=true&fields=id",
+                  client = probeClient,
+                  referer = "https://www.dailymotion.com/",
+                )
+              if (!liveJson.isNullOrBlank()) {
+                extractDailymotionLiveIdsFromJson(liveJson).forEach { dynamicIds.add(it) }
+              }
             }
-          }
-          spec?.dailymotionIds?.forEach { dynamicIds.add(it) }
-          dynamicIds.take(3).forEach { dmId ->
-            resolveDailymotionHls(dmId, probeClient, referer).forEach { dmFound.add(it) }
-          }
-          dmFound.toList()
-        }
-        val pageJob = async {
-          val pageFound = LinkedHashSet<String>()
-          for (pageUrl in spec?.pageUrls.orEmpty()) {
-            val html = fetchTextUrl(pageUrl, probeClient, referer) ?: continue
-            val hints = extractPageHints(html)
-            hints.directM3u8s
-              .filter { isAllowedCandidateForKey(key, it) }
-              .forEach { pageFound.add(it) }
-            hints.dailymotionIds.forEach { dmId ->
-              resolveDailymotionHls(dmId, probeClient, pageUrl).forEach { pageFound.add(it) }
+            spec?.dailymotionIds?.forEach { dynamicIds.add(it) }
+            dynamicIds.take(3).forEach { dmId ->
+              resolveDailymotionHls(dmId, probeClient, referer).forEach { dmFound.add(it) }
             }
-            if (pageFound.isNotEmpty()) break
+            dmFound.toList()
           }
-          pageFound.toList()
-        }
-        val m3uJob = async {
-          withTimeoutOrNull(3_500L) {
-            fetchFrM3uCached(probeClient, forceRefresh)[key].orEmpty()
-          }.orEmpty()
+          val pageJob = async {
+            if (!includePages) return@async emptyList()
+            val pageFound = LinkedHashSet<String>()
+            for (pageUrl in spec?.pageUrls.orEmpty()) {
+              val html = fetchTextUrl(pageUrl, probeClient, referer) ?: continue
+              val hints = extractPageHints(html)
+              hints.directM3u8s
+                .filter { isAllowedCandidateForKey(key, it) }
+                .forEach { pageFound.add(it) }
+              hints.dailymotionIds.forEach { dmId ->
+                resolveDailymotionHls(dmId, probeClient, pageUrl).forEach { pageFound.add(it) }
+              }
+              if (pageFound.isNotEmpty()) break
+            }
+            pageFound.toList()
+          }
+          val collected = LinkedHashSet<String>()
+          withTimeoutOrNull(if (prefs.hasAnyActiveProxy) 5_000L else 3_600L) {
+            arteJob.await().forEach { if (isAllowedCandidateForKey(key, it)) collected.add(it) }
+            dmJob.await().forEach { if (isAllowedCandidateForKey(key, it)) collected.add(it) }
+            pageJob.await().forEach { if (isAllowedCandidateForKey(key, it)) collected.add(it) }
+          }
+          collected.toList()
         }
 
-        withTimeoutOrNull(4_500L) {
-          arteJob.await().forEach { if (isAllowedCandidateForKey(key, it)) dynamicCandidates.add(it) }
-          dmJob.await().forEach { if (isAllowedCandidateForKey(key, it)) dynamicCandidates.add(it) }
-          pageJob.await().forEach { if (isAllowedCandidateForKey(key, it)) dynamicCandidates.add(it) }
-          m3uJob.await().forEach { if (isAllowedCandidateForKey(key, it)) dynamicCandidates.add(it) }
-        }
-      }
-
-      val allCandidates = (dynamicCandidates + candidates).filter { isAllowedCandidateForKey(key, it) }.distinct()
-      val winner = probeFastestParallel(allCandidates, probeClient, referer, timeoutMs = 2_800L)
-      if (winner != null) {
+      fun cacheAndRememberWinner(winner: String, pool: List<String>): ResolvedFranceTntStream {
         val fallback =
-          allCandidates.firstOrNull { !it.equals(winner, ignoreCase = true) }
-            ?: configuredBackup.takeIf { isDirectHlsUrl(it) }.orEmpty()
+          pool.firstOrNull { !it.equals(winner, ignoreCase = true) && isDirectHlsUrl(it) }.orEmpty()
         val res = ResolvedFranceTntStream(winner, fallback, winner)
-        resolvedCache[key] = CachedEntry(res, System.currentTimeMillis())
-        AppLogger.log("Resolved $key official/TNT stream -> $winner")
-        return@withContext res
+        resolvedCache[sKey] = CachedEntry(res, System.currentTimeMillis())
+        rememberWorkingUrl(key, winner, prefs)
+        AppLogger.log("Resolved $key [${priority.key}/${proxyScopeFor(prefs)}] -> $winner")
+        return res
       }
 
+      val (paraTvMap, otherMap) =
+        withTimeoutOrNull(4_200L) {
+          fetchFrM3uByTierCached(probeClient, forceRefresh = forceRefresh)
+        } ?: (cachedParaTvM3u to cachedOtherM3u)
+
+      val paraTvCandidates =
+        (paraTvMap[key].orEmpty() + staticParaTv + configuredCandidates.filter { isParaTvUrl(it) })
+          .filter { isAllowedCandidateForKey(key, it) }
+          .distinct()
+      val otherCandidates =
+        otherMap[key].orEmpty()
+          .filter { isAllowedCandidateForKey(key, it) }
+          .distinct()
+
+      when (priority) {
+        FranceTntSourcePriority.PARATV_FIRST -> {
+          val paraWinner =
+            probeFirstWorkingFast(paraTvCandidates, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (paraWinner != null) {
+            return@withContext cacheAndRememberWinner(
+              paraWinner,
+              paraTvCandidates + staticOfficial + otherCandidates,
+            )
+          }
+          val officialCandidates =
+            (staticOfficial + collectOfficialDynamic(includePages = true) +
+              configuredCandidates.filterNot { isParaTvUrl(it) })
+              .filter { isAllowedCandidateForKey(key, it) }
+              .distinct()
+          val secondaryPool =
+            (officialCandidates + otherCandidates).filter { isAllowedCandidateForKey(key, it) }.distinct()
+          val fallbackWinner =
+            probeFirstWorkingFast(secondaryPool, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (fallbackWinner != null) {
+            return@withContext cacheAndRememberWinner(fallbackWinner, secondaryPool + paraTvCandidates)
+          }
+        }
+
+        FranceTntSourcePriority.OFFICIAL_FIRST -> {
+          val officialCandidates =
+            (staticOfficial + collectOfficialDynamic(includePages = true) +
+              configuredCandidates.filterNot { isParaTvUrl(it) })
+              .filter { isAllowedCandidateForKey(key, it) }
+              .distinct()
+          val officialWinner =
+            probeFirstWorkingFast(officialCandidates, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (officialWinner != null) {
+            return@withContext cacheAndRememberWinner(
+              officialWinner,
+              officialCandidates + paraTvCandidates + otherCandidates,
+            )
+          }
+          val secondaryPool = (paraTvCandidates + otherCandidates).distinct()
+          val secondaryWinner =
+            probeFirstWorkingFast(secondaryPool, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (secondaryWinner != null) {
+            return@withContext cacheAndRememberWinner(secondaryWinner, secondaryPool + officialCandidates)
+          }
+        }
+
+        FranceTntSourcePriority.OTHER_FIRST -> {
+          val otherWinner =
+            probeFirstWorkingFast(otherCandidates, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (otherWinner != null) {
+            return@withContext cacheAndRememberWinner(
+              otherWinner,
+              otherCandidates + paraTvCandidates + staticOfficial,
+            )
+          }
+          val officialCandidates =
+            (staticOfficial + collectOfficialDynamic(includePages = true)).distinct()
+          val secondaryPool = (paraTvCandidates + officialCandidates + configuredCandidates).distinct()
+          val secondaryWinner =
+            probeFirstWorkingFast(secondaryPool, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (secondaryWinner != null) {
+            return@withContext cacheAndRememberWinner(secondaryWinner, secondaryPool + otherCandidates)
+          }
+        }
+
+        FranceTntSourcePriority.AUTO -> {
+          val fastOfficial =
+            (staticOfficial + collectOfficialDynamic(includePages = false)).distinct()
+          val wave1Pool =
+            orderCandidatesByPriority(
+              priority = FranceTntSourcePriority.AUTO,
+              configuredUrls = configuredCandidates,
+              paraTvUrls = paraTvCandidates,
+              officialUrls = fastOfficial,
+              otherUrls = otherCandidates,
+            )
+          val wave1Winner =
+            probeFirstWorkingFast(wave1Pool, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (wave1Winner != null) {
+            return@withContext cacheAndRememberWinner(wave1Winner, wave1Pool)
+          }
+          val pageOfficial =
+            collectOfficialDynamic(includePages = true).filterNot { it in wave1Pool }
+          if (pageOfficial.isNotEmpty()) {
+            val wave2Winner =
+              probeFirstWorkingFast(pageOfficial, probeClient, referer, timeoutMs = probeTimeoutMs)
+            if (wave2Winner != null) {
+              return@withContext cacheAndRememberWinner(wave2Winner, pageOfficial + wave1Pool)
+            }
+          }
+        }
+      }
+
+      val allStaticOrdered =
+        orderCandidatesByPriority(
+          priority = priority,
+          configuredUrls = configuredCandidates,
+          paraTvUrls = paraTvCandidates,
+          officialUrls = staticOfficial,
+          otherUrls = otherCandidates,
+        )
       val fallbackBest =
-        allCandidates.firstOrNull { isDirectHlsUrl(it) }
-          ?: spec?.staticCandidates?.firstOrNull { isDirectHlsUrl(it) }
+        allStaticOrdered.firstOrNull { isDirectHlsUrl(it) }
           ?: configuredPrimary
       val safeBackup =
-        allCandidates.firstOrNull { isDirectHlsUrl(it) && !it.equals(fallbackBest, ignoreCase = true) }
-          ?: configuredBackup.takeIf { isDirectHlsUrl(it) }.orEmpty()
+        allStaticOrdered.firstOrNull { isDirectHlsUrl(it) && !it.equals(fallbackBest, ignoreCase = true) }
+          .orEmpty()
       ResolvedFranceTntStream(fallbackBest, safeBackup)
     }
 
@@ -933,13 +1215,17 @@ object FranceTntStreamResolver {
     currentChannels: List<Channel>,
   ): Map<String, String> =
     withContext(Dispatchers.IO) {
+      val prefs = NetworkRuntimeConfig.get()
+      val priority = prefs.franceTntSourcePriority
       val probeClient =
         client.newBuilder()
           .connectTimeout(4, TimeUnit.SECONDS)
           .readTimeout(6, TimeUnit.SECONDS)
           .build()
 
-      val frM3u = withTimeoutOrNull(5_000L) { fetchFrM3uCached(probeClient, forceRefresh = true) }.orEmpty()
+      val (paraTvM3u, otherM3u) =
+        withTimeoutOrNull(5_000L) { fetchFrM3uByTierCached(probeClient, forceRefresh = true) }
+          ?: (cachedParaTvM3u to cachedOtherM3u)
       val targetChannels = currentChannels.mapNotNull { ch -> canonicalKeyFor(ch)?.let { it to ch } }.toMap()
 
       coroutineScope {
@@ -947,30 +1233,48 @@ object FranceTntStreamResolver {
           async {
             try {
               val spec = SPECS[key] ?: return@async null
-              val candidates = LinkedHashSet<String>()
+              val configured = listOf(ch.streamUrl, ch.backupStreamUrl).filter { isAllowedCandidateForKey(key, it) }
+              val paraTvUrls =
+                (paraTvM3u[key].orEmpty() + spec.staticCandidates.filter { isParaTvUrl(it) })
+                  .filter { isAllowedCandidateForKey(key, it) }
+              val officialUrls = LinkedHashSet<String>()
+              spec.staticCandidates.filterNot { isParaTvUrl(it) }.forEach {
+                if (isAllowedCandidateForKey(key, it)) officialUrls.add(it)
+              }
               if (key == KEY_ARTE_FR) {
                 val arteJson = fetchTextUrl(ARTE_FR_PLAYER_CONFIG_API, probeClient, "https://www.arte.tv/")
                 if (!arteJson.isNullOrBlank()) {
-                  extractArteLiveHlsFromConfigJson(arteJson).forEach { candidates.add(it) }
+                  extractArteLiveHlsFromConfigJson(arteJson)
+                    .filter { isAllowedCandidateForKey(key, it) }
+                    .forEach { officialUrls.add(it) }
                 }
               }
-              if (isAllowedCandidateForKey(key, ch.streamUrl)) {
-                candidates.add(ch.streamUrl)
-              }
-              spec.staticCandidates.filter { isAllowedCandidateForKey(key, it) }.forEach { candidates.add(it) }
-              frM3u[key]?.filter { isAllowedCandidateForKey(key, it) }?.forEach { candidates.add(it) }
-              if (candidates.isEmpty()) {
-                spec.dailymotionIds.forEach { dmId ->
-                  resolveDailymotionHls(dmId, probeClient, spec.referer).forEach { candidates.add(it) }
-                }
-              }
-              val winner = probeFastestParallel(candidates.toList(), probeClient, spec.referer, timeoutMs = 2_500L)
+              val otherUrls = otherM3u[key].orEmpty().filter { isAllowedCandidateForKey(key, it) }
+              val orderedCandidates =
+                orderCandidatesByPriority(
+                  priority = priority,
+                  configuredUrls = configured,
+                  paraTvUrls = paraTvUrls,
+                  officialUrls = officialUrls.toList(),
+                  otherUrls = otherUrls,
+                )
+              val winner =
+                probeFirstWorkingFast(
+                  candidates = orderedCandidates,
+                  client = probeClient,
+                  referer = spec.referer,
+                  timeoutMs = if (prefs.hasAnyActiveProxy) 3_500L else 2_500L,
+                )
               if (winner != null) {
-                resolvedCache[key] =
+                val sKey = scopedKey(key, prefs)
+                val backup =
+                  orderedCandidates.firstOrNull { !it.equals(winner, ignoreCase = true) }.orEmpty()
+                resolvedCache[sKey] =
                   CachedEntry(
-                    ResolvedFranceTntStream(winner, ch.backupStreamUrl, winner),
+                    ResolvedFranceTntStream(winner, backup, winner),
                     System.currentTimeMillis(),
                   )
+                rememberWorkingUrl(key, winner, prefs)
                 key to winner
               } else {
                 null
@@ -999,21 +1303,36 @@ object FranceTntStreamResolver {
     }
   }
 
-  private suspend fun probeFastestParallel(
+  /**
+   * Races up to 8 candidate HLS playlists in parallel and resolves IMMEDIATELY as soon as the
+   * first live playlist responds with HTTP 2xx + valid #EXTM3U (cancelling slow/dead remaining probes).
+   */
+  private suspend fun probeFirstWorkingFast(
     candidates: List<String>,
     client: OkHttpClient,
     referer: String,
     timeoutMs: Long,
   ): String? {
-    val clean = candidates.filter { isDirectHlsUrl(it) }.distinct()
+    val clean = candidates.filter { isDirectHlsUrl(it) }.distinct().take(8)
     if (clean.isEmpty()) return null
     return withTimeoutOrNull(timeoutMs) {
+      val firstWinner = CompletableDeferred<String?>()
+      val remaining = AtomicInteger(clean.size)
       coroutineScope {
-        clean.take(6).mapIndexed { index, url ->
-          async {
-            if (probeM3u8Quick(url, client, referer)) index to url else null
+        val jobs =
+          clean.map { url ->
+            async {
+              val ok = probeM3u8Quick(url, client, referer)
+              if (ok) {
+                firstWinner.complete(url)
+              } else if (remaining.decrementAndGet() == 0 && !firstWinner.isCompleted) {
+                firstWinner.complete(null)
+              }
+            }
           }
-        }.awaitAll().filterNotNull().minByOrNull { it.first }?.second
+        val winner = firstWinner.await()
+        jobs.forEach { it.cancel() }
+        winner
       }
     }
   }
@@ -1096,31 +1415,52 @@ object FranceTntStreamResolver {
     return NewsStreamResolver.extractDailymotionHlsFromMetadataJson(metaJson)
   }
 
-  private fun fetchFrM3uCached(
+  private suspend fun fetchFrM3uByTierCached(
     client: OkHttpClient,
     forceRefresh: Boolean = false,
-  ): Map<String, List<String>> {
-    val now = System.currentTimeMillis()
-    if (!forceRefresh && cachedFrM3u.isNotEmpty() && now - cachedFrM3uAtMs <= M3U_CACHE_TTL_MS) {
-      return cachedFrM3u
-    }
-    val combined = mutableMapOf<String, LinkedHashSet<String>>()
-    for (m3uUrl in listOf(PARATV_MAIN_M3U_URL, PARATV_RMC_BFM_M3U_URL, IPTV_ORG_FR_M3U_URL, IPTV_ORG_FRA_M3U_URL)) {
-      val referer =
-        if (m3uUrl.contains("github", ignoreCase = true)) "https://github.com/"
-        else "https://iptv-org.github.io/"
-      val body = fetchTextUrl(m3uUrl, client, referer = referer) ?: continue
-      parseFranceUpdatesFromM3u(body).forEach { (k, urls) ->
-        combined.getOrPut(k) { LinkedHashSet() }.addAll(urls)
+  ): Pair<Map<String, List<String>>, Map<String, List<String>>> =
+    coroutineScope {
+      val now = System.currentTimeMillis()
+      if (!forceRefresh &&
+        (cachedParaTvM3u.isNotEmpty() || cachedOtherM3u.isNotEmpty()) &&
+        now - cachedFrM3uAtMs <= M3U_CACHE_TTL_MS
+      ) {
+        return@coroutineScope cachedParaTvM3u to cachedOtherM3u
       }
+
+      suspend fun fetchPool(urls: List<String>): Map<String, List<String>> {
+        val parsedList =
+          urls.map { m3uUrl ->
+            async(Dispatchers.IO) {
+              val referer =
+                if (m3uUrl.contains("github", ignoreCase = true)) "https://github.com/"
+                else "https://iptv-org.github.io/"
+              val body = fetchTextUrl(m3uUrl, client, referer = referer) ?: return@async emptyMap()
+              parseFranceUpdatesFromM3u(body)
+            }
+          }.awaitAll()
+        val combined = mutableMapOf<String, LinkedHashSet<String>>()
+        parsedList.forEach { parsed ->
+          parsed.forEach { (k, items) ->
+            combined.getOrPut(k) { LinkedHashSet() }.addAll(items)
+          }
+        }
+        return combined.mapValues { (_, set) -> set.toList() }
+      }
+
+      val paraJob = async { fetchPool(PARATV_M3U_SOURCES) }
+      val otherJob = async { fetchPool(OTHER_M3U_SOURCES) }
+      val paraRes = paraJob.await()
+      val otherRes = otherJob.await()
+
+      if (paraRes.isNotEmpty() || otherRes.isNotEmpty()) {
+        if (paraRes.isNotEmpty()) cachedParaTvM3u = paraRes
+        if (otherRes.isNotEmpty()) cachedOtherM3u = otherRes
+        cachedFrM3uAtMs = now
+        AppLogger.log("France TNT M3U synced paraTv=${paraRes.keys.size} other=${otherRes.keys.size}")
+      }
+      cachedParaTvM3u to cachedOtherM3u
     }
-    if (combined.isNotEmpty()) {
-      cachedFrM3u = combined.mapValues { (_, set) -> set.toList() }
-      cachedFrM3uAtMs = now
-      AppLogger.log("France TNT M3U synced keys=${cachedFrM3u.keys}")
-    }
-    return cachedFrM3u
-  }
 
   private fun fetchTextUrl(url: String, client: OkHttpClient, referer: String): String? {
     return try {

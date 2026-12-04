@@ -21,6 +21,7 @@ import com.example.model.StreamTelemetry
 import com.example.model.VideoQualityOption
 import com.example.network.DohProvider
 import com.example.network.DynamicDohDns
+import com.example.network.FranceTntSourcePriority
 import com.example.network.NetworkPreferences
 import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
@@ -417,22 +418,21 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     ) {
       return
     }
+    if (channelId.startsWith("fr_", ignoreCase = true)) {
+      return
+    }
     viewModelScope.launch(Dispatchers.IO) {
       val hasManualOverride = repository.getChannelOverrides().containsKey(channelId)
       if (hasManualOverride) return@launch
       val matchingChannel = _uiState.value.channels.firstOrNull { it.id == channelId }
       val canonicalPartnerKey = matchingChannel?.let { com.example.player.MoroccanPartnerResolver.canonicalKeyFor(it) }
       val canonicalNewsKey = matchingChannel?.let { com.example.player.NewsStreamResolver.canonicalKeyFor(it) }
-      val canonicalFranceKey = matchingChannel?.let { com.example.player.FranceTntStreamResolver.canonicalKeyFor(it) }
       repository.saveDiscoveredSnrtUrl(channelId, clean)
       if (!canonicalPartnerKey.isNullOrBlank() && canonicalPartnerKey != channelId) {
         repository.saveDiscoveredSnrtUrl(canonicalPartnerKey, clean)
       }
       if (!canonicalNewsKey.isNullOrBlank() && canonicalNewsKey != channelId) {
         repository.saveDiscoveredSnrtUrl(canonicalNewsKey, clean)
-      }
-      if (!canonicalFranceKey.isNullOrBlank() && canonicalFranceKey != channelId) {
-        repository.saveDiscoveredSnrtUrl(canonicalFranceKey, clean)
       }
       _uiState.update { st ->
         val updated =
@@ -555,8 +555,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       showSafeToast(strings.toastInvalidProxy)
       return false
     }
+    val prev = _uiState.value.networkPreferences
     val updated =
-      NetworkPreferences(
+      prev.copy(
         dohProvider = dohProvider,
         hlsProxyUrl = cleanHlsProxy,
         proxyFranceTntOnly = proxyFranceTntOnly,
@@ -576,6 +577,41 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       playerManager.retryCurrent()
     }
     return true
+  }
+
+  fun updateFranceSourcePreferences(
+    priority: FranceTntSourcePriority,
+    rememberWorkingStreams: Boolean,
+  ) {
+    val prev = _uiState.value.networkPreferences
+    val priorityChanged = prev.franceTntSourcePriority != priority
+    val updated =
+      prev.copy(
+        franceTntSourcePriority = priority,
+        rememberWorkingFranceStreams = rememberWorkingStreams,
+      )
+    repository.saveNetworkPreferences(updated)
+    FranceTntStreamResolver.clearAllCache()
+    if (priorityChanged) {
+      repository.clearRememberedFranceUrls()
+    }
+    _uiState.update { it.copy(networkPreferences = updated) }
+    val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+    showSafeToast(strings.toastNetworkSaved)
+
+    val activeChannel = _uiState.value.currentChannel
+    val isFrenchTnt =
+      activeChannel != null && FranceTntStreamResolver.needsDynamicResolution(activeChannel)
+    if (priorityChanged && (isFrenchTnt || _uiState.value.playbackStatus is PlaybackStatus.Error)) {
+      playerManager.retryCurrent()
+    }
+  }
+
+  fun clearRememberedFranceLinks() {
+    repository.clearRememberedFranceUrls()
+    FranceTntStreamResolver.clearAllCache()
+    val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+    showSafeToast(strings.toastRememberedLinksCleared)
   }
 
   fun clearHlsProxy() {

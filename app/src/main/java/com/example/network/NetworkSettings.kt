@@ -77,6 +77,20 @@ enum class NetworkProxyMode(
   }
 }
 
+enum class FranceTntSourcePriority(
+  val key: String,
+) {
+  AUTO("auto"),
+  PARATV_FIRST("paratv_first"),
+  OFFICIAL_FIRST("official_first"),
+  OTHER_FIRST("other_first");
+
+  companion object {
+    fun fromKey(raw: String?): FranceTntSourcePriority =
+      entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+  }
+}
+
 data class NetworkPreferences(
   val dohProvider: DohProvider = DohProvider.SYSTEM,
   val hlsProxyUrl: String = "",
@@ -84,12 +98,17 @@ data class NetworkPreferences(
   val networkProxyMode: NetworkProxyMode = NetworkProxyMode.NONE,
   val networkProxyHost: String = "",
   val networkProxyPort: Int = 8080,
+  val franceTntSourcePriority: FranceTntSourcePriority = FranceTntSourcePriority.AUTO,
+  val rememberWorkingFranceStreams: Boolean = true,
 ) {
   val hasActiveLocalProxy: Boolean
     get() =
       networkProxyMode != NetworkProxyMode.NONE &&
         networkProxyHost.isNotBlank() &&
         networkProxyPort in 1..65535
+
+  val hasAnyActiveProxy: Boolean
+    get() = hasActiveLocalProxy || (hlsProxyUrl.isNotBlank() && NetworkRuntimeConfig.isValidProxyTemplate(hlsProxyUrl))
 }
 
 object NetworkRuntimeConfig {

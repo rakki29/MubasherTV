@@ -378,6 +378,10 @@ fun MubasherPlayerScreen(
         onUpdateNetworkPreferences = { doh, hlsProxy, frOnly, proxyMode, proxyHost, proxyPort ->
           viewModel.updateNetworkPreferences(doh, hlsProxy, frOnly, proxyMode, proxyHost, proxyPort)
         },
+        onUpdateFranceSourcePreferences = { priority, rememberWorking ->
+          viewModel.updateFranceSourcePreferences(priority, rememberWorking)
+        },
+        onClearRememberedFranceLinks = { viewModel.clearRememberedFranceLinks() },
         onClearHlsProxy = { viewModel.clearHlsProxy() },
         onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
         onUpdateOkAction = { action -> viewModel.updateOkAction(action) },
