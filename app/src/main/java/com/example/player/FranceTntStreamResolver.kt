@@ -2,6 +2,7 @@ package com.example.player
 
 import com.example.config.AppConstants
 import com.example.model.Channel
+import com.example.network.ChannelSourceOverride
 import com.example.network.FranceTntSourcePriority
 import com.example.network.NetworkPreferences
 import com.example.network.NetworkRuntimeConfig
@@ -30,8 +31,8 @@ data class ResolvedFranceTntStream(
 
 /**
  * Dynamic HLS stream resolver & background updater for free-to-air French TNT & public channels
- * whose international/public streams resolve via official broadcaster APIs (ARTE config API,
- * France 24 FR, ftven mondial, Canal+, TV5Monde, Dailymotion live_onair API, and iptv-org fr.m3u).
+ * whose streams resolve via official broadcaster APIs (ARTE config API, France 24 FR, ftven mondial,
+ * Canal+, TV5Monde, Redge CDN, ParaTV, Dailymotion live_onair API, and iptv-org/Free-TV playlists).
  */
 object FranceTntStreamResolver {
   const val KEY_FRANCE24_FR = "fr_france24"
@@ -41,8 +42,6 @@ object FranceTntStreamResolver {
   const val KEY_FRANCEINFO = "fr_franceinfo"
   const val KEY_BFMTV = "fr_bfmtv"
   const val KEY_CNEWS = "fr_cnews"
-  const val KEY_LCP = "fr_lcp"
-  const val KEY_PUBLIC_SENAT = "fr_publicsenat"
   const val KEY_EURONEWS_FR = "fr_euronews"
   const val KEY_BFM_BUSINESS = "fr_bfmbusiness"
   const val KEY_KTO = "fr_kto"
@@ -63,15 +62,19 @@ object FranceTntStreamResolver {
   const val KEY_RMC_DECOUVERTE = "fr_rmcdecouverte"
   const val KEY_CSTAR = "fr_cstar"
 
+  val TF1_GROUP_KEYS = listOf(KEY_TF1, KEY_TMC, KEY_TFX, KEY_LCI)
+  val M6_GROUP_KEYS = listOf(KEY_M6, KEY_W9, KEY_6TER, KEY_GULLI)
+
   const val CANONICAL_FRANCE24_FR_PRIMARY =
     "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8"
   const val CANONICAL_FRANCE24_FR_BACKUP =
     "https://cdn.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8"
 
-  const val CANONICAL_ARTE_FR_PRIMARY =
-    "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8"
+  const val CANONICAL_ARTE_FR_REDGE =
+    "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/arte_fr/live.livx/playlist.m3u8"
+  const val CANONICAL_ARTE_FR_PRIMARY = CANONICAL_ARTE_FR_REDGE
   const val CANONICAL_ARTE_FR_BACKUP =
-    "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master.m3u8"
+    "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8"
   const val ARTE_FR_PLAYER_CONFIG_API = "https://api.arte.tv/api/player/v2/config/fr/LIVE"
 
   const val CANONICAL_TV5_FBS_PRIMARY =
@@ -90,10 +93,6 @@ object FranceTntStreamResolver {
     "https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE\$BFM_TV/index.m3u8"
   const val CANONICAL_CNEWS_PRIMARY =
     "https://hls-m010.live-lv3.canalplus-cdn.net/live/disk/cnews-clair-hd/ios-v3-hd-clair/cnews-clair-hd.m3u8"
-  const val CANONICAL_LCP_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lcp/lcp-dm.m3u8"
-  const val CANONICAL_PUBLIC_SENAT_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/publicsenat/publicsenat-dm.m3u8"
   const val CANONICAL_EURONEWS_FR_PRIMARY =
     "https://euronews.alteox.app/hls/fr_stream.m3u8"
   const val CANONICAL_BFM_BUSINESS_PRIMARY =
@@ -103,19 +102,21 @@ object FranceTntStreamResolver {
   const val CANONICAL_LEQUIPE_PRIMARY =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lequipe/lequipe-dm.m3u8"
   const val CANONICAL_FRANCE2_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8"
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8"
   const val CANONICAL_FRANCE3_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8"
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8"
   const val CANONICAL_FRANCE5_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8"
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8"
   const val CANONICAL_TF1_PRIMARY =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8"
-  const val CANONICAL_M6_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8"
+  const val CANONICAL_M6_REDGE =
+    "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/m6_fr/live.livx/playlist.m3u8"
+  const val CANONICAL_M6_PRIMARY = CANONICAL_M6_REDGE
   const val CANONICAL_FRANCE4_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8"
-  const val CANONICAL_W9_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8"
+    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8"
+  const val CANONICAL_W9_REDGE =
+    "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/w9_fr/live.livx/playlist.m3u8"
+  const val CANONICAL_W9_PRIMARY = CANONICAL_W9_REDGE
   const val CANONICAL_TMC_PRIMARY =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tmc.m3u8"
   const val CANONICAL_TFX_PRIMARY =
@@ -124,8 +125,9 @@ object FranceTntStreamResolver {
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/lci.m3u8"
   const val CANONICAL_GULLI_PRIMARY =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/gulli.m3u8"
-  const val CANONICAL_6TER_PRIMARY =
-    "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8"
+  const val CANONICAL_6TER_REDGE =
+    "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/6ter_fr/live.livx/playlist.m3u8"
+  const val CANONICAL_6TER_PRIMARY = CANONICAL_6TER_REDGE
   const val CANONICAL_RMC_STORY_PRIMARY =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcstory.m3u8"
   const val CANONICAL_RMC_DECOUVERTE_PRIMARY =
@@ -185,8 +187,9 @@ object FranceTntStreamResolver {
         dailymotionProfiles = listOf("ARTE"),
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
-          CANONICAL_ARTE_FR_PRIMARY,
+          CANONICAL_ARTE_FR_REDGE,
           CANONICAL_ARTE_FR_BACKUP,
+          "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master.m3u8",
           "https://artesimulcast.akamaized.net/hls/live/2031003-b/artelive_fr/master_v720.m3u8",
           "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8",
           "https://artelive-fr.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8",
@@ -246,24 +249,6 @@ object FranceTntStreamResolver {
         isFastStaticCdn = false,
       ),
       ChannelSpec(
-        key = KEY_LCP,
-        pageUrls = listOf("https://lcp.fr/", "https://lcp.fr/direct"),
-        dailymotionProfiles = listOf("LCP"),
-        dailymotionIds = listOf("x7b2p4f", "x8v4d9v"),
-        staticCandidates = listOf(CANONICAL_LCP_PRIMARY),
-        referer = "https://lcp.fr/",
-        isFastStaticCdn = false,
-      ),
-      ChannelSpec(
-        key = KEY_PUBLIC_SENAT,
-        pageUrls = listOf("https://www.publicsenat.fr/direct", "https://www.publicsenat.fr/"),
-        dailymotionProfiles = listOf("publicsenat"),
-        dailymotionIds = listOf("x82599a", "x8a0h1p"),
-        staticCandidates = listOf(CANONICAL_PUBLIC_SENAT_PRIMARY),
-        referer = "https://www.publicsenat.fr/",
-        isFastStaticCdn = false,
-      ),
-      ChannelSpec(
         key = KEY_EURONEWS_FR,
         pageUrls = listOf("https://fr.euronews.com/live"),
         dailymotionProfiles = emptyList(),
@@ -309,7 +294,7 @@ object FranceTntStreamResolver {
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
           CANONICAL_FRANCE2_PRIMARY,
-          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8",
         ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
@@ -321,7 +306,7 @@ object FranceTntStreamResolver {
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
           CANONICAL_FRANCE3_PRIMARY,
-          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8",
         ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
@@ -333,7 +318,7 @@ object FranceTntStreamResolver {
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
           CANONICAL_FRANCE5_PRIMARY,
-          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8",
         ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
@@ -357,7 +342,8 @@ object FranceTntStreamResolver {
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
-          CANONICAL_M6_PRIMARY,
+          CANONICAL_M6_REDGE,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8",
           "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/m6.m3u8",
         ),
         referer = "https://www.m6.fr/",
@@ -370,7 +356,7 @@ object FranceTntStreamResolver {
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
           CANONICAL_FRANCE4_PRIMARY,
-          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8",
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8",
         ),
         referer = "https://www.france.tv/",
         isFastStaticCdn = false,
@@ -381,7 +367,8 @@ object FranceTntStreamResolver {
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
-          CANONICAL_W9_PRIMARY,
+          CANONICAL_W9_REDGE,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8",
           "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/w9.m3u8",
         ),
         referer = "https://www.m6.fr/",
@@ -444,7 +431,8 @@ object FranceTntStreamResolver {
         dailymotionProfiles = emptyList(),
         dailymotionIds = emptyList(),
         staticCandidates = listOf(
-          CANONICAL_6TER_PRIMARY,
+          CANONICAL_6TER_REDGE,
+          "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8",
           "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/6ter.m3u8",
         ),
         referer = "https://www.m6.fr/",
@@ -542,10 +530,6 @@ object FranceTntStreamResolver {
         KEY_BFMTV
       id.contains("cnews") || epg.startsWith("cnews.") || url.contains("cnews") || nameEn == "cnews" ->
         KEY_CNEWS
-      id.contains("lcp") || epg.startsWith("lcp.") || url.contains("lcp.fr") || url.contains("/lcp/") || nameEn.startsWith("lcp") ->
-        KEY_LCP
-      id.contains("publicsenat") || epg.contains("publicsenat") || url.contains("publicsenat") || nameEn.contains("public sénat") ->
-        KEY_PUBLIC_SENAT
       id.contains("kto") || epg.startsWith("ktotv.") || url.contains("live-kto") || nameEn == "kto" || nameEn.startsWith("kto ") ->
         KEY_KTO
       id.contains("lequipe") || epg.contains("lequipe") || url.contains("lequipe") || url.contains("x2lefik") || nameEn.contains("l'équipe") || nameEn.contains("lequipe") ->
@@ -878,10 +862,6 @@ object FranceTntStreamResolver {
         KEY_BFMTV
       normId.startsWith("cnews") || normName == "cnews" || normName == "c news" ->
         KEY_CNEWS
-      normId.startsWith("lcp.") || normName == "lcp" || normName.startsWith("lcp ") ->
-        KEY_LCP
-      normId.startsWith("publicsenat") || normName.contains("public sénat") || normName.contains("public senat") ->
-        KEY_PUBLIC_SENAT
       normId.startsWith("kto") || normUrl.contains("live-kto") || normName == "kto" || normName == "kto tv" ->
         KEY_KTO
       normId.startsWith("lequipe") || normUrl.contains("lequipe") || normName == "l'équipe" || normName == "la chaine l'equipe" || normName == "la chaîne l'équipe" || normName == "lequipe" ->
@@ -925,23 +905,70 @@ object FranceTntStreamResolver {
   private fun isParaTvUrl(url: String): Boolean =
     url.contains("Paradise-91/ParaTV", ignoreCase = true)
 
+  internal fun isRedgeUrl(url: String): Boolean =
+    url.contains("cdn-redge.media", ignoreCase = true)
+
+  private fun matchesChannelOverrideTier(url: String, overrideMode: ChannelSourceOverride): Boolean =
+    when (overrideMode) {
+      ChannelSourceOverride.OFF,
+      ChannelSourceOverride.AUTO -> true
+      ChannelSourceOverride.PARATV -> isParaTvUrl(url)
+      ChannelSourceOverride.REDGE -> isRedgeUrl(url)
+      ChannelSourceOverride.OFFICIAL -> !isParaTvUrl(url) && !isRedgeUrl(url)
+    }
+
+  internal fun effectivePriorityForChannel(
+    key: String,
+    prefs: NetworkPreferences = NetworkRuntimeConfig.get(),
+  ): FranceTntSourcePriority =
+    when (prefs.overrideForChannel(key)) {
+      ChannelSourceOverride.OFF -> prefs.franceTntSourcePriority
+      ChannelSourceOverride.AUTO -> FranceTntSourcePriority.AUTO
+      ChannelSourceOverride.PARATV -> FranceTntSourcePriority.PARATV_FIRST
+      ChannelSourceOverride.REDGE -> FranceTntSourcePriority.REDGE_FIRST
+      ChannelSourceOverride.OFFICIAL -> FranceTntSourcePriority.OFFICIAL_FIRST
+    }
+
   internal fun orderCandidatesByPriority(
     priority: FranceTntSourcePriority,
     configuredUrls: List<String>,
     paraTvUrls: List<String>,
     officialUrls: List<String>,
     otherUrls: List<String>,
+  ): List<String> =
+    orderCandidatesByPriority(
+      priority = priority,
+      configuredUrls = configuredUrls,
+      paraTvUrls = paraTvUrls,
+      redgeUrls = emptyList(),
+      officialUrls = officialUrls,
+      otherUrls = otherUrls,
+    )
+
+  internal fun orderCandidatesByPriority(
+    priority: FranceTntSourcePriority,
+    configuredUrls: List<String>,
+    paraTvUrls: List<String>,
+    redgeUrls: List<String>,
+    officialUrls: List<String>,
+    otherUrls: List<String>,
   ): List<String> {
     val ordered =
       when (priority) {
         FranceTntSourcePriority.AUTO ->
-          paraTvUrls + officialUrls + otherUrls + configuredUrls
+          if (redgeUrls.isNotEmpty()) {
+            redgeUrls + paraTvUrls + officialUrls + otherUrls + configuredUrls
+          } else {
+            paraTvUrls + officialUrls + otherUrls + configuredUrls
+          }
         FranceTntSourcePriority.PARATV_FIRST ->
-          paraTvUrls + configuredUrls + officialUrls + otherUrls
+          paraTvUrls + configuredUrls + redgeUrls + officialUrls + otherUrls
+        FranceTntSourcePriority.REDGE_FIRST ->
+          redgeUrls + paraTvUrls + officialUrls + otherUrls + configuredUrls
         FranceTntSourcePriority.OFFICIAL_FIRST ->
-          officialUrls + paraTvUrls + otherUrls + configuredUrls
+          officialUrls + redgeUrls + paraTvUrls + otherUrls + configuredUrls
         FranceTntSourcePriority.OTHER_FIRST ->
-          otherUrls + paraTvUrls + officialUrls + configuredUrls
+          otherUrls + redgeUrls + paraTvUrls + officialUrls + configuredUrls
       }
     return ordered.filter { isDirectHlsUrl(it) }.distinct()
   }
@@ -962,33 +989,40 @@ object FranceTntStreamResolver {
       }
 
       val prefs = NetworkRuntimeConfig.get()
-      val priority = prefs.franceTntSourcePriority
+      val channelOverride = prefs.overrideForChannel(key)
+      val priority = effectivePriorityForChannel(key, prefs)
       val sKey = scopedKey(key, prefs)
       val spec = SPECS[key]
       val referer = spec?.referer ?: "https://www.france24.com/"
-      val probeTimeoutMs = if (prefs.hasAnyActiveProxy) 4_200L else 2_600L
+      val probeTimeoutMs = if (prefs.hasAnyActiveProxy) 4_200L else 2_800L
 
       val configuredCandidates =
         listOf(configuredPrimary, configuredBackup).filter { isAllowedCandidateForKey(key, it) }
+      val staticRedge =
+        spec?.staticCandidates?.filter { isRedgeUrl(it) && isAllowedCandidateForKey(key, it) }.orEmpty()
       val staticParaTv =
         spec?.staticCandidates?.filter { isParaTvUrl(it) && isAllowedCandidateForKey(key, it) }.orEmpty()
       val staticOfficial =
-        spec?.staticCandidates?.filter { !isParaTvUrl(it) && isAllowedCandidateForKey(key, it) }.orEmpty()
+        spec?.staticCandidates?.filter { !isParaTvUrl(it) && !isRedgeUrl(it) && isAllowedCandidateForKey(key, it) }.orEmpty()
 
       if (!forceRefresh) {
         val cached = resolvedCache[sKey]
-        if (cached != null && System.currentTimeMillis() - cached.timestampMs <= RESOLVED_CACHE_TTL_MS) {
+        if (cached != null &&
+          System.currentTimeMillis() - cached.timestampMs <= RESOLVED_CACHE_TTL_MS &&
+          matchesChannelOverrideTier(cached.result.primaryUrl, channelOverride)
+        ) {
           return@withContext cached.result
         }
 
         if (prefs.rememberWorkingFranceStreams) {
           val remembered = getRememberedUrl(key, prefs)
-          if (!remembered.isNullOrBlank()) {
+          if (!remembered.isNullOrBlank() && matchesChannelOverrideTier(remembered, channelOverride)) {
             val allStatic =
               orderCandidatesByPriority(
                 priority = priority,
                 configuredUrls = configuredCandidates,
                 paraTvUrls = staticParaTv + cachedParaTvM3u[key].orEmpty(),
+                redgeUrls = staticRedge,
                 officialUrls = staticOfficial,
                 otherUrls = cachedOtherM3u[key].orEmpty(),
               )
@@ -1002,11 +1036,12 @@ object FranceTntStreamResolver {
         }
 
         if (spec?.isFastStaticCdn == true &&
+          channelOverride == ChannelSourceOverride.OFF &&
           priority in setOf(FranceTntSourcePriority.AUTO, FranceTntSourcePriority.OFFICIAL_FIRST) &&
           isAllowedCandidateForKey(key, configuredPrimary)
         ) {
           val fastFallback =
-            (staticOfficial + staticParaTv)
+            (staticRedge + staticOfficial + staticParaTv)
               .firstOrNull { !it.equals(configuredPrimary, ignoreCase = true) && isDirectHlsUrl(it) }
               .orEmpty()
           val fast = ResolvedFranceTntStream(configuredPrimary, fastFallback)
@@ -1091,13 +1126,17 @@ object FranceTntStreamResolver {
           fetchFrM3uByTierCached(probeClient, forceRefresh = forceRefresh)
         } ?: (cachedParaTvM3u to cachedOtherM3u)
 
+      val redgeCandidates =
+        (staticRedge + configuredCandidates.filter { isRedgeUrl(it) })
+          .filter { isAllowedCandidateForKey(key, it) }
+          .distinct()
       val paraTvCandidates =
-        (paraTvMap[key].orEmpty() + staticParaTv + configuredCandidates.filter { isParaTvUrl(it) })
+        (staticParaTv + paraTvMap[key].orEmpty() + configuredCandidates.filter { isParaTvUrl(it) })
           .filter { isAllowedCandidateForKey(key, it) }
           .distinct()
       val otherCandidates =
         otherMap[key].orEmpty()
-          .filter { isAllowedCandidateForKey(key, it) }
+          .filter { isAllowedCandidateForKey(key, it) && !isRedgeUrl(it) }
           .distinct()
 
       when (priority) {
@@ -1107,16 +1146,19 @@ object FranceTntStreamResolver {
           if (paraWinner != null) {
             return@withContext cacheAndRememberWinner(
               paraWinner,
-              paraTvCandidates + staticOfficial + otherCandidates,
+              paraTvCandidates + redgeCandidates + staticOfficial + otherCandidates,
             )
           }
           val officialCandidates =
-            (staticOfficial + collectOfficialDynamic(includePages = true) +
-              configuredCandidates.filterNot { isParaTvUrl(it) })
+            (collectOfficialDynamic(includePages = true) +
+              staticOfficial +
+              configuredCandidates.filter { !isParaTvUrl(it) && !isRedgeUrl(it) })
               .filter { isAllowedCandidateForKey(key, it) }
               .distinct()
           val secondaryPool =
-            (officialCandidates + otherCandidates).filter { isAllowedCandidateForKey(key, it) }.distinct()
+            (redgeCandidates + officialCandidates + otherCandidates)
+              .filter { isAllowedCandidateForKey(key, it) }
+              .distinct()
           val fallbackWinner =
             probeFirstWorkingFast(secondaryPool, probeClient, referer, timeoutMs = probeTimeoutMs)
           if (fallbackWinner != null) {
@@ -1124,10 +1166,37 @@ object FranceTntStreamResolver {
           }
         }
 
-        FranceTntSourcePriority.OFFICIAL_FIRST -> {
+        FranceTntSourcePriority.REDGE_FIRST -> {
+          val redgeWinner =
+            probeFirstWorkingFast(redgeCandidates, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (redgeWinner != null) {
+            return@withContext cacheAndRememberWinner(
+              redgeWinner,
+              redgeCandidates + paraTvCandidates + staticOfficial + otherCandidates,
+            )
+          }
           val officialCandidates =
-            (staticOfficial + collectOfficialDynamic(includePages = true) +
-              configuredCandidates.filterNot { isParaTvUrl(it) })
+            (collectOfficialDynamic(includePages = true) +
+              staticOfficial +
+              configuredCandidates.filter { !isParaTvUrl(it) && !isRedgeUrl(it) })
+              .filter { isAllowedCandidateForKey(key, it) }
+              .distinct()
+          val secondaryPool =
+            (paraTvCandidates + officialCandidates + otherCandidates)
+              .filter { isAllowedCandidateForKey(key, it) }
+              .distinct()
+          val fallbackWinner =
+            probeFirstWorkingFast(secondaryPool, probeClient, referer, timeoutMs = probeTimeoutMs)
+          if (fallbackWinner != null) {
+            return@withContext cacheAndRememberWinner(fallbackWinner, secondaryPool + redgeCandidates)
+          }
+        }
+
+        FranceTntSourcePriority.OFFICIAL_FIRST -> {
+          val officialDynamic = collectOfficialDynamic(includePages = true)
+          val officialCandidates =
+            (if (key == KEY_CNEWS) officialDynamic + staticOfficial else staticOfficial + officialDynamic +
+              configuredCandidates.filter { !isParaTvUrl(it) && !isRedgeUrl(it) })
               .filter { isAllowedCandidateForKey(key, it) }
               .distinct()
           val officialWinner =
@@ -1135,10 +1204,10 @@ object FranceTntStreamResolver {
           if (officialWinner != null) {
             return@withContext cacheAndRememberWinner(
               officialWinner,
-              officialCandidates + paraTvCandidates + otherCandidates,
+              officialCandidates + redgeCandidates + paraTvCandidates + otherCandidates,
             )
           }
-          val secondaryPool = (paraTvCandidates + otherCandidates).distinct()
+          val secondaryPool = (redgeCandidates + paraTvCandidates + otherCandidates).distinct()
           val secondaryWinner =
             probeFirstWorkingFast(secondaryPool, probeClient, referer, timeoutMs = probeTimeoutMs)
           if (secondaryWinner != null) {
@@ -1152,12 +1221,12 @@ object FranceTntStreamResolver {
           if (otherWinner != null) {
             return@withContext cacheAndRememberWinner(
               otherWinner,
-              otherCandidates + paraTvCandidates + staticOfficial,
+              otherCandidates + redgeCandidates + paraTvCandidates + staticOfficial,
             )
           }
           val officialCandidates =
-            (staticOfficial + collectOfficialDynamic(includePages = true)).distinct()
-          val secondaryPool = (paraTvCandidates + officialCandidates + configuredCandidates).distinct()
+            (collectOfficialDynamic(includePages = true) + staticOfficial).distinct()
+          val secondaryPool = (redgeCandidates + paraTvCandidates + officialCandidates + configuredCandidates).distinct()
           val secondaryWinner =
             probeFirstWorkingFast(secondaryPool, probeClient, referer, timeoutMs = probeTimeoutMs)
           if (secondaryWinner != null) {
@@ -1166,13 +1235,19 @@ object FranceTntStreamResolver {
         }
 
         FranceTntSourcePriority.AUTO -> {
+          val dynamicOfficialFast = collectOfficialDynamic(includePages = false)
           val fastOfficial =
-            (staticOfficial + collectOfficialDynamic(includePages = false)).distinct()
+            if (key == KEY_CNEWS) {
+              (dynamicOfficialFast + staticOfficial).distinct()
+            } else {
+              (staticOfficial + dynamicOfficialFast).distinct()
+            }
           val wave1Pool =
             orderCandidatesByPriority(
               priority = FranceTntSourcePriority.AUTO,
               configuredUrls = configuredCandidates,
               paraTvUrls = paraTvCandidates,
+              redgeUrls = redgeCandidates,
               officialUrls = fastOfficial,
               otherUrls = otherCandidates,
             )
@@ -1198,6 +1273,7 @@ object FranceTntStreamResolver {
           priority = priority,
           configuredUrls = configuredCandidates,
           paraTvUrls = paraTvCandidates,
+          redgeUrls = redgeCandidates,
           officialUrls = staticOfficial,
           otherUrls = otherCandidates,
         )
@@ -1216,7 +1292,6 @@ object FranceTntStreamResolver {
   ): Map<String, String> =
     withContext(Dispatchers.IO) {
       val prefs = NetworkRuntimeConfig.get()
-      val priority = prefs.franceTntSourcePriority
       val probeClient =
         client.newBuilder()
           .connectTimeout(4, TimeUnit.SECONDS)
@@ -1233,12 +1308,15 @@ object FranceTntStreamResolver {
           async {
             try {
               val spec = SPECS[key] ?: return@async null
+              val priority = effectivePriorityForChannel(key, prefs)
               val configured = listOf(ch.streamUrl, ch.backupStreamUrl).filter { isAllowedCandidateForKey(key, it) }
+              val redgeUrls =
+                spec.staticCandidates.filter { isRedgeUrl(it) && isAllowedCandidateForKey(key, it) }
               val paraTvUrls =
-                (paraTvM3u[key].orEmpty() + spec.staticCandidates.filter { isParaTvUrl(it) })
+                (spec.staticCandidates.filter { isParaTvUrl(it) } + paraTvM3u[key].orEmpty())
                   .filter { isAllowedCandidateForKey(key, it) }
               val officialUrls = LinkedHashSet<String>()
-              spec.staticCandidates.filterNot { isParaTvUrl(it) }.forEach {
+              spec.staticCandidates.filter { !isParaTvUrl(it) && !isRedgeUrl(it) }.forEach {
                 if (isAllowedCandidateForKey(key, it)) officialUrls.add(it)
               }
               if (key == KEY_ARTE_FR) {
@@ -1249,12 +1327,13 @@ object FranceTntStreamResolver {
                     .forEach { officialUrls.add(it) }
                 }
               }
-              val otherUrls = otherM3u[key].orEmpty().filter { isAllowedCandidateForKey(key, it) }
+              val otherUrls = otherM3u[key].orEmpty().filter { isAllowedCandidateForKey(key, it) && !isRedgeUrl(it) }
               val orderedCandidates =
                 orderCandidatesByPriority(
                   priority = priority,
                   configuredUrls = configured,
                   paraTvUrls = paraTvUrls,
+                  redgeUrls = redgeUrls,
                   officialUrls = officialUrls.toList(),
                   otherUrls = otherUrls,
                 )

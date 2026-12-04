@@ -1,9 +1,9 @@
 {
   "app": "Mubasher TV",
-  "updated_at": "2026-12-03T00:04:15Z",
-  "epg_url": "",
-  "online_count": 47,
-  "total_count": 47,
+  "updated_at": "2026-12-04T08:30:00Z",
+  "epg_url": "https://xmltvfr.fr/xmltv/xmltv_tnt.xml.gz",
+  "online_count": 45,
+  "total_count": 45,
   "channels": [
     {
       "number": 1,
@@ -291,8 +291,8 @@
       "name_ar": "آرتي (ARTE الفرنسية)",
       "name_en": "ARTE Français",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/Arte_Logo_2017.svg?width=320",
-      "stream_url": "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8",
-      "backup_stream_url": "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/index.m3u8",
+      "stream_url": "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/arte_fr/live.livx/playlist.m3u8",
+      "backup_stream_url": "https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8",
       "program_title": "Culture, documentaires et cinéma",
       "epg_id": "Arte.fr",
       "category": "France TNT",
@@ -371,34 +371,6 @@
     },
     {
       "number": 27,
-      "id": "fr_lcp",
-      "name_ar": "البرلمان الفرنسي (LCP)",
-      "name_en": "LCP",
-      "logo_url": "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_LCP-AN_(2019).svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lcp/lcp-dm.m3u8",
-      "backup_stream_url": "",
-      "program_title": "La Chaîne Parlementaire • Débats en direct",
-      "epg_id": "LCP.fr",
-      "category": "France TNT",
-      "country": "FR",
-      "status": "online"
-    },
-    {
-      "number": 28,
-      "id": "fr_publicsenat",
-      "name_ar": "مجلس الشيوخ (Public Sénat)",
-      "name_en": "Public Sénat",
-      "logo_url": "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_Public_S%C3%A9nat_(2019).svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/publicsenat/publicsenat-dm.m3u8",
-      "backup_stream_url": "",
-      "program_title": "Débats parlementaires et société",
-      "epg_id": "PublicSenat.fr",
-      "category": "France TNT",
-      "country": "FR",
-      "status": "online"
-    },
-    {
-      "number": 29,
       "id": "fr_euronews",
       "name_ar": "يورونيوز (فرنسية)",
       "name_en": "Euronews Français",
@@ -412,7 +384,7 @@
       "status": "online"
     },
     {
-      "number": 30,
+      "number": 28,
       "id": "fr_bfmbusiness",
       "name_ar": "بي إف إم بزنس (BFM Business)",
       "name_en": "BFM Business",
@@ -426,7 +398,7 @@
       "status": "online"
     },
     {
-      "number": 31,
+      "number": 29,
       "id": "fr_kto",
       "name_ar": "قناة كاتو (KTO)",
       "name_en": "KTO TV",
@@ -440,7 +412,7 @@
       "status": "online"
     },
     {
-      "number": 32,
+      "number": 30,
       "id": "fr_lequipe",
       "name_ar": "ليكيب الرياضية (L'Équipe)",
       "name_en": "L'Équipe",
@@ -454,13 +426,13 @@
       "status": "online"
     },
     {
-      "number": 33,
+      "number": 31,
       "id": "fr_france2",
       "name_ar": "فرانس 2 (France 2)",
       "name_en": "France 2",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8",
-      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8",
+      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8",
       "program_title": "France Télévisions • Chaîne généraliste",
       "epg_id": "France2.fr",
       "category": "France TNT",
@@ -468,13 +440,13 @@
       "status": "online"
     },
     {
-      "number": 34,
+      "number": 32,
       "id": "fr_france3",
       "name_ar": "فرانس 3 (France 3)",
       "name_en": "France 3",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/France_3_2018.svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8",
-      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8",
+      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8",
       "program_title": "France Télévisions • Information et régions",
       "epg_id": "France3.fr",
       "category": "France TNT",
@@ -482,13 +454,13 @@
       "status": "online"
     },
     {
-      "number": 35,
+      "number": 33,
       "id": "fr_france5",
       "name_ar": "فرانس 5 (France 5)",
       "name_en": "France 5",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8",
-      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8",
+      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8",
       "program_title": "France Télévisions • Culture et documentaires",
       "epg_id": "France5.fr",
       "category": "France TNT",
@@ -496,7 +468,7 @@
       "status": "online"
     },
     {
-      "number": 36,
+      "number": 34,
       "id": "fr_tf1",
       "name_ar": "تي إف 1 (TF1)",
       "name_en": "TF1",
@@ -510,13 +482,13 @@
       "status": "online"
     },
     {
-      "number": 37,
+      "number": 35,
       "id": "fr_m6",
       "name_ar": "إم 6 (M6)",
       "name_en": "M6",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8",
-      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/m6.m3u8",
+      "stream_url": "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/m6_fr/live.livx/playlist.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8",
       "program_title": "M6+ • Chaîne généraliste en direct",
       "epg_id": "M6.fr",
       "category": "France TNT",
@@ -524,13 +496,13 @@
       "status": "online"
     },
     {
-      "number": 38,
+      "number": 36,
       "id": "fr_france4",
       "name_ar": "فرانس 4 (France 4)",
       "name_en": "France 4",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8",
-      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8",
+      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8",
       "program_title": "France Télévisions • Culture et jeunesse",
       "epg_id": "France4.fr",
       "category": "France TNT",
@@ -538,13 +510,13 @@
       "status": "online"
     },
     {
-      "number": 39,
+      "number": 37,
       "id": "fr_w9",
       "name_ar": "دبليو 9 (W9)",
       "name_en": "W9",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/W9_2018.svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8",
-      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/w9.m3u8",
+      "stream_url": "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/w9_fr/live.livx/playlist.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8",
       "program_title": "M6+ • Divertissement et musique",
       "epg_id": "W9.fr",
       "category": "France TNT",
@@ -552,7 +524,7 @@
       "status": "online"
     },
     {
-      "number": 40,
+      "number": 38,
       "id": "fr_tmc",
       "name_ar": "تي إم سي (TMC)",
       "name_en": "TMC",
@@ -566,7 +538,7 @@
       "status": "online"
     },
     {
-      "number": 41,
+      "number": 39,
       "id": "fr_tfx",
       "name_ar": "تي إف إكس (TFX)",
       "name_en": "TFX",
@@ -580,7 +552,7 @@
       "status": "online"
     },
     {
-      "number": 42,
+      "number": 40,
       "id": "fr_lci",
       "name_ar": "إل سي آي (LCI)",
       "name_en": "LCI",
@@ -594,7 +566,7 @@
       "status": "online"
     },
     {
-      "number": 43,
+      "number": 41,
       "id": "fr_gulli",
       "name_ar": "غولي (Gulli)",
       "name_en": "Gulli",
@@ -608,13 +580,13 @@
       "status": "online"
     },
     {
-      "number": 44,
+      "number": 42,
       "id": "fr_6ter",
       "name_ar": "6 تير (6ter)",
       "name_en": "6ter",
       "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_6ter_2016.svg?width=320",
-      "stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8",
-      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/6ter.m3u8",
+      "stream_url": "https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/6ter_fr/live.livx/playlist.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8",
       "program_title": "M6+ • Cinéma, séries et famille",
       "epg_id": "6ter.fr",
       "category": "France TNT",
@@ -622,7 +594,7 @@
       "status": "online"
     },
     {
-      "number": 45,
+      "number": 43,
       "id": "fr_rmcstory",
       "name_ar": "آر إم سي ستوري (RMC Story)",
       "name_en": "RMC Story",
@@ -636,7 +608,7 @@
       "status": "online"
     },
     {
-      "number": 46,
+      "number": 44,
       "id": "fr_rmcdecouverte",
       "name_ar": "آر إم سي ديكوفيرت (RMC Découverte)",
       "name_en": "RMC Découverte",
@@ -650,7 +622,7 @@
       "status": "online"
     },
     {
-      "number": 47,
+      "number": 45,
       "id": "fr_cstar",
       "name_ar": "سي ستار (CStar)",
       "name_en": "CStar",

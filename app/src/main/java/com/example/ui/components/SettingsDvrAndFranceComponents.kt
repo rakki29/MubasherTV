@@ -1,0 +1,742 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocalAppStrings
+import com.example.model.DailyRecordingRule
+import com.example.model.EpgTimeZoneMode
+import com.example.model.RecordingRetentionPolicy
+import com.example.network.ChannelSourceOverride
+import com.example.network.FranceTntSourcePriority
+import com.example.player.FranceTntStreamResolver
+import com.example.ui.theme.BroadcastAmber
+import com.example.ui.theme.BroadcastBorder
+import com.example.ui.theme.BroadcastCardFocused
+import com.example.ui.theme.BroadcastCrimson
+import com.example.ui.theme.BroadcastEmerald
+import com.example.ui.theme.BroadcastOrange
+import com.example.ui.theme.BroadcastSurface
+import com.example.ui.theme.BroadcastSurfaceElevated
+import com.example.ui.theme.BroadcastTextPrimary
+import com.example.ui.theme.BroadcastTextSecondary
+import com.example.util.AppUpdateInfo
+import com.example.util.AppUpdateState
+
+@Composable
+internal fun FranceTntSourceSettingsBlock(
+  selectedPriority: FranceTntSourcePriority,
+  rememberWorkingLinks: Boolean,
+  channelOverrides: Map<String, ChannelSourceOverride>,
+  onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onSetChannelSourceOverride: (String, ChannelSourceOverride) -> Unit,
+  onClearRememberedFranceLinks: () -> Unit,
+  tagPrefix: String,
+) {
+  val strings = LocalAppStrings.current
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(
+      text = strings.franceSourceTitle,
+      style = MaterialTheme.typography.titleMedium,
+      color = BroadcastTextPrimary,
+      fontWeight = FontWeight.Bold,
+    )
+    Text(
+      text = strings.franceSourceDesc,
+      style = MaterialTheme.typography.labelSmall,
+      color = BroadcastTextSecondary,
+    )
+
+    val options =
+      listOf(
+        Triple(FranceTntSourcePriority.AUTO, strings.franceSourceAutoTitle, strings.franceSourceAutoDesc),
+        Triple(FranceTntSourcePriority.REDGE_FIRST, strings.franceSourceRedgeTitle, strings.franceSourceRedgeDesc),
+        Triple(FranceTntSourcePriority.PARATV_FIRST, strings.franceSourceParaTvTitle, strings.franceSourceParaTvDesc),
+        Triple(FranceTntSourcePriority.OFFICIAL_FIRST, strings.franceSourceOfficialTitle, strings.franceSourceOfficialDesc),
+        Triple(FranceTntSourcePriority.OTHER_FIRST, strings.franceSourceOtherTitle, strings.franceSourceOtherDesc),
+      )
+
+    options.forEach { (priority, title, desc) ->
+      SettingsOptionRow(
+        title = title,
+        subtitle = desc,
+        selected = selectedPriority == priority,
+        onClick = { onUpdateFranceSourcePreferences(priority, rememberWorkingLinks) },
+        testTag = "${tagPrefix}france_source_${priority.key}",
+      )
+    }
+
+    SettingsOptionRow(
+      title = strings.rememberFranceLinksTitle,
+      subtitle = strings.rememberFranceLinksDesc,
+      selected = rememberWorkingLinks,
+      onClick = { onUpdateFranceSourcePreferences(selectedPriority, !rememberWorkingLinks) },
+      testTag = "${tagPrefix}remember_france_links_toggle",
+    )
+
+    OutlinedButton(
+      onClick = onClearRememberedFranceLinks,
+      border = BorderStroke(1.dp, BroadcastBorder),
+      modifier =
+        Modifier
+          .minimumInteractiveComponentSize()
+          .testTag("${tagPrefix}clear_remembered_france_links_button"),
+    ) {
+      Icon(
+        painterResource(R.drawable.ic_restart_alt),
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier.size(16.dp),
+      )
+      Spacer(modifier = Modifier.size(6.dp))
+      Text(strings.clearRememberedFranceLinksButton, color = Color.White)
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Text(
+      text = strings.franceChannelOverrideTitle,
+      style = MaterialTheme.typography.titleMedium,
+      color = BroadcastTextPrimary,
+      fontWeight = FontWeight.Bold,
+    )
+    Text(
+      text = strings.franceChannelOverrideDesc,
+      style = MaterialTheme.typography.labelSmall,
+      color = BroadcastTextSecondary,
+    )
+
+    ChannelGroupOverrideSection(
+      groupTitle = strings.tf1GroupLabel,
+      channelKeys = FranceTntStreamResolver.TF1_GROUP_KEYS,
+      channelOverrides = channelOverrides,
+      onSetChannelSourceOverride = onSetChannelSourceOverride,
+      tagPrefix = tagPrefix,
+    )
+
+    ChannelGroupOverrideSection(
+      groupTitle = strings.m6GroupLabel,
+      channelKeys = FranceTntStreamResolver.M6_GROUP_KEYS,
+      channelOverrides = channelOverrides,
+      onSetChannelSourceOverride = onSetChannelSourceOverride,
+      tagPrefix = tagPrefix,
+    )
+  }
+}
+
+@Composable
+private fun ChannelGroupOverrideSection(
+  groupTitle: String,
+  channelKeys: List<String>,
+  channelOverrides: Map<String, ChannelSourceOverride>,
+  onSetChannelSourceOverride: (String, ChannelSourceOverride) -> Unit,
+  tagPrefix: String,
+) {
+  val strings = LocalAppStrings.current
+  Column(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(BroadcastSurfaceElevated.copy(alpha = 0.55f))
+        .border(1.dp, BroadcastBorder, RoundedCornerShape(12.dp))
+        .padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = groupTitle,
+      style = MaterialTheme.typography.labelLarge,
+      color = BroadcastOrange,
+      fontWeight = FontWeight.Bold,
+    )
+
+    channelKeys.forEach { chKey ->
+      val currentMode = channelOverrides[chKey] ?: ChannelSourceOverride.OFF
+      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(
+          text = franceChannelDisplayLabel(chKey),
+          style = MaterialTheme.typography.bodyMedium,
+          color = Color.White,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          ChannelSourceOverride.entries.forEach { mode ->
+            val selected = currentMode == mode
+            val modeLabel =
+              when (mode) {
+                ChannelSourceOverride.OFF -> strings.channelSourceOff
+                ChannelSourceOverride.AUTO -> strings.channelSourceAuto
+                ChannelSourceOverride.PARATV -> strings.channelSourceParaTv
+                ChannelSourceOverride.REDGE -> strings.channelSourceRedge
+                ChannelSourceOverride.OFFICIAL -> strings.channelSourceOfficial
+              }
+            var chipFocused by remember { mutableStateOf(false) }
+            Surface(
+              onClick = { onSetChannelSourceOverride(chKey, mode) },
+              shape = RoundedCornerShape(10.dp),
+              color =
+                when {
+                  chipFocused -> BroadcastCardFocused
+                  selected -> BroadcastCrimson.copy(alpha = 0.25f)
+                  else -> BroadcastSurface
+                },
+              border =
+                BorderStroke(
+                  width = if (chipFocused || selected) 1.5.dp else 1.dp,
+                  color =
+                    when {
+                      chipFocused -> BroadcastOrange
+                      selected -> BroadcastEmerald
+                      else -> BroadcastBorder
+                    },
+                ),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .onFocusChanged { chipFocused = it.isFocused }
+                  .testTag("${tagPrefix}channel_override_${chKey}_${mode.key}"),
+            ) {
+              Text(
+                text = modeLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (chipFocused || selected) Color.White else BroadcastTextSecondary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+private fun franceChannelDisplayLabel(key: String): String =
+  when (key) {
+    FranceTntStreamResolver.KEY_TF1 -> "TF1"
+    FranceTntStreamResolver.KEY_TMC -> "TMC"
+    FranceTntStreamResolver.KEY_TFX -> "TFX"
+    FranceTntStreamResolver.KEY_LCI -> "LCI"
+    FranceTntStreamResolver.KEY_M6 -> "M6"
+    FranceTntStreamResolver.KEY_W9 -> "W9"
+    FranceTntStreamResolver.KEY_6TER -> "6ter"
+    FranceTntStreamResolver.KEY_GULLI -> "Gulli"
+    else -> key.uppercase()
+  }
+
+@Composable
+internal fun DvrAndEpgSettingsBlock(
+  epgTimeZoneMode: EpgTimeZoneMode,
+  retentionPolicy: RecordingRetentionPolicy,
+  dailyRules: List<DailyRecordingRule>,
+  onUpdateEpgTimeZoneMode: (EpgTimeZoneMode) -> Unit,
+  onSetRetentionPolicy: (RecordingRetentionPolicy) -> Unit,
+  onToggleDailyRule: (String) -> Unit,
+  onDeleteDailyRule: (String) -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
+
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(
+      text = strings.dvrSettingsTitle,
+      style = MaterialTheme.typography.titleMedium,
+      color = BroadcastTextPrimary,
+      fontWeight = FontWeight.Bold,
+    )
+
+    Text(
+      text = strings.epgTimeZoneLabel,
+      style = MaterialTheme.typography.labelLarge,
+      color = BroadcastTextSecondary,
+    )
+
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      EpgTimeZoneMode.entries.forEach { mode ->
+        val selected = epgTimeZoneMode == mode
+        val label =
+          when (mode) {
+            EpgTimeZoneMode.MOROCCO -> strings.epgTimeZoneMorocco
+            EpgTimeZoneMode.GMT -> strings.epgTimeZoneGmt
+          }
+        var focused by remember { mutableStateOf(false) }
+        Surface(
+          onClick = { onUpdateEpgTimeZoneMode(mode) },
+          shape = RoundedCornerShape(10.dp),
+          color =
+            when {
+              focused -> BroadcastCardFocused
+              selected -> BroadcastCrimson.copy(alpha = 0.25f)
+              else -> BroadcastSurfaceElevated
+            },
+          border =
+            BorderStroke(
+              width = if (focused || selected) 1.5.dp else 1.dp,
+              color = if (focused) BroadcastOrange else if (selected) BroadcastEmerald else BroadcastBorder,
+            ),
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .onFocusChanged { focused = it.isFocused }
+              .testTag("settings_epg_tz_${mode.key}"),
+        ) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (focused || selected) Color.White else BroadcastTextPrimary,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+          )
+        }
+      }
+    }
+
+    Text(
+      text = strings.dvrRetentionTitle,
+      style = MaterialTheme.typography.labelLarge,
+      color = BroadcastTextSecondary,
+    )
+
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      RecordingRetentionPolicy.entries.forEach { policy ->
+        val selected = retentionPolicy == policy
+        val label =
+          when (policy) {
+            RecordingRetentionPolicy.OFF -> strings.dvrRetentionOff
+            RecordingRetentionPolicy.HOURS_24 -> strings.dvrRetention24h
+            RecordingRetentionPolicy.DAYS_3 -> strings.dvrRetention3d
+            RecordingRetentionPolicy.DAYS_7 -> strings.dvrRetention7d
+            RecordingRetentionPolicy.DAYS_14 -> strings.dvrRetention14d
+            RecordingRetentionPolicy.DAYS_30 -> strings.dvrRetention30d
+          }
+        var focused by remember { mutableStateOf(false) }
+        Surface(
+          onClick = { onSetRetentionPolicy(policy) },
+          shape = RoundedCornerShape(10.dp),
+          color =
+            when {
+              focused -> BroadcastCardFocused
+              selected -> BroadcastCrimson.copy(alpha = 0.25f)
+              else -> BroadcastSurfaceElevated
+            },
+          border =
+            BorderStroke(
+              width = if (focused || selected) 1.5.dp else 1.dp,
+              color = if (focused) BroadcastOrange else if (selected) BroadcastEmerald else BroadcastBorder,
+            ),
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .onFocusChanged { focused = it.isFocused }
+              .testTag("dvr_retention_${policy.key}"),
+        ) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (focused || selected) Color.White else BroadcastTextPrimary,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          )
+        }
+      }
+    }
+
+    Text(
+      text = strings.dvrFolderHint,
+      style = MaterialTheme.typography.labelSmall,
+      color = BroadcastTextSecondary,
+    )
+
+    Text(
+      text = strings.dvrDailyRulesTitle,
+      style = MaterialTheme.typography.labelLarge,
+      color = BroadcastTextPrimary,
+      fontWeight = FontWeight.SemiBold,
+    )
+
+    if (dailyRules.isEmpty()) {
+      Text(
+        text = strings.dvrNoDailyRules,
+        style = MaterialTheme.typography.labelSmall,
+        color = BroadcastTextSecondary,
+      )
+    } else {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        dailyRules.forEach { rule ->
+          val chName =
+            if (language == com.example.i18n.AppLanguage.ARABIC) {
+              rule.channelNameAr.ifBlank { rule.channelNameEn }
+            } else {
+              rule.channelNameEn.ifBlank { rule.channelNameAr }
+            }
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(BroadcastSurfaceElevated.copy(alpha = 0.72f))
+                .border(1.dp, BroadcastBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "$chName • ${rule.programTitleQuery}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = BroadcastTextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "${rule.startTimeHhMm} (${rule.durationMinutes}m)",
+                style = MaterialTheme.typography.labelSmall,
+                color = BroadcastTextSecondary,
+              )
+            }
+
+            var toggleFocused by remember { mutableStateOf(false) }
+            Surface(
+              onClick = { onToggleDailyRule(rule.id) },
+              shape = RoundedCornerShape(10.dp),
+              color =
+                when {
+                  toggleFocused -> BroadcastCardFocused
+                  rule.enabled -> BroadcastEmerald.copy(alpha = 0.22f)
+                  else -> BroadcastSurface
+                },
+              border =
+                BorderStroke(
+                  width = 1.dp,
+                  color =
+                    when {
+                      toggleFocused -> BroadcastOrange
+                      rule.enabled -> BroadcastEmerald
+                      else -> BroadcastBorder
+                    },
+                ),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .onFocusChanged { toggleFocused = it.isFocused }
+                  .testTag("daily_rule_toggle_${rule.id}"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                if (rule.enabled) {
+                  Icon(
+                    Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = BroadcastEmerald,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+                Text(
+                  text = if (rule.enabled) strings.epgDailyBadge else strings.channelSourceOff,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+
+            var deleteFocused by remember { mutableStateOf(false) }
+            Surface(
+              onClick = { onDeleteDailyRule(rule.id) },
+              shape = RoundedCornerShape(10.dp),
+              color = if (deleteFocused) BroadcastCardFocused else BroadcastSurface,
+              border = BorderStroke(1.dp, if (deleteFocused) BroadcastOrange else BroadcastBorder),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .size(48.dp)
+                  .onFocusChanged { deleteFocused = it.isFocused }
+                  .testTag("daily_rule_delete_${rule.id}"),
+            ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                  Icons.Rounded.Delete,
+                  contentDescription = strings.actionDelete,
+                  tint = BroadcastCrimson,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun InAppUpdateCard(
+  updateState: AppUpdateState,
+  onCheckForUpdates: () -> Unit,
+  onDownloadAndInstall: (AppUpdateInfo) -> Unit,
+  onRetryInstallPendingApk: () -> Unit,
+  onOpenUpdateUrl: (String) -> Unit,
+) {
+  val strings = LocalAppStrings.current
+
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(
+      text = strings.updateSectionTitle,
+      style = MaterialTheme.typography.titleMedium,
+      color = BroadcastTextPrimary,
+      fontWeight = FontWeight.Bold,
+    )
+    Text(
+      text = strings.versionLabel(BuildConfig.VERSION_NAME),
+      style = MaterialTheme.typography.bodyMedium,
+      color = BroadcastOrange,
+      fontWeight = FontWeight.SemiBold,
+    )
+
+    val statusText: String? =
+      when (updateState) {
+        AppUpdateState.Idle -> null
+        AppUpdateState.Checking -> strings.updateChecking
+        is AppUpdateState.UpToDate -> strings.updateUpToDate(updateState.currentVersion)
+        is AppUpdateState.Available -> strings.updateAvailable(updateState.info.latestVersion)
+        is AppUpdateState.Downloading ->
+          strings.updateDownloadingProgress(
+            updateState.progressPercent,
+            updateState.downloadedMb,
+            updateState.totalMb,
+          )
+        is AppUpdateState.ReadyToInstall ->
+          strings.updateAvailable(updateState.info.latestVersion)
+        is AppUpdateState.Error -> strings.updateCheckFailed
+      }
+
+    if (statusText != null) {
+      Text(
+        text = statusText,
+        style = MaterialTheme.typography.bodySmall,
+        color =
+          when (updateState) {
+            is AppUpdateState.Available,
+            is AppUpdateState.Downloading,
+            is AppUpdateState.ReadyToInstall -> BroadcastEmerald
+            else -> BroadcastTextSecondary
+          },
+        modifier = Modifier.testTag("update_status_text"),
+      )
+    }
+
+    if (updateState is AppUpdateState.Downloading) {
+      if (updateState.progressPercent > 0) {
+        LinearProgressIndicator(
+          progress = { (updateState.progressPercent / 100f).coerceIn(0f, 1f) },
+          modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+          color = BroadcastEmerald,
+          trackColor = BroadcastBorder,
+        )
+      } else {
+        LinearProgressIndicator(
+          modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+          color = BroadcastEmerald,
+          trackColor = BroadcastBorder,
+        )
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      OutlinedButton(
+        onClick = onCheckForUpdates,
+        border = BorderStroke(1.dp, BroadcastBorder),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("check_updates_button"),
+      ) {
+        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(strings.updateCheckButton, color = Color.White)
+      }
+
+      when (updateState) {
+        is AppUpdateState.Available -> {
+          val info = updateState.info
+          if (info.isDirectApk) {
+            Button(
+              onClick = { onDownloadAndInstall(info) },
+              colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = Color(0xFF090A0D)),
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("download_update_button"),
+            ) {
+              Text(strings.updateDownloadApkButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
+            }
+          }
+          OutlinedButton(
+            onClick = { onOpenUpdateUrl(info.downloadUrl) },
+            border = BorderStroke(1.dp, BroadcastBorder),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("open_update_page_button"),
+          ) {
+            Text(strings.updateDownloadButton, color = Color.White)
+          }
+        }
+
+        is AppUpdateState.ReadyToInstall -> {
+          Button(
+            onClick = onRetryInstallPendingApk,
+            colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = Color(0xFF090A0D)),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("install_pending_apk_button"),
+          ) {
+            Text(
+              text =
+                if (updateState.needsInstallPermission) strings.updateAllowUnknownSourcesButton
+                else strings.updateInstallNowButton,
+              color = Color(0xFF090A0D),
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+
+        else -> Unit
+      }
+    }
+
+    when (updateState) {
+      is AppUpdateState.Available -> {
+        if (!updateState.info.isDirectApk) {
+          Text(
+            text = strings.updateNoApkAsset,
+            style = MaterialTheme.typography.labelSmall,
+            color = BroadcastAmber,
+          )
+        } else {
+          Text(
+            text = strings.updateInstallFailedHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = BroadcastTextSecondary,
+          )
+        }
+      }
+      is AppUpdateState.ReadyToInstall -> {
+        Text(
+          text = strings.updateInstallFailedHint,
+          style = MaterialTheme.typography.labelSmall,
+          color = BroadcastTextSecondary,
+        )
+      }
+      else -> Unit
+    }
+  }
+}
+
+@Composable
+internal fun SettingsOptionRow(
+  title: String,
+  subtitle: String? = null,
+  selected: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(14.dp),
+    color =
+      when {
+        isFocused -> BroadcastCardFocused
+        selected -> BroadcastCrimson.copy(alpha = 0.20f)
+        else -> BroadcastSurfaceElevated.copy(alpha = 0.72f)
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused || selected) 1.5.dp else 1.dp,
+        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+      ),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .onFocusChanged { isFocused = it.isFocused }
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.bodyLarge,
+          color = Color.White,
+          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+        if (!subtitle.isNullOrBlank()) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = BroadcastTextSecondary,
+          )
+        }
+      }
+      if (selected) {
+        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BroadcastEmerald, modifier = Modifier.size(20.dp))
+      }
+    }
+  }
+}

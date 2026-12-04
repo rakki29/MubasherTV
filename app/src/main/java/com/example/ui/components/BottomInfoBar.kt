@@ -59,10 +59,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
+import com.example.model.ActiveRecordingState
 import com.example.model.Channel
 import com.example.model.ChannelEpg
+import com.example.model.EpgTimeFormatter
+import com.example.model.EpgTimeZoneMode
+import com.example.model.RecordingItem
 import com.example.model.StreamTelemetry
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBorder
@@ -72,8 +77,6 @@ import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -85,6 +88,9 @@ fun BottomInfoBar(
   isPlaying: Boolean,
   isFavorite: Boolean,
   hasMultipleQualities: Boolean,
+  epgTimeZoneMode: EpgTimeZoneMode = EpgTimeZoneMode.MOROCCO,
+  activeRecording: ActiveRecordingState? = null,
+  playingRecording: RecordingItem? = null,
   actionFocusRequesters: List<FocusRequester>,
   onTogglePlayPause: () -> Unit,
   onOpenChannels: () -> Unit,
@@ -94,6 +100,7 @@ fun BottomInfoBar(
   onOpenStreamInfo: () -> Unit,
   onToggleFavorite: () -> Unit,
   onOpenEpg: () -> Unit,
+  onToggleRecord: () -> Unit = {},
   onOpenSettings: () -> Unit,
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
@@ -102,25 +109,50 @@ fun BottomInfoBar(
   val language = LocalAppLanguage.current
 
   AnimatedVisibility(
-    visible = visible && channel != null,
+    visible = visible && (channel != null || playingRecording != null),
     enter = fadeIn(tween(110)) + slideInVertically(tween(110)) { it / 3 },
     exit = fadeOut(tween(90)) + slideOutVertically(tween(90)) { it / 3 },
     modifier = modifier.fillMaxWidth(),
   ) {
-    if (channel != null) {
+    if (channel != null || playingRecording != null) {
       val nowMillis = System.currentTimeMillis()
-      val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-      val currentProgram = epg?.current
-      val nextProgram = epg?.next
+      val currentProgram = if (playingRecording == null) epg?.current else null
+      val nextProgram = if (playingRecording == null) epg?.next else null
 
+      val headerTitle =
+        if (playingRecording != null) {
+          if (language == AppLanguage.ARABIC) {
+            playingRecording.channelNameAr.ifBlank { playingRecording.channelNameEn }
+          } else {
+            playingRecording.channelNameEn.ifBlank { playingRecording.channelNameAr }
+          }
+        } else {
+          channel!!.displayName(language)
+        }
       val currentTitle =
-        currentProgram?.title ?: channel.programTitle.ifBlank { strings.defaultCurrentProgram }
-      val nextTitle = nextProgram?.title ?: strings.defaultNextProgram
-      val startLabel = currentProgram?.let { timeFormatter.format(Date(it.startMillis)) } ?: "--:--"
-      val endLabel = currentProgram?.let { timeFormatter.format(Date(it.endMillis)) } ?: "--:--"
-      val nextStartLabel = nextProgram?.let { timeFormatter.format(Date(it.startMillis)) } ?: ""
-      val progress = (currentProgram?.progressFraction(nowMillis) ?: 0.5f).coerceIn(0.03f, 1f)
-      val currentClock = timeFormatter.format(Date(nowMillis))
+        playingRecording?.programTitle?.ifBlank { strings.recordingsCategory }
+          ?: currentProgram?.title
+          ?: channel!!.programTitle.ifBlank { strings.defaultCurrentProgram }
+      val nextTitle =
+        if (playingRecording != null) {
+          val durSec = (playingRecording.durationMillis / 1000L).coerceAtLeast(1L)
+          val durLabel = String.format(Locale.US, "%02d:%02d", durSec / 60L, durSec % 60L)
+          val dateLabel = EpgTimeFormatter.formatDateTime(playingRecording.startMillis, epgTimeZoneMode)
+          "$dateLabel • $durLabel"
+        } else {
+          nextProgram?.title ?: strings.defaultNextProgram
+        }
+      val startLabel =
+        if (playingRecording != null) EpgTimeFormatter.formatTime(playingRecording.startMillis, epgTimeZoneMode)
+        else currentProgram?.let { EpgTimeFormatter.formatTime(it.startMillis, epgTimeZoneMode) } ?: "--:--"
+      val endLabel =
+        if (playingRecording != null) EpgTimeFormatter.formatTime(playingRecording.endMillis, epgTimeZoneMode)
+        else currentProgram?.let { EpgTimeFormatter.formatTime(it.endMillis, epgTimeZoneMode) } ?: "--:--"
+      val nextStartLabel = nextProgram?.let { EpgTimeFormatter.formatTime(it.startMillis, epgTimeZoneMode) } ?: ""
+      val progress =
+        if (playingRecording != null) 1f
+        else (currentProgram?.progressFraction(nowMillis) ?: 0.5f).coerceIn(0.03f, 1f)
+      val currentClock = EpgTimeFormatter.formatTime(nowMillis, epgTimeZoneMode)
 
       BoxWithConstraints(
         modifier =
@@ -158,8 +190,8 @@ fun BottomInfoBar(
             horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp),
           ) {
             ChannelLogoBadge(
-              logoUrl = channel.logoUrl,
-              channelName = channel.displayName(language),
+              logoUrl = channel?.logoUrl.orEmpty(),
+              channelName = headerTitle,
               size = if (isCompact) 52.dp else 70.dp,
               isCircular = false,
               isHighlighted = true,
@@ -177,11 +209,16 @@ fun BottomInfoBar(
                   modifier =
                     Modifier
                       .clip(RoundedCornerShape(6.dp))
-                      .background(Color.White)
+                      .background(if (playingRecording != null) BroadcastAmber else Color.White)
                       .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
                   Text(
-                    text = channel.number.toString().padStart(2, '0'),
+                    text =
+                      if (channel != null && playingRecording == null) {
+                        channel.number.toString().padStart(2, '0')
+                      } else {
+                        "REC"
+                      },
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFF090A0D),
                     fontWeight = FontWeight.ExtraBold,
@@ -189,7 +226,7 @@ fun BottomInfoBar(
                 }
 
                 Text(
-                  text = channel.displayName(language),
+                  text = headerTitle,
                   style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                   color = BroadcastTextPrimary,
                   fontWeight = FontWeight.Bold,
@@ -212,15 +249,44 @@ fun BottomInfoBar(
                       Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(BroadcastLiveDot)
+                        .background(if (playingRecording != null) BroadcastAmber else BroadcastLiveDot)
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = strings.liveBadge,
+                    text = if (playingRecording != null) strings.playingRecordingBadge else strings.liveBadge,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                   )
+                }
+
+                if (activeRecording != null) {
+                  val recSec = activeRecording.elapsedSeconds.coerceAtLeast(0L)
+                  val recTimer = String.format(Locale.US, "%02d:%02d", recSec / 60L, recSec % 60L)
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                      Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(BroadcastLiveDot.copy(alpha = 0.22f))
+                        .border(1.dp, BroadcastLiveDot, RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier
+                          .size(6.dp)
+                          .clip(CircleShape)
+                          .background(BroadcastLiveDot)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                      text = "REC $recTimer",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = Color.White,
+                      fontWeight = FontWeight.Bold,
+                    )
+                  }
                 }
               }
 
@@ -287,7 +353,12 @@ fun BottomInfoBar(
                     .padding(horizontal = 6.dp, vertical = 2.dp),
               ) {
                 Text(
-                  text = telemetry.resolutionLabel,
+                  text =
+                    if (playingRecording != null) {
+                      playingRecording.qualityLabel.ifBlank { telemetry.resolutionLabel }
+                    } else {
+                      telemetry.resolutionLabel
+                    },
                   style = MaterialTheme.typography.labelSmall,
                   color = Color.White,
                 )
@@ -332,7 +403,7 @@ fun BottomInfoBar(
             )
           }
 
-          // 3. Compact Quick Action Pills (with Quality Selector + Settings)
+          // 3. Compact Quick Action Pills (with Quality Selector + Record + Settings)
           Row(
             modifier =
               Modifier
@@ -447,11 +518,33 @@ fun BottomInfoBar(
               onFocused = onUserInteraction,
             )
 
+            val isRecordingActive = activeRecording != null
+            val recLabel =
+              if (isRecordingActive) {
+                val sec = activeRecording!!.elapsedSeconds.coerceAtLeast(0L)
+                val timer = String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
+                "${strings.actionStopRecord} $timer"
+              } else {
+                strings.actionRecord
+              }
+
+            BottomRecordActionPill(
+              testTag = "record_stream_button",
+              label = recLabel,
+              isRecording = isRecordingActive,
+              focusRequester = actionFocusRequesters.getOrNull(8),
+              onClick = {
+                onUserInteraction()
+                onToggleRecord()
+              },
+              onFocused = onUserInteraction,
+            )
+
             BottomActionPill(
               testTag = "open_settings_button",
               iconPainter = rememberVectorPainter(Icons.Rounded.Settings),
               label = strings.actionSettings,
-              focusRequester = actionFocusRequesters.getOrNull(8),
+              focusRequester = actionFocusRequesters.getOrNull(9),
               onClick = {
                 onUserInteraction()
                 onOpenSettings()
@@ -461,6 +554,73 @@ fun BottomInfoBar(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun BottomRecordActionPill(
+  testTag: String,
+  label: String,
+  isRecording: Boolean,
+  focusRequester: FocusRequester?,
+  onClick: () -> Unit,
+  onFocused: () -> Unit,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(10.dp),
+    color =
+      when {
+        isFocused -> Color.White
+        isRecording -> BroadcastLiveDot.copy(alpha = 0.24f)
+        else -> BroadcastSurfaceElevated
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused) 2.dp else 1.dp,
+        color =
+          when {
+            isFocused -> Color.White
+            isRecording -> BroadcastLiveDot
+            else -> BroadcastBorder
+          },
+      ),
+    modifier =
+      Modifier
+        .heightIn(min = 48.dp)
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .onFocusChanged {
+          isFocused = it.isFocused
+          if (it.isFocused) onFocused()
+        }
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .size(10.dp)
+            .clip(if (isRecording) RoundedCornerShape(2.dp) else CircleShape)
+            .background(
+              if (isFocused && !isRecording) BroadcastLiveDot
+              else if (isFocused) Color(0xFF090A0D)
+              else BroadcastLiveDot
+            ),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (isFocused) Color(0xFF090A0D) else BroadcastTextPrimary,
+        fontWeight = if (isFocused || isRecording) FontWeight.Bold else FontWeight.Medium,
+        maxLines = 1,
+      )
     }
   }
 }

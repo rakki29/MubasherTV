@@ -1,6 +1,7 @@
 package com.example.player
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -22,6 +23,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
@@ -29,6 +31,7 @@ import com.example.App
 import com.example.config.AppConstants
 import com.example.model.Channel
 import com.example.model.MediaTrackOption
+import com.example.model.RecordingItem
 import com.example.model.StreamTelemetry
 import com.example.model.VideoQualityOption
 import com.example.util.AppLogger
@@ -107,6 +110,7 @@ class MubasherPlayerManager(
   val playerReadyTick: StateFlow<Int> = _playerReadyTick.asStateFlow()
 
   private var currentChannel: Channel? = null
+  private var isPlayingLocalRecording: Boolean = false
   private var resolvedPrimaryUrl: String = ""
   private var resolvedBackupUrl: String = ""
   private var currentAttemptedUrl: String = ""
@@ -115,6 +119,22 @@ class MubasherPlayerManager(
   private var resolveJob: Job? = null
   private var reconnectJob: Job? = null
   private var reconnectAttempt = 0
+
+  fun currentResolvedStreamUrl(): String = currentAttemptedUrl.ifBlank { resolvedPrimaryUrl }
+
+  fun currentRecordingQualityTarget(): Triple<Int, Int, String> {
+    val selected = _videoQualities.value.firstOrNull { it.isSelected && !it.isAutoOption }
+    if (selected != null) {
+      return Triple(selected.height, selected.bitrate, selected.label)
+    }
+    val fmt = exoPlayerInstance?.videoFormat
+    val height = fmt?.height?.coerceAtLeast(0) ?: 0
+    val bitrate = fmt?.bitrate?.coerceAtLeast(0) ?: 0
+    val label =
+      if (height > 0) "${height}p (Auto)"
+      else _telemetry.value.resolutionLabel.ifBlank { "Auto" }
+    return Triple(height, bitrate, label)
+  }
 
   fun existingPlayerOrNull(): ExoPlayer? = exoPlayerInstance
 
@@ -212,9 +232,23 @@ class MubasherPlayerManager(
               refreshTrackAndTelemetryInfo()
             }
             Player.STATE_ENDED -> {
-              AppLogger.log("Live stream ended unexpectedly -> reconnecting")
-              _isPlaying.value = false
-              scheduleReconnect("Stream ended")
+              if (isPlayingLocalRecording) {
+                _isPlaying.value = false
+                updateTelemetryBuffer("Playback finished")
+              } else {
+                AppLogger.log("Live stream ended unexpectedly -> rotating/reconnecting")
+                _isPlaying.value = false
+                val ch = currentChannel
+                val backup = resolvedBackupUrl.ifBlank { ch?.backupStreamUrl.orEmpty() }.trim()
+                  .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                  .orEmpty()
+                if (ch != null && activeUrlIndex == 0 && backup.isNotEmpty() && !backup.equals(currentAttemptedUrl, ignoreCase = true)) {
+                  activeUrlIndex = 1
+                  startStreamInternal(backup)
+                } else {
+                  scheduleReconnect("Stream ended")
+                }
+              }
             }
             Player.STATE_IDLE -> {
               _isPlaying.value = false
@@ -312,6 +346,7 @@ class MubasherPlayerManager(
       reconnectJob?.cancel()
       reconnectAttempt = 0
       activeUrlIndex = 0
+      isPlayingLocalRecording = false
       tuneGeneration += 1L
       val expectedGen = tuneGeneration
       currentChannel = channel
@@ -478,6 +513,7 @@ class MubasherPlayerManager(
   }
 
   fun retryCurrent() {
+    if (isPlayingLocalRecording) return
     val channel = currentChannel ?: return
     if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel) ||
       channel.streamUrl.contains("easybroadcast.io", ignoreCase = true)
@@ -487,6 +523,47 @@ class MubasherPlayerManager(
     MoroccanPartnerResolver.clearCacheFor(channel)
     FranceTntStreamResolver.clearCacheFor(channel)
     playChannel(channel)
+  }
+
+  fun playRecordedFile(recording: RecordingItem) {
+    try {
+      val file = File(recording.filePath)
+      if (!file.exists() || file.length() <= 0L) {
+        onPlaybackErrorToast("Recording file missing")
+        return
+      }
+      resolveJob?.cancel()
+      reconnectJob?.cancel()
+      reconnectAttempt = 0
+      activeUrlIndex = 0
+      isPlayingLocalRecording = true
+      currentChannel = null
+      tuneGeneration += 1L
+      com.example.network.NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
+
+      val player = getOrCreatePlayer()
+      if (player == null) {
+        _status.value = PlaybackStatus.Error("ExoPlayer unavailable")
+        return
+      }
+      currentAttemptedUrl = recording.filePath
+      resolvedPrimaryUrl = recording.filePath
+      resolvedBackupUrl = ""
+      _status.value = PlaybackStatus.Buffering
+      _telemetry.value =
+        StreamTelemetry(
+          streamUrl = recording.filePath,
+          resolutionLabel = recording.qualityLabel.ifBlank { "Recorded TS" },
+          bufferStateLabel = "Local Recording",
+        )
+      player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+      player.prepare()
+      player.playWhenReady = true
+      player.play()
+    } catch (t: Throwable) {
+      AppLogger.logError("playRecordedFile", t)
+      _status.value = PlaybackStatus.Error(t.message ?: "Playback error")
+    }
   }
 
   fun togglePlayPause() {

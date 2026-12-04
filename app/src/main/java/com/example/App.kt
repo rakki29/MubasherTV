@@ -85,8 +85,6 @@ class App : Application(), ImageLoaderFactory {
             host.endsWith("cnews.fr") ||
             host.endsWith("canalplus-cdn.net") ||
             urlStr.contains("cnews", ignoreCase = true) ||
-            host.endsWith("lcp.fr") ||
-            host.endsWith("publicsenat.fr") ||
             host.endsWith("euronews.com") ||
             host.endsWith("alteox.app") ||
             host.endsWith("lequipe.fr") ||
@@ -184,8 +182,6 @@ class App : Application(), ImageLoaderFactory {
             host.endsWith("ftven.fr") ||
             urlStr.contains("France_Info", ignoreCase = true) ||
             urlStr.contains("frinfo", ignoreCase = true)
-        val needsLcpHeaders = host.endsWith("lcp.fr")
-        val needsPublicSenatHeaders = host.endsWith("publicsenat.fr")
         val needsKtoHeaders = host.endsWith("ktotv.com") || urlStr.contains("live-kto", ignoreCase = true)
         val needsLequipeHeaders = host.endsWith("lequipe.fr")
         val needsEuronewsHeaders = host.endsWith("euronews.com") || host.endsWith("alteox.app")
@@ -257,14 +253,6 @@ class App : Application(), ImageLoaderFactory {
               builder.header("Referer", "https://www.francetvinfo.fr/")
               builder.header("Origin", "https://www.francetvinfo.fr")
             }
-            needsLcpHeaders -> {
-              builder.header("Referer", "https://lcp.fr/")
-              builder.header("Origin", "https://lcp.fr")
-            }
-            needsPublicSenatHeaders -> {
-              builder.header("Referer", "https://www.publicsenat.fr/")
-              builder.header("Origin", "https://www.publicsenat.fr")
-            }
             needsKtoHeaders -> {
               builder.header("Referer", "https://www.ktotv.com/")
               builder.header("Origin", "https://www.ktotv.com")
@@ -311,6 +299,21 @@ class App : Application(), ImageLoaderFactory {
         )
       val rememberFrLinks =
         prefs.getBoolean(AppConstants.KEY_REMEMBER_FRANCE_WORKING_URLS, true)
+      val frOverrides =
+        buildMap {
+          val raw = prefs.getString(AppConstants.KEY_FRANCE_CHANNEL_SOURCE_OVERRIDES_JSON, null)
+          if (!raw.isNullOrBlank()) {
+            runCatching {
+              val obj = org.json.JSONObject(raw)
+              obj.keys().forEach { key ->
+                val mode = com.example.network.ChannelSourceOverride.fromKey(obj.optString(key, "off"))
+                if (mode != com.example.network.ChannelSourceOverride.OFF) {
+                  put(key, mode)
+                }
+              }
+            }
+          }
+        }
       NetworkRuntimeConfig.update(
         NetworkPreferences(
           dohProvider = DohProvider.fromKey(prefs.getString(AppConstants.KEY_DOH_PROVIDER, null)),
@@ -321,6 +324,7 @@ class App : Application(), ImageLoaderFactory {
           networkProxyPort = prefs.getInt(AppConstants.KEY_NETWORK_PROXY_PORT, proxyMode.defaultPort),
           franceTntSourcePriority = frPriority,
           rememberWorkingFranceStreams = rememberFrLinks,
+          franceChannelSourceOverrides = frOverrides,
         )
       )
       AppLogger.log("App.onCreate: fast startup initialized.")

@@ -80,14 +80,17 @@ import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
 import com.example.model.DpadUpDownAction
+import com.example.model.EpgTimeZoneMode
 import com.example.model.OkButtonAction
+import com.example.model.RecordingRetentionPolicy
+import com.example.network.ChannelSourceOverride
 import com.example.network.DohProvider
 import com.example.network.FranceTntSourcePriority
 import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
-import com.example.util.AppUpdateState
+import com.example.util.AppUpdateInfo
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
@@ -127,14 +130,21 @@ fun SettingsScreenOverlay(
   onResetToDefault: () -> Unit,
   onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
   onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onSetChannelSourceOverride: (String, ChannelSourceOverride) -> Unit,
   onClearRememberedFranceLinks: () -> Unit,
   onClearHlsProxy: () -> Unit,
+  onUpdateEpgTimeZoneMode: (EpgTimeZoneMode) -> Unit,
+  onSetRetentionPolicy: (RecordingRetentionPolicy) -> Unit,
+  onToggleDailyRule: (String) -> Unit,
+  onDeleteDailyRule: (String) -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
   onCheckForUpdates: () -> Unit,
+  onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
+  onRetryInstallPendingApk: () -> Unit,
   onOpenUpdateUrl: (String) -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
@@ -331,14 +341,21 @@ fun SettingsScreenOverlay(
               onResetToDefault = onResetToDefault,
               onUpdateNetworkPreferences = onUpdateNetworkPreferences,
               onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+              onSetChannelSourceOverride = onSetChannelSourceOverride,
               onClearRememberedFranceLinks = onClearRememberedFranceLinks,
               onClearHlsProxy = onClearHlsProxy,
+              onUpdateEpgTimeZoneMode = onUpdateEpgTimeZoneMode,
+              onSetRetentionPolicy = onSetRetentionPolicy,
+              onToggleDailyRule = onToggleDailyRule,
+              onDeleteDailyRule = onDeleteDailyRule,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
               onCheckForUpdates = onCheckForUpdates,
+              onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+              onRetryInstallPendingApk = onRetryInstallPendingApk,
               onOpenUpdateUrl = onOpenUpdateUrl,
               modifier = Modifier.weight(1f).fillMaxWidth(),
             )
@@ -424,14 +441,21 @@ fun SettingsScreenOverlay(
               onResetToDefault = onResetToDefault,
               onUpdateNetworkPreferences = onUpdateNetworkPreferences,
               onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+              onSetChannelSourceOverride = onSetChannelSourceOverride,
               onClearRememberedFranceLinks = onClearRememberedFranceLinks,
               onClearHlsProxy = onClearHlsProxy,
+              onUpdateEpgTimeZoneMode = onUpdateEpgTimeZoneMode,
+              onSetRetentionPolicy = onSetRetentionPolicy,
+              onToggleDailyRule = onToggleDailyRule,
+              onDeleteDailyRule = onDeleteDailyRule,
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
               onCheckForUpdates = onCheckForUpdates,
+              onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+              onRetryInstallPendingApk = onRetryInstallPendingApk,
               onOpenUpdateUrl = onOpenUpdateUrl,
               modifier = Modifier.weight(0.72f).fillMaxHeight(),
             )
@@ -470,14 +494,21 @@ private fun SettingsContentContainer(
   onResetToDefault: () -> Unit,
   onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
   onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onSetChannelSourceOverride: (String, ChannelSourceOverride) -> Unit,
   onClearRememberedFranceLinks: () -> Unit,
   onClearHlsProxy: () -> Unit,
+  onUpdateEpgTimeZoneMode: (EpgTimeZoneMode) -> Unit,
+  onSetRetentionPolicy: (RecordingRetentionPolicy) -> Unit,
+  onToggleDailyRule: (String) -> Unit,
+  onDeleteDailyRule: (String) -> Unit,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
   onCheckForUpdates: () -> Unit,
+  onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
+  onRetryInstallPendingApk: () -> Unit,
   onOpenUpdateUrl: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -507,7 +538,12 @@ private fun SettingsContentContainer(
             onMoveChannelInCategory = onMoveChannelInCategory,
             onResetCategoryOrder = onResetCategoryOrder,
             onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+            onSetChannelSourceOverride = onSetChannelSourceOverride,
             onClearRememberedFranceLinks = onClearRememberedFranceLinks,
+            onUpdateEpgTimeZoneMode = onUpdateEpgTimeZoneMode,
+            onSetRetentionPolicy = onSetRetentionPolicy,
+            onToggleDailyRule = onToggleDailyRule,
+            onDeleteDailyRule = onDeleteDailyRule,
           )
         }
 
@@ -528,6 +564,7 @@ private fun SettingsContentContainer(
             state = state,
             onUpdateNetworkPreferences = onUpdateNetworkPreferences,
             onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+            onSetChannelSourceOverride = onSetChannelSourceOverride,
             onClearRememberedFranceLinks = onClearRememberedFranceLinks,
             onClearHlsProxy = onClearHlsProxy,
           )
@@ -548,6 +585,8 @@ private fun SettingsContentContainer(
             onRefreshPlaylist = onRefreshPlaylist,
             onOpenDebugLog = onOpenDebugLog,
             onCheckForUpdates = onCheckForUpdates,
+            onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+            onRetryInstallPendingApk = onRetryInstallPendingApk,
             onOpenUpdateUrl = onOpenUpdateUrl,
           )
         }
@@ -562,7 +601,12 @@ private fun ChannelOrderSettingsSection(
   onMoveChannelInCategory: (String, String, Int) -> Unit,
   onResetCategoryOrder: (String) -> Unit,
   onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onSetChannelSourceOverride: (String, ChannelSourceOverride) -> Unit,
   onClearRememberedFranceLinks: () -> Unit,
+  onUpdateEpgTimeZoneMode: (EpgTimeZoneMode) -> Unit,
+  onSetRetentionPolicy: (RecordingRetentionPolicy) -> Unit,
+  onToggleDailyRule: (String) -> Unit,
+  onDeleteDailyRule: (String) -> Unit,
 ) {
   val strings = LocalAppStrings.current
   val language = LocalAppLanguage.current
@@ -683,12 +727,25 @@ private fun ChannelOrderSettingsSection(
       FranceTntSourceSettingsBlock(
         selectedPriority = state.networkPreferences.franceTntSourcePriority,
         rememberWorkingLinks = state.networkPreferences.rememberWorkingFranceStreams,
+        channelOverrides = state.networkPreferences.franceChannelSourceOverrides,
         onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+        onSetChannelSourceOverride = onSetChannelSourceOverride,
         onClearRememberedFranceLinks = onClearRememberedFranceLinks,
         tagPrefix = "channels_tab_",
       )
       HorizontalDivider(color = BroadcastBorder)
     }
+
+    DvrAndEpgSettingsBlock(
+      epgTimeZoneMode = state.epgTimeZoneMode,
+      retentionPolicy = state.retentionPolicy,
+      dailyRules = state.dailyRules,
+      onUpdateEpgTimeZoneMode = onUpdateEpgTimeZoneMode,
+      onSetRetentionPolicy = onSetRetentionPolicy,
+      onToggleDailyRule = onToggleDailyRule,
+      onDeleteDailyRule = onDeleteDailyRule,
+    )
+    HorizontalDivider(color = BroadcastBorder)
 
     val categoryChannels =
       remember(state.channels, activeCategory) {
@@ -1120,6 +1177,7 @@ private fun NetworkSettingsSection(
   state: MubasherUiState,
   onUpdateNetworkPreferences: (DohProvider, String, Boolean, NetworkProxyMode, String, Int) -> Boolean,
   onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
+  onSetChannelSourceOverride: (String, ChannelSourceOverride) -> Unit,
   onClearRememberedFranceLinks: () -> Unit,
   onClearHlsProxy: () -> Unit,
 ) {
@@ -1324,7 +1382,9 @@ private fun NetworkSettingsSection(
   FranceTntSourceSettingsBlock(
     selectedPriority = prefs.franceTntSourcePriority,
     rememberWorkingLinks = prefs.rememberWorkingFranceStreams,
+    channelOverrides = prefs.franceChannelSourceOverrides,
     onUpdateFranceSourcePreferences = onUpdateFranceSourcePreferences,
+    onSetChannelSourceOverride = onSetChannelSourceOverride,
     onClearRememberedFranceLinks = onClearRememberedFranceLinks,
     tagPrefix = "",
   )
@@ -1516,6 +1576,8 @@ private fun DiagnosticsSettingsSection(
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
   onCheckForUpdates: () -> Unit,
+  onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
+  onRetryInstallPendingApk: () -> Unit,
   onOpenUpdateUrl: (String) -> Unit,
 ) {
   val strings = LocalAppStrings.current
@@ -1559,63 +1621,13 @@ private fun DiagnosticsSettingsSection(
 
   HorizontalDivider(color = BroadcastBorder)
 
-  Text(
-    text = strings.updateSectionTitle,
-    style = MaterialTheme.typography.titleMedium,
-    color = BroadcastTextPrimary,
-    fontWeight = FontWeight.Bold,
+  InAppUpdateCard(
+    updateState = state.appUpdateState,
+    onCheckForUpdates = onCheckForUpdates,
+    onDownloadAndInstall = onDownloadAndInstallUpdate,
+    onRetryInstallPendingApk = onRetryInstallPendingApk,
+    onOpenUpdateUrl = onOpenUpdateUrl,
   )
-  Text(
-    text = strings.versionLabel(BuildConfig.VERSION_NAME),
-    style = MaterialTheme.typography.bodyMedium,
-    color = BroadcastOrange,
-    fontWeight = FontWeight.SemiBold,
-  )
-
-  val updateStatusText =
-    when (val upd = state.appUpdateState) {
-      AppUpdateState.Idle -> null
-      AppUpdateState.Checking -> strings.updateChecking
-      is AppUpdateState.UpToDate -> strings.updateUpToDate(upd.currentVersion)
-      is AppUpdateState.Available -> strings.updateAvailable(upd.info.latestVersion)
-      is AppUpdateState.Error -> strings.updateCheckFailed
-    }
-  if (updateStatusText != null) {
-    Text(
-      text = updateStatusText,
-      style = MaterialTheme.typography.bodySmall,
-      color =
-        if (state.appUpdateState is AppUpdateState.Available) BroadcastEmerald
-        else BroadcastTextSecondary,
-      modifier = Modifier.testTag("update_status_text"),
-    )
-  }
-
-  Row(
-    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    OutlinedButton(
-      onClick = onCheckForUpdates,
-      border = BorderStroke(1.dp, BroadcastBorder),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("check_updates_button"),
-    ) {
-      Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-      Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.updateCheckButton, color = Color.White)
-    }
-
-    val available = state.appUpdateState as? AppUpdateState.Available
-    if (available != null) {
-      Button(
-        onClick = { onOpenUpdateUrl(available.info.downloadUrl) },
-        colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = Color(0xFF090A0D)),
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("download_update_button"),
-      ) {
-        Text(strings.updateDownloadButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-      }
-    }
-  }
 }
 
 @Composable
@@ -1853,73 +1865,7 @@ private fun SelectableOptionRow(
   }
 }
 
-@Composable
-private fun FranceTntSourceSettingsBlock(
-  selectedPriority: FranceTntSourcePriority,
-  rememberWorkingLinks: Boolean,
-  onUpdateFranceSourcePreferences: (FranceTntSourcePriority, Boolean) -> Unit,
-  onClearRememberedFranceLinks: () -> Unit,
-  tagPrefix: String,
-) {
-  val strings = LocalAppStrings.current
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(
-      text = strings.franceSourceTitle,
-      style = MaterialTheme.typography.titleMedium,
-      color = BroadcastTextPrimary,
-      fontWeight = FontWeight.Bold,
-    )
-    Text(
-      text = strings.franceSourceDesc,
-      style = MaterialTheme.typography.labelSmall,
-      color = BroadcastTextSecondary,
-    )
 
-    val options =
-      listOf(
-        Triple(FranceTntSourcePriority.AUTO, strings.franceSourceAutoTitle, strings.franceSourceAutoDesc),
-        Triple(FranceTntSourcePriority.PARATV_FIRST, strings.franceSourceParaTvTitle, strings.franceSourceParaTvDesc),
-        Triple(FranceTntSourcePriority.OFFICIAL_FIRST, strings.franceSourceOfficialTitle, strings.franceSourceOfficialDesc),
-        Triple(FranceTntSourcePriority.OTHER_FIRST, strings.franceSourceOtherTitle, strings.franceSourceOtherDesc),
-      )
-
-    options.forEach { (priority, title, desc) ->
-      SelectableOptionRow(
-        title = title,
-        subtitle = desc,
-        selected = selectedPriority == priority,
-        onClick = { onUpdateFranceSourcePreferences(priority, rememberWorkingLinks) },
-        testTag = "${tagPrefix}france_source_${priority.key}",
-      )
-    }
-
-    SelectableOptionRow(
-      title = strings.rememberFranceLinksTitle,
-      subtitle = strings.rememberFranceLinksDesc,
-      selected = rememberWorkingLinks,
-      onClick = { onUpdateFranceSourcePreferences(selectedPriority, !rememberWorkingLinks) },
-      testTag = "${tagPrefix}remember_france_links_toggle",
-    )
-
-    OutlinedButton(
-      onClick = onClearRememberedFranceLinks,
-      border = BorderStroke(1.dp, BroadcastBorder),
-      modifier =
-        Modifier
-          .minimumInteractiveComponentSize()
-          .testTag("${tagPrefix}clear_remembered_france_links_button"),
-    ) {
-      Icon(
-        painterResource(R.drawable.ic_restart_alt),
-        contentDescription = null,
-        tint = Color.White,
-        modifier = Modifier.size(16.dp),
-      )
-      Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.clearRememberedFranceLinksButton, color = Color.White)
-    }
-  }
-}
 
 @Composable
 private fun textFieldColors() =

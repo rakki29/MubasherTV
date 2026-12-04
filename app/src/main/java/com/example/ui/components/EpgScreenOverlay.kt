@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,17 +25,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -70,20 +79,26 @@ import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
 import com.example.model.ChannelEpg
+import com.example.model.DailyRecordingRule
 import com.example.model.EpgProgram
+import com.example.model.EpgTimeFormatter
+import com.example.model.EpgTimeZoneMode
+import com.example.model.RecordingItem
+import com.example.model.ScheduledRecording
+import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
+import com.example.ui.theme.BroadcastCrimson
+import com.example.ui.theme.BroadcastEmerald
 import com.example.ui.theme.BroadcastLiveDot
+import com.example.ui.theme.BroadcastOrange
 import com.example.ui.theme.BroadcastSurface
 import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun EpgScreenOverlay(
@@ -91,6 +106,18 @@ fun EpgScreenOverlay(
   channels: List<Channel>,
   activeChannelIndex: Int,
   epgProvider: (Channel) -> ChannelEpg,
+  epgTimeZoneMode: EpgTimeZoneMode = EpgTimeZoneMode.MOROCCO,
+  selectedProgram: Pair<Channel, EpgProgram>? = null,
+  recordings: List<RecordingItem> = emptyList(),
+  scheduledRecordings: List<ScheduledRecording> = emptyList(),
+  dailyRules: List<DailyRecordingRule> = emptyList(),
+  onToggleTimeZone: (EpgTimeZoneMode) -> Unit = {},
+  onSelectProgramDetails: (Channel, EpgProgram) -> Unit = { _, _ -> },
+  onCloseProgramDetails: () -> Unit = {},
+  onScheduleRecord: (Channel, EpgProgram) -> Unit = { _, _ -> },
+  onCancelSchedule: (String) -> Unit = {},
+  onToggleDailyRule: (Channel, EpgProgram) -> Unit = { _, _ -> },
+  onDeleteRecording: (String) -> Unit = {},
   onWatchChannel: (Int) -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
@@ -118,10 +145,9 @@ fun EpgScreenOverlay(
   }
 
   val inspectedChannel = channels.getOrNull(inspectedIndex)
-  val inspectedEpg = remember(inspectedChannel?.id, language) {
+  val inspectedEpg = remember(inspectedChannel?.id, language, epgTimeZoneMode) {
     inspectedChannel?.let(epgProvider)
   }
-  val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
   BoxWithConstraints(
     modifier =
@@ -138,7 +164,7 @@ fun EpgScreenOverlay(
       modifier = Modifier.fillMaxSize(),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      // Top EPG Header: Prominently displays selected Channel Logo + Channel Name above the 24h EPG
+      // Top EPG Header: Selected Channel + Timezone Toggle (Morocco / GMT) + Close
       Row(
         modifier =
           Modifier
@@ -190,34 +216,77 @@ fun EpgScreenOverlay(
           }
         }
 
-        var closeFocused by remember { mutableStateOf(false) }
-        Surface(
-          onClick = onClose,
-          shape = RoundedCornerShape(10.dp),
-          color = if (closeFocused) Color.White else BroadcastSurfaceElevated,
-          border = BorderStroke(1.5.dp, if (closeFocused) Color.White else BroadcastBorder),
-          modifier =
-            Modifier
-              .minimumInteractiveComponentSize()
-              .onFocusChanged { closeFocused = it.isFocused }
-              .testTag("epg_close_button"),
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          val nextMode =
+            if (epgTimeZoneMode == EpgTimeZoneMode.MOROCCO) EpgTimeZoneMode.GMT
+            else EpgTimeZoneMode.MOROCCO
+          val tzLabel =
+            if (epgTimeZoneMode == EpgTimeZoneMode.MOROCCO) strings.epgTimeZoneMorocco
+            else strings.epgTimeZoneGmt
+          var tzFocused by remember { mutableStateOf(false) }
+          Surface(
+            onClick = { onToggleTimeZone(nextMode) },
+            shape = RoundedCornerShape(10.dp),
+            color = if (tzFocused) Color.White else BroadcastSurfaceElevated,
+            border = BorderStroke(1.5.dp, if (tzFocused) Color.White else BroadcastBorder),
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .onFocusChanged { tzFocused = it.isFocused }
+                .testTag("epg_timezone_toggle"),
           ) {
-            Icon(
-              Icons.Rounded.Close,
-              contentDescription = strings.actionClose,
-              tint = if (closeFocused) Color(0xFF090A0D) else Color.White,
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text = strings.actionClose,
-              style = MaterialTheme.typography.labelMedium,
-              color = if (closeFocused) Color(0xFF090A0D) else Color.White,
-            )
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                painter = painterResource(R.drawable.ic_schedule),
+                contentDescription = strings.epgTimeZoneLabel,
+                tint = if (tzFocused) Color(0xFF090A0D) else BroadcastOrange,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = tzLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (tzFocused) Color(0xFF090A0D) else Color.White,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+
+          var closeFocused by remember { mutableStateOf(false) }
+          Surface(
+            onClick = onClose,
+            shape = RoundedCornerShape(10.dp),
+            color = if (closeFocused) Color.White else BroadcastSurfaceElevated,
+            border = BorderStroke(1.5.dp, if (closeFocused) Color.White else BroadcastBorder),
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .onFocusChanged { closeFocused = it.isFocused }
+                .testTag("epg_close_button"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                Icons.Rounded.Close,
+                contentDescription = strings.actionClose,
+                tint = if (closeFocused) Color(0xFF090A0D) else Color.White,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = strings.actionClose,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (closeFocused) Color(0xFF090A0D) else Color.White,
+              )
+            }
           }
         }
       }
@@ -241,10 +310,14 @@ fun EpgScreenOverlay(
           EpgSchedulePane(
             channel = inspectedChannel,
             epg = inspectedEpg,
-            timeFormat = timeFormat,
+            epgTimeZoneMode = epgTimeZoneMode,
+            recordings = recordings,
+            scheduledRecordings = scheduledRecordings,
+            dailyRules = dailyRules,
             watchButtonFocusRequester = watchButtonFocusRequester,
             channelFocusRequester = activeChannelFocusRequester,
             onWatch = { onWatchChannel(inspectedIndex) },
+            onSelectProgramDetails = { ch, prog -> onSelectProgramDetails(ch, prog) },
             modifier = Modifier.weight(0.60f).fillMaxWidth(),
           )
         }
@@ -266,14 +339,62 @@ fun EpgScreenOverlay(
           EpgSchedulePane(
             channel = inspectedChannel,
             epg = inspectedEpg,
-            timeFormat = timeFormat,
+            epgTimeZoneMode = epgTimeZoneMode,
+            recordings = recordings,
+            scheduledRecordings = scheduledRecordings,
+            dailyRules = dailyRules,
             watchButtonFocusRequester = watchButtonFocusRequester,
             channelFocusRequester = activeChannelFocusRequester,
             onWatch = { onWatchChannel(inspectedIndex) },
+            onSelectProgramDetails = { ch, prog -> onSelectProgramDetails(ch, prog) },
             modifier = Modifier.weight(0.66f).fillMaxHeight(),
           )
         }
       }
+    }
+
+    // Centered EPG Program Details & DVR Scheduling Dialog
+    if (selectedProgram != null) {
+      val (detailChannel, detailProgram) = selectedProgram
+      val matchedRecording =
+        recordings.firstOrNull { rec ->
+          rec.channelId == detailChannel.id &&
+            rec.programTitle.equals(detailProgram.title, ignoreCase = true)
+        }
+      val matchedSchedule =
+        scheduledRecordings.firstOrNull { sched ->
+          sched.channelId == detailChannel.id &&
+            sched.programStartMillis == detailProgram.startMillis
+        }
+      val hasDailyRule =
+        dailyRules.any { rule ->
+          rule.channelId == detailChannel.id &&
+            rule.programTitleQuery.equals(detailProgram.title, ignoreCase = true)
+        }
+      val channelIdx = channels.indexOfFirst { it.id == detailChannel.id }.takeIf { it >= 0 } ?: inspectedIndex
+
+      EpgProgramDetailsDialog(
+        channel = detailChannel,
+        program = detailProgram,
+        epgTimeZoneMode = epgTimeZoneMode,
+        matchedRecording = matchedRecording,
+        matchedSchedule = matchedSchedule,
+        hasDailyRule = hasDailyRule,
+        onWatchLive = {
+          onCloseProgramDetails()
+          onWatchChannel(channelIdx)
+        },
+        onToggleSchedule = {
+          if (matchedSchedule != null) onCancelSchedule(matchedSchedule.id)
+          else onScheduleRecord(detailChannel, detailProgram)
+        },
+        onToggleDaily = { onToggleDailyRule(detailChannel, detailProgram) },
+        onDeleteRecording = { recId ->
+          onDeleteRecording(recId)
+          onCloseProgramDetails()
+        },
+        onDismiss = onCloseProgramDetails,
+      )
     }
   }
 }
@@ -384,10 +505,14 @@ private fun EpgChannelColumn(
 private fun EpgSchedulePane(
   channel: Channel?,
   epg: ChannelEpg?,
-  timeFormat: SimpleDateFormat,
+  epgTimeZoneMode: EpgTimeZoneMode,
+  recordings: List<RecordingItem>,
+  scheduledRecordings: List<ScheduledRecording>,
+  dailyRules: List<DailyRecordingRule>,
   watchButtonFocusRequester: FocusRequester,
   channelFocusRequester: FocusRequester,
   onWatch: () -> Unit,
+  onSelectProgramDetails: (Channel, EpgProgram) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalAppStrings.current
@@ -505,16 +630,34 @@ private fun EpgSchedulePane(
             ) { idx, program ->
               val isNow = nowMillis in program.startMillis..program.endMillis
               val isNext = !isNow && idx == liveSlotIndex + 1
+              val isRecorded =
+                recordings.any { rec ->
+                  rec.channelId == channel.id && rec.programTitle.equals(program.title, ignoreCase = true)
+                }
+              val isScheduled =
+                scheduledRecordings.any { sched ->
+                  sched.channelId == channel.id && sched.programStartMillis == program.startMillis
+                }
+              val isDaily =
+                dailyRules.any { rule ->
+                  rule.enabled &&
+                    rule.channelId == channel.id &&
+                    rule.programTitleQuery.equals(program.title, ignoreCase = true)
+                }
+
               EpgTimelineCard(
                 program = program,
                 isNow = isNow,
                 isNext = isNext,
-                timeFormat = timeFormat,
+                isRecorded = isRecorded,
+                isScheduled = isScheduled,
+                isDaily = isDaily,
+                epgTimeZoneMode = epgTimeZoneMode,
                 nowMillis = nowMillis,
                 focusRequester = if (idx == liveSlotIndex) scheduleAnchorFocusRequester else null,
                 channelFocusRequester = channelFocusRequester,
                 isRtl = isRtl,
-                onSelect = onWatch,
+                onSelect = { onSelectProgramDetails(channel, program) },
               )
             }
           }
@@ -529,7 +672,10 @@ private fun EpgTimelineCard(
   program: EpgProgram,
   isNow: Boolean,
   isNext: Boolean,
-  timeFormat: SimpleDateFormat,
+  isRecorded: Boolean,
+  isScheduled: Boolean,
+  isDaily: Boolean,
+  epgTimeZoneMode: EpgTimeZoneMode,
   nowMillis: Long,
   focusRequester: FocusRequester?,
   channelFocusRequester: FocusRequester,
@@ -538,8 +684,7 @@ private fun EpgTimelineCard(
 ) {
   val strings = LocalAppStrings.current
   var isFocused by remember { mutableStateOf(false) }
-  val timeRange =
-    "${timeFormat.format(Date(program.startMillis))} – ${timeFormat.format(Date(program.endMillis))}"
+  val timeRange = EpgTimeFormatter.formatTimeRange(program.startMillis, program.endMillis, epgTimeZoneMode)
 
   Column(
     modifier =
@@ -570,10 +715,12 @@ private fun EpgTimelineCard(
           }
         )
         .border(
-          width = if (isFocused) 2.dp else if (isNow) 1.5.dp else 1.dp,
+          width = if (isFocused) 2.dp else if (isNow || isRecorded || isScheduled) 1.5.dp else 1.dp,
           color =
             when {
               isFocused -> Color.White
+              isRecorded -> BroadcastEmerald.copy(alpha = 0.8f)
+              isScheduled || isDaily -> BroadcastAmber.copy(alpha = 0.8f)
               isNow -> Color.White.copy(alpha = 0.7f)
               else -> BroadcastBorder
             },
@@ -586,23 +733,35 @@ private fun EpgTimelineCard(
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       if (isNow || isNext) {
-        Box(
-          modifier =
-            Modifier
-              .clip(RoundedCornerShape(50))
-              .background(if (isNow) BroadcastLiveDot else BroadcastSurfaceElevated)
-              .padding(horizontal = 8.dp, vertical = 2.dp),
-        ) {
-          Text(
-            text = if (isNow) strings.nowLabel else strings.nextLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-          )
-        }
+        EpgBadgePill(
+          text = if (isNow) strings.nowLabel else strings.nextLabel,
+          bgColor = if (isNow) BroadcastLiveDot else BroadcastSurfaceElevated,
+          textColor = Color.White,
+        )
+      }
+      if (isRecorded) {
+        EpgBadgePill(
+          text = strings.epgRecordedBadge,
+          bgColor = BroadcastEmerald.copy(alpha = 0.22f),
+          textColor = BroadcastEmerald,
+        )
+      }
+      if (isScheduled) {
+        EpgBadgePill(
+          text = strings.epgScheduledBadge,
+          bgColor = BroadcastAmber.copy(alpha = 0.22f),
+          textColor = BroadcastAmber,
+        )
+      }
+      if (isDaily) {
+        EpgBadgePill(
+          text = strings.epgDailyBadge,
+          bgColor = BroadcastOrange.copy(alpha = 0.18f),
+          textColor = BroadcastOrange,
+        )
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
@@ -627,6 +786,20 @@ private fun EpgTimelineCard(
       fontWeight = if (isFocused || isNow) FontWeight.Bold else FontWeight.SemiBold,
     )
 
+    if (program.subtitle.isNotBlank() || program.category.isNotBlank()) {
+      val subLine =
+        listOf(program.category, program.subtitle)
+          .filter { it.isNotBlank() }
+          .joinToString(" • ")
+      Text(
+        text = subLine,
+        style = MaterialTheme.typography.labelSmall,
+        color = BroadcastOrange,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+
     if (program.description.isNotBlank()) {
       Text(
         text = program.description,
@@ -644,6 +817,277 @@ private fun EpgTimelineCard(
         color = Color.White,
         trackColor = BroadcastBorder,
       )
+    }
+  }
+}
+
+@Composable
+private fun EpgBadgePill(
+  text: String,
+  bgColor: Color,
+  textColor: Color,
+) {
+  Box(
+    modifier =
+      Modifier
+        .clip(RoundedCornerShape(50))
+        .background(bgColor)
+        .padding(horizontal = 8.dp, vertical = 2.dp),
+  ) {
+    Text(
+      text = text,
+      style = MaterialTheme.typography.labelSmall,
+      color = textColor,
+      fontWeight = FontWeight.Bold,
+    )
+  }
+}
+
+@Composable
+private fun EpgProgramDetailsDialog(
+  channel: Channel,
+  program: EpgProgram,
+  epgTimeZoneMode: EpgTimeZoneMode,
+  matchedRecording: RecordingItem?,
+  matchedSchedule: ScheduledRecording?,
+  hasDailyRule: Boolean,
+  onWatchLive: () -> Unit,
+  onToggleSchedule: () -> Unit,
+  onToggleDaily: () -> Unit,
+  onDeleteRecording: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
+  val watchRequester = remember { FocusRequester() }
+
+  LaunchedEffect(program.startMillis, program.title) {
+    delay(24L)
+    runCatching { watchRequester.requestFocus() }
+  }
+
+  val tzLabel =
+    if (epgTimeZoneMode == EpgTimeZoneMode.MOROCCO) strings.epgTimeZoneMorocco
+    else strings.epgTimeZoneGmt
+  val formattedTime =
+    "${EpgTimeFormatter.formatDateTime(program.startMillis, epgTimeZoneMode)} – ${EpgTimeFormatter.formatTime(program.endMillis, epgTimeZoneMode)} ($tzLabel)"
+
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(Color.Black.copy(alpha = 0.74f))
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          onClick = onDismiss,
+        )
+        .padding(20.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .widthIn(max = 560.dp)
+          .clip(RoundedCornerShape(20.dp))
+          .background(BroadcastSurface)
+          .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+          )
+          .padding(20.dp)
+          .verticalScroll(rememberScrollState())
+          .testTag("epg_program_details_dialog"),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          ChannelLogoBadge(
+            logoUrl = channel.logoUrl,
+            channelName = channel.displayName(language),
+            size = 44.dp,
+            isCircular = true,
+            isHighlighted = true,
+          )
+          Column {
+            Text(
+              text = channel.displayName(language),
+              style = MaterialTheme.typography.titleMedium,
+              color = BroadcastTextPrimary,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = strings.epgDetailsTitle,
+              style = MaterialTheme.typography.labelSmall,
+              color = BroadcastTextSecondary,
+            )
+          }
+        }
+        Surface(
+          onClick = onDismiss,
+          shape = RoundedCornerShape(10.dp),
+          color = BroadcastSurfaceElevated,
+          border = BorderStroke(1.dp, BroadcastBorder),
+          modifier = Modifier.minimumInteractiveComponentSize().size(44.dp).testTag("epg_details_close_button"),
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Icon(Icons.Rounded.Close, contentDescription = strings.actionClose, tint = Color.White, modifier = Modifier.size(18.dp))
+          }
+        }
+      }
+
+      HorizontalDivider(color = BroadcastBorder)
+
+      Text(
+        text = program.title,
+        style = MaterialTheme.typography.headlineSmall,
+        color = Color.White,
+        fontWeight = FontWeight.Bold,
+      )
+
+      if (program.subtitle.isNotBlank()) {
+        Text(
+          text = program.subtitle,
+          style = MaterialTheme.typography.titleSmall,
+          color = BroadcastOrange,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+
+      Text(
+        text = formattedTime,
+        style = MaterialTheme.typography.labelLarge,
+        color = BroadcastEmerald,
+      )
+
+      if (program.category.isNotBlank() || program.episodeNum.isNotBlank()) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          if (program.category.isNotBlank()) {
+            Text(
+              text = "${strings.epgCategoryLabel}: ${program.category}",
+              style = MaterialTheme.typography.labelMedium,
+              color = BroadcastTextSecondary,
+            )
+          }
+          if (program.episodeNum.isNotBlank()) {
+            Text(
+              text = "${strings.epgEpisodeLabel}: ${program.episodeNum}",
+              style = MaterialTheme.typography.labelMedium,
+              color = BroadcastTextSecondary,
+            )
+          }
+        }
+      }
+
+      if (program.description.isNotBlank()) {
+        Text(
+          text = program.description,
+          style = MaterialTheme.typography.bodyMedium,
+          color = BroadcastTextPrimary,
+        )
+      }
+
+      Text(
+        text = strings.epgPreRollHint,
+        style = MaterialTheme.typography.labelSmall,
+        color = BroadcastTextSecondary,
+      )
+
+      HorizontalDivider(color = BroadcastBorder)
+
+      Row(
+        modifier = Modifier.fillMaxWidth().focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Button(
+          onClick = onWatchLive,
+          colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .focusRequester(watchRequester)
+              .testTag("epg_details_watch_button"),
+        ) {
+          Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(strings.epgTuneButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+
+        Button(
+          onClick = onToggleSchedule,
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = if (matchedSchedule != null) BroadcastCrimson else BroadcastLiveDot,
+              contentColor = Color.White,
+            ),
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .testTag("epg_details_record_button"),
+        ) {
+          Text(
+            text = if (matchedSchedule != null) strings.epgCancelScheduleButton else strings.epgScheduleRecordButton,
+            color = if (matchedSchedule != null) Color(0xFF090A0D) else Color.White,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth().focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedButton(
+          onClick = onToggleDaily,
+          border = BorderStroke(1.5.dp, if (hasDailyRule) BroadcastEmerald else BroadcastBorder),
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .testTag("epg_details_daily_button"),
+        ) {
+          Text(
+            text = if (hasDailyRule) strings.epgRemoveDailyButton else strings.epgDailyRecordButton,
+            color = if (hasDailyRule) BroadcastEmerald else Color.White,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        if (matchedRecording != null) {
+          OutlinedButton(
+            onClick = { onDeleteRecording(matchedRecording.id) },
+            border = BorderStroke(1.5.dp, BroadcastCrimson),
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("epg_details_delete_button"),
+          ) {
+            Icon(Icons.Rounded.Delete, contentDescription = strings.actionDelete, tint = BroadcastCrimson, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(strings.actionDelete, color = BroadcastCrimson)
+          }
+        }
+      }
     }
   }
 }

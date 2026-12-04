@@ -80,20 +80,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
+import com.example.model.EpgTimeFormatter
 import com.example.model.PlaylistSource
+import com.example.model.RecordingItem
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
+import com.example.ui.theme.BroadcastCrimson
 import com.example.ui.theme.BroadcastEmerald
+import com.example.ui.theme.BroadcastLiveDot
+import com.example.ui.theme.BroadcastOrange
+import com.example.ui.theme.BroadcastSurface
 import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
+import androidx.compose.material.icons.rounded.Delete
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -107,6 +116,8 @@ fun ChannelSidebarPanel(
   drawerFocusRequester: FocusRequester,
   programTitleProvider: (Channel) -> String,
   onSelectChannelId: (String) -> Unit,
+  onPlayRecording: (RecordingItem) -> Unit = {},
+  onDeleteRecording: (String) -> Unit = {},
   onSecondDpadLeft: () -> Unit,
   onStepBackToChannels: () -> Unit,
   onCloseSidebar: () -> Unit,
@@ -157,6 +168,8 @@ fun ChannelSidebarPanel(
               programTitleProvider = programTitleProvider,
               showCompactHeader = true,
               onSelectChannelId = onSelectChannelId,
+              onPlayRecording = onPlayRecording,
+              onDeleteRecording = onDeleteRecording,
               onSecondDpadLeft = onSecondDpadLeft,
               onCloseSidebar = onCloseSidebar,
               onSelectCategory = onSelectCategory,
@@ -206,6 +219,8 @@ fun ChannelSidebarPanel(
               programTitleProvider = programTitleProvider,
               showCompactHeader = false,
               onSelectChannelId = onSelectChannelId,
+              onPlayRecording = onPlayRecording,
+              onDeleteRecording = onDeleteRecording,
               onSecondDpadLeft = onSecondDpadLeft,
               onCloseSidebar = onCloseSidebar,
               onSelectCategory = onSelectCategory,
@@ -229,6 +244,8 @@ private fun ChannelListColumn(
   programTitleProvider: (Channel) -> String,
   showCompactHeader: Boolean,
   onSelectChannelId: (String) -> Unit,
+  onPlayRecording: (RecordingItem) -> Unit,
+  onDeleteRecording: (String) -> Unit,
   onSecondDpadLeft: () -> Unit,
   onCloseSidebar: () -> Unit,
   onSelectCategory: (String) -> Unit,
@@ -357,6 +374,20 @@ private fun ChannelListColumn(
       }
     }
 
+    if (state.selectedCategory == CategoryKeys.RECORDINGS) {
+      RecordingsSidebarContent(
+        state = state,
+        activeChannelFocusRequester = activeChannelFocusRequester,
+        onPlayRecording = onPlayRecording,
+        onDeleteRecording = onDeleteRecording,
+        onSecondDpadLeft = onSecondDpadLeft,
+        onCloseSidebar = onCloseSidebar,
+        onUserInteraction = onUserInteraction,
+        modifier = Modifier.fillMaxWidth().weight(1f),
+      )
+      return@Column
+    }
+
     val activeId = state.currentChannel?.id
     val hasActiveInList =
       remember(displayedChannels, activeId) {
@@ -368,7 +399,30 @@ private fun ChannelListColumn(
 
     if (displayedChannels.isEmpty()) {
       Box(
-        modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp),
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .focusRequester(activeChannelFocusRequester)
+            .onPreviewKeyEvent { event ->
+              if (event.type == KeyEventType.KeyDown) {
+                when (event.key) {
+                  Key.DirectionLeft -> {
+                    onSecondDpadLeft()
+                    true
+                  }
+                  Key.DirectionRight -> {
+                    onCloseSidebar()
+                    true
+                  }
+                  else -> false
+                }
+              } else {
+                false
+              }
+            }
+            .focusable()
+            .padding(16.dp),
         contentAlignment = Alignment.Center,
       ) {
         Text(
@@ -447,10 +501,223 @@ private fun ChannelListColumn(
   }
 }
 
+@Composable
+private fun RecordingsSidebarContent(
+  state: MubasherUiState,
+  activeChannelFocusRequester: FocusRequester,
+  onPlayRecording: (RecordingItem) -> Unit,
+  onDeleteRecording: (String) -> Unit,
+  onSecondDpadLeft: () -> Unit,
+  onCloseSidebar: () -> Unit,
+  onUserInteraction: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val strings = LocalAppStrings.current
+  val language = LocalAppLanguage.current
+  val groupedRecordings =
+    remember(state.recordings, language) {
+      state.recordings.groupBy { rec ->
+        if (language == AppLanguage.ARABIC) {
+          rec.channelNameAr.ifBlank { rec.channelNameEn }
+        } else {
+          rec.channelNameEn.ifBlank { rec.channelNameAr }
+        }
+      }
+    }
+
+  if (state.recordings.isEmpty()) {
+    Box(
+      modifier =
+        modifier
+          .focusRequester(activeChannelFocusRequester)
+          .onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown) {
+              when (event.key) {
+                Key.DirectionLeft -> {
+                  onSecondDpadLeft()
+                  true
+                }
+                Key.DirectionRight -> {
+                  onCloseSidebar()
+                  true
+                }
+                else -> false
+              }
+            } else {
+              false
+            }
+          }
+          .focusable()
+          .padding(16.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        text = strings.noRecordingsMessage,
+        style = MaterialTheme.typography.bodyMedium,
+        color = BroadcastTextSecondary,
+      )
+    }
+    return
+  }
+
+  @OptIn(ExperimentalFoundationApi::class)
+  CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
+    LazyColumn(
+      contentPadding = PaddingValues(vertical = 4.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = modifier,
+    ) {
+      var globalIndex = 0
+      groupedRecordings.forEach { (channelHeader, items) ->
+        item(key = "rec_header_$channelHeader") {
+          Text(
+            text = "$channelHeader (${items.size})",
+            style = MaterialTheme.typography.labelMedium,
+            color = BroadcastOrange,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+          )
+        }
+        itemsIndexed(
+          items = items,
+          key = { _, rec -> rec.id },
+        ) { _, rec ->
+          val isAnchor = globalIndex == 0
+          globalIndex++
+          val isPlayingThis = state.playingRecording?.id == rec.id
+          var isFocused by remember { mutableStateOf(false) }
+          val durSec = (rec.durationMillis / 1000L).coerceAtLeast(1L)
+          val durStr = String.format(Locale.US, "%02d:%02d", durSec / 60L, durSec % 60L)
+          val sizeMb = String.format(Locale.US, "%.1f MB", rec.fileSizeBytes / (1024f * 1024f))
+          val dateStr = EpgTimeFormatter.formatDateTime(rec.startMillis, state.epgTimeZoneMode)
+
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                  when {
+                    isFocused -> BroadcastCardFocused
+                    isPlayingThis -> Color.White.copy(alpha = 0.12f)
+                    else -> BroadcastSurfaceElevated.copy(alpha = 0.65f)
+                  }
+                )
+                .border(
+                  width = if (isFocused) 2.dp else 1.dp,
+                  color =
+                    when {
+                      isFocused -> Color.White
+                      isPlayingThis -> BroadcastEmerald
+                      else -> BroadcastBorder
+                    },
+                  shape = RoundedCornerShape(12.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Column(
+              modifier =
+                Modifier
+                  .weight(1f)
+                  .minimumInteractiveComponentSize()
+                  .then(if (isAnchor) Modifier.focusRequester(activeChannelFocusRequester) else Modifier)
+                  .onFocusChanged {
+                    isFocused = it.isFocused
+                    if (it.isFocused) onUserInteraction()
+                  }
+                  .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                      when (event.key) {
+                        Key.DirectionLeft -> {
+                          onSecondDpadLeft()
+                          true
+                        }
+                        Key.DirectionRight -> {
+                          onCloseSidebar()
+                          true
+                        }
+                        else -> false
+                      }
+                    } else {
+                      false
+                    }
+                  }
+                  .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp &&
+                      (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)
+                    ) {
+                      onUserInteraction()
+                      onPlayRecording(rec)
+                      true
+                    } else {
+                      false
+                    }
+                  }
+                  .focusable()
+                  .clickable {
+                    onUserInteraction()
+                    onPlayRecording(rec)
+                  }
+                  .padding(horizontal = 4.dp, vertical = 4.dp)
+                  .testTag("recording_item_${rec.id}"),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Text(
+                text = rec.programTitle.ifBlank { channelHeader },
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "$dateStr • $durStr • ${rec.qualityLabel.ifBlank { "TS" }} • $sizeMb",
+                style = MaterialTheme.typography.labelSmall,
+                color = BroadcastTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            Surface(
+              onClick = {
+                onUserInteraction()
+                onDeleteRecording(rec.id)
+              },
+              shape = RoundedCornerShape(10.dp),
+              color = BroadcastSurface,
+              border = BorderStroke(1.dp, BroadcastBorder),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .size(44.dp)
+                  .testTag("delete_recording_${rec.id}"),
+            ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Icon(
+                  imageVector = Icons.Rounded.Delete,
+                  contentDescription = strings.actionDelete,
+                  tint = BroadcastCrimson,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 private fun categoryLabel(category: String, strings: com.example.i18n.AppStrings): String =
   when (category) {
     CategoryKeys.ALL -> strings.allChannelsCategory
     CategoryKeys.FAVORITES -> strings.favoritesCategory
+    CategoryKeys.RECORDINGS -> strings.recordingsCategory
     CategoryKeys.NEWS -> strings.newsCategory
     CategoryKeys.SNRT_MAROC -> strings.snrtMarocCategory
     CategoryKeys.FRANCE_TNT -> strings.franceTntCategory
@@ -696,9 +963,17 @@ private fun PlaylistCategoryDrawer(
         label = label,
         isSelected = isSelected,
         iconPainter =
-          if (category == CategoryKeys.FAVORITES) rememberVectorPainter(Icons.Rounded.Star)
-          else null,
-        iconTint = if (category == CategoryKeys.FAVORITES) BroadcastAmber else Color.White,
+          when (category) {
+            CategoryKeys.FAVORITES -> rememberVectorPainter(Icons.Rounded.Star)
+            CategoryKeys.RECORDINGS -> painterResource(R.drawable.ic_schedule)
+            else -> null
+          },
+        iconTint =
+          when (category) {
+            CategoryKeys.FAVORITES -> BroadcastAmber
+            CategoryKeys.RECORDINGS -> BroadcastLiveDot
+            else -> Color.White
+          },
         focusRequester = null,
         channelListFocusRequester = channelListFocusRequester,
         onStepRight = onStepBackToChannels,

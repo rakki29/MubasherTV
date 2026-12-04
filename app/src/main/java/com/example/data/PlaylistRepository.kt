@@ -11,10 +11,12 @@ import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.DpadUpDownAction
 import com.example.model.EpgProgram
+import com.example.model.EpgTimeZoneMode
 import com.example.model.OkButtonAction
 import com.example.model.PlaylistData
 import com.example.model.PlaylistSource
 import com.example.model.RemotePreferences
+import com.example.network.ChannelSourceOverride
 import com.example.network.DohProvider
 import com.example.network.NetworkPreferences
 import com.example.network.NetworkProxyMode
@@ -27,6 +29,8 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.StringReader
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -34,6 +38,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 
 class PlaylistRepository(private val context: Context) {
 
@@ -41,6 +46,7 @@ class PlaylistRepository(private val context: Context) {
     val language: AppLanguage,
     val remotePreferences: RemotePreferences,
     val networkPreferences: NetworkPreferences,
+    val epgTimeZoneMode: EpgTimeZoneMode = EpgTimeZoneMode.MOROCCO,
     val playlistSources: List<PlaylistSource>,
     val activeSource: PlaylistSource,
     val playlistData: PlaylistData,
@@ -143,11 +149,50 @@ class PlaylistRepository(private val context: Context) {
           ),
         rememberWorkingFranceStreams =
           prefs.getBoolean(AppConstants.KEY_REMEMBER_FRANCE_WORKING_URLS, true),
+        franceChannelSourceOverrides = getFranceChannelSourceOverrides(),
       )
     } catch (t: Throwable) {
       AppLogger.logError("getNetworkPreferences", t)
       NetworkPreferences()
     }
+
+  fun getFranceChannelSourceOverrides(): Map<String, ChannelSourceOverride> =
+    try {
+      val raw = prefs.getString(AppConstants.KEY_FRANCE_CHANNEL_SOURCE_OVERRIDES_JSON, null)
+      if (raw.isNullOrBlank()) {
+        emptyMap()
+      } else {
+        val obj = JSONObject(raw)
+        val map = LinkedHashMap<String, ChannelSourceOverride>()
+        obj.keys().forEach { key ->
+          val mode = ChannelSourceOverride.fromKey(obj.optString(key, ""))
+          if (mode != ChannelSourceOverride.OFF) {
+            map[key] = mode
+          }
+        }
+        map
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("getFranceChannelSourceOverrides", t)
+      emptyMap()
+    }
+
+  private fun saveFranceChannelSourceOverrides(overrides: Map<String, ChannelSourceOverride>) {
+    try {
+      val obj = JSONObject()
+      overrides.forEach { (k, v) ->
+        if (k.isNotBlank() && v != ChannelSourceOverride.OFF) {
+          obj.put(k, v.key)
+        }
+      }
+      prefs
+        .edit()
+        .putString(AppConstants.KEY_FRANCE_CHANNEL_SOURCE_OVERRIDES_JSON, obj.toString())
+        .apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveFranceChannelSourceOverrides", t)
+    }
+  }
 
   fun saveNetworkPreferences(networkPrefs: NetworkPreferences) {
     try {
@@ -156,6 +201,7 @@ class PlaylistRepository(private val context: Context) {
       val cleanPort =
         if (networkPrefs.networkProxyPort in 1..65535) networkPrefs.networkProxyPort
         else networkPrefs.networkProxyMode.defaultPort
+      saveFranceChannelSourceOverrides(networkPrefs.franceChannelSourceOverrides)
       prefs
         .edit()
         .putString(AppConstants.KEY_DOH_PROVIDER, networkPrefs.dohProvider.key)
@@ -269,6 +315,7 @@ class PlaylistRepository(private val context: Context) {
         saved.isEmpty() -> com.example.ui.CategoryKeys.ALL
         saved.equals(com.example.ui.CategoryKeys.ALL, ignoreCase = true) -> com.example.ui.CategoryKeys.ALL
         saved.equals(com.example.ui.CategoryKeys.FAVORITES, ignoreCase = true) -> com.example.ui.CategoryKeys.FAVORITES
+        saved.equals(com.example.ui.CategoryKeys.RECORDINGS, ignoreCase = true) -> com.example.ui.CategoryKeys.RECORDINGS
         else -> normalizeCategoryKey(saved)
       }
     } catch (t: Throwable) {
@@ -284,11 +331,30 @@ class PlaylistRepository(private val context: Context) {
           trimmed.isEmpty() -> com.example.ui.CategoryKeys.ALL
           trimmed.equals(com.example.ui.CategoryKeys.ALL, ignoreCase = true) -> com.example.ui.CategoryKeys.ALL
           trimmed.equals(com.example.ui.CategoryKeys.FAVORITES, ignoreCase = true) -> com.example.ui.CategoryKeys.FAVORITES
+          trimmed.equals(com.example.ui.CategoryKeys.RECORDINGS, ignoreCase = true) -> com.example.ui.CategoryKeys.RECORDINGS
           else -> normalizeCategoryKey(trimmed)
         }
       prefs.edit().putString(AppConstants.KEY_SELECTED_CATEGORY, normalized).apply()
     } catch (t: Throwable) {
       AppLogger.logError("saveSelectedCategory", t)
+    }
+  }
+
+  fun getEpgTimeZoneMode(): EpgTimeZoneMode =
+    try {
+      EpgTimeZoneMode.fromKey(
+        prefs.getString(AppConstants.KEY_EPG_TIMEZONE_MODE, EpgTimeZoneMode.MOROCCO.key)
+      )
+    } catch (t: Throwable) {
+      AppLogger.logError("getEpgTimeZoneMode", t)
+      EpgTimeZoneMode.MOROCCO
+    }
+
+  fun saveEpgTimeZoneMode(mode: EpgTimeZoneMode) {
+    try {
+      prefs.edit().putString(AppConstants.KEY_EPG_TIMEZONE_MODE, mode.key).apply()
+    } catch (t: Throwable) {
+      AppLogger.logError("saveEpgTimeZoneMode", t)
     }
   }
 
@@ -746,6 +812,7 @@ class PlaylistRepository(private val context: Context) {
       val lang = getLanguage()
       val remotePrefs = getRemotePreferences()
       val networkPrefs = getNetworkPreferences()
+      val epgTimeZoneMode = getEpgTimeZoneMode()
       NetworkRuntimeConfig.update(networkPrefs)
       com.example.player.FranceTntStreamResolver.onRememberedUrlsChanged = { updatedMap ->
         saveRememberedFranceUrls(updatedMap)
@@ -761,6 +828,7 @@ class PlaylistRepository(private val context: Context) {
         language = lang,
         remotePreferences = remotePrefs,
         networkPreferences = networkPrefs,
+        epgTimeZoneMode = epgTimeZoneMode,
         playlistSources = sources,
         activeSource = activeSource,
         playlistData = playlist,
@@ -860,19 +928,54 @@ class PlaylistRepository(private val context: Context) {
       }
     }
 
+  private fun epgCacheFile(): File = File(context.cacheDir, "cached_epg.xml")
+
+  private fun readCachedEpgXml(): String? =
+    try {
+      val file = epgCacheFile()
+      if (file.exists() && file.length() > 0L) {
+        file.readText(Charsets.UTF_8)
+      } else {
+        prefs.getString(AppConstants.KEY_CACHED_EPG_XML, null)
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("readCachedEpgXml", t)
+      null
+    }
+
+  private fun writeCachedEpgXml(xml: String) {
+    try {
+      epgCacheFile().writeText(xml, Charsets.UTF_8)
+    } catch (t: Throwable) {
+      AppLogger.logError("writeCachedEpgXml", t)
+    }
+  }
+
+  internal fun decodeEpgPayload(bytes: ByteArray, sourceUrl: String): String {
+    if (bytes.isEmpty()) return ""
+    val isGzip =
+      sourceUrl.endsWith(".gz", ignoreCase = true) ||
+        (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())
+    return if (isGzip) {
+      GZIPInputStream(ByteArrayInputStream(bytes)).bufferedReader(Charsets.UTF_8).use {
+        it.readText()
+      }
+    } else {
+      bytes.toString(Charsets.UTF_8)
+    }
+  }
+
   suspend fun fetchEpg(epgUrlOverride: String): Map<String, ChannelEpg> =
     withContext(Dispatchers.IO) {
       val effectiveUrl =
-        epgUrlOverride.ifBlank { AppConstants.OPTIONAL_XMLTV_EPG_URL }.trim()
+        epgUrlOverride
+          .ifBlank { AppConstants.OPTIONAL_XMLTV_EPG_URL }
+          .ifBlank { AppConstants.DEFAULT_FRENCH_XMLTV_EPG_URL }
+          .trim()
 
       if (effectiveUrl.isBlank()) {
-        return@withContext try {
-          val cachedXml = prefs.getString(AppConstants.KEY_CACHED_EPG_XML, null)
-          if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
-        } catch (t: Throwable) {
-          AppLogger.logError("loadCachedEpg", t)
-          emptyMap()
-        }
+        val cachedXml = readCachedEpgXml()
+        return@withContext if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
       }
 
       try {
@@ -885,18 +988,24 @@ class PlaylistRepository(private val context: Context) {
         httpClient.newCall(request).execute().use { response ->
           if (!response.isSuccessful) {
             AppLogger.log("EPG HTTP ${response.code}")
-            return@withContext emptyMap()
+            val cachedXml = readCachedEpgXml()
+            return@withContext if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
           }
-          val xml = response.body?.string().orEmpty()
-          if (xml.isBlank()) return@withContext emptyMap()
-          prefs.edit().putString(AppConstants.KEY_CACHED_EPG_XML, xml).apply()
+          val bytes = response.body?.bytes() ?: ByteArray(0)
+          val xml = decodeEpgPayload(bytes, effectiveUrl)
+          if (xml.isBlank()) {
+            val cachedXml = readCachedEpgXml()
+            return@withContext if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+          }
+          writeCachedEpgXml(xml)
           val parsed = parseXmlTv(xml)
           AppLogger.log("Parsed EPG for ${parsed.size} channels")
           parsed
         }
       } catch (t: Throwable) {
         AppLogger.logError("fetchEpg", t)
-        emptyMap()
+        val cachedXml = readCachedEpgXml()
+        if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
       }
     }
 
@@ -904,9 +1013,10 @@ class PlaylistRepository(private val context: Context) {
     channel: Channel,
     language: AppLanguage,
     nowMillis: Long = System.currentTimeMillis(),
+    timeZoneMode: EpgTimeZoneMode = EpgTimeZoneMode.MOROCCO,
   ): ChannelEpg {
     val strings = AppStringsProvider.forLanguage(language)
-    val cal = Calendar.getInstance().apply {
+    val cal = Calendar.getInstance(timeZoneMode.toTimeZone()).apply {
       timeInMillis = nowMillis
       set(Calendar.HOUR_OF_DAY, 0)
       set(Calendar.MINUTE, 0)
@@ -1140,73 +1250,132 @@ class PlaylistRepository(private val context: Context) {
   internal fun parseXmlTv(xmlContent: String): Map<String, ChannelEpg> {
     val now = System.currentTimeMillis()
     val programsByChannel = mutableMapOf<String, MutableList<EpgProgram>>()
+    val displayNamesToChannelId = mutableMapOf<String, String>()
 
     val parser = Xml.newPullParser()
     parser.setInput(StringReader(xmlContent))
+
+    var currentChannelDefId = ""
+    var insideChannelDef = false
 
     var currentChannelId = ""
     var currentStart = 0L
     var currentStop = 0L
     var currentTitle = ""
+    var currentSubtitle = ""
     var currentDesc = ""
+    var currentCategory = ""
+    var currentEpisodeNum = ""
+    var currentIconUrl = ""
     var insideProgramme = false
     var currentTag = ""
+    val textBuffer = StringBuilder()
 
     var eventType = parser.eventType
     while (eventType != XmlPullParser.END_DOCUMENT) {
       when (eventType) {
         XmlPullParser.START_TAG -> {
           currentTag = parser.name.orEmpty().lowercase(Locale.US)
-          if (currentTag == "programme") {
-            insideProgramme = true
-            currentChannelId = parser.getAttributeValue(null, "channel").orEmpty()
-            currentStart = parseXmlTvTime(parser.getAttributeValue(null, "start").orEmpty())
-            currentStop = parseXmlTvTime(parser.getAttributeValue(null, "stop").orEmpty())
-            currentTitle = ""
-            currentDesc = ""
-          }
-        }
-        XmlPullParser.TEXT -> {
-          if (insideProgramme) {
-            val text = parser.text.orEmpty().trim()
-            if (text.isNotEmpty()) {
-              when (currentTag) {
-                "title" -> if (currentTitle.isEmpty()) currentTitle = text
-                "desc" -> if (currentDesc.isEmpty()) currentDesc = text
+          textBuffer.setLength(0)
+          when (currentTag) {
+            "channel" -> {
+              insideChannelDef = true
+              currentChannelDefId = parser.getAttributeValue(null, "id").orEmpty().trim()
+            }
+            "programme" -> {
+              insideProgramme = true
+              currentChannelId = parser.getAttributeValue(null, "channel").orEmpty().trim()
+              currentStart = parseXmlTvTime(parser.getAttributeValue(null, "start").orEmpty())
+              currentStop = parseXmlTvTime(parser.getAttributeValue(null, "stop").orEmpty())
+              currentTitle = ""
+              currentSubtitle = ""
+              currentDesc = ""
+              currentCategory = ""
+              currentEpisodeNum = ""
+              currentIconUrl = ""
+            }
+            "icon" -> {
+              if (insideProgramme && currentIconUrl.isEmpty()) {
+                currentIconUrl = parser.getAttributeValue(null, "src").orEmpty().trim()
               }
             }
           }
         }
+        XmlPullParser.TEXT -> {
+          if (insideProgramme || insideChannelDef) {
+            textBuffer.append(parser.text.orEmpty())
+          }
+        }
         XmlPullParser.END_TAG -> {
           val tagName = parser.name.orEmpty().lowercase(Locale.US)
-          if (tagName == "programme" && insideProgramme) {
-            if (currentChannelId.isNotEmpty() && currentTitle.isNotEmpty() && currentStop >= now) {
-              val list = programsByChannel.getOrPut(currentChannelId) { mutableListOf() }
-              list.add(
-                EpgProgram(
-                  channelId = currentChannelId,
-                  title = currentTitle,
-                  description = currentDesc,
-                  startMillis = currentStart,
-                  endMillis = currentStop,
-                )
-              )
+          val text = textBuffer.toString().trim()
+          if (insideChannelDef) {
+            if (tagName == "display-name" && text.isNotEmpty() && currentChannelDefId.isNotEmpty()) {
+              displayNamesToChannelId.putIfAbsent(text.lowercase(Locale.US), currentChannelDefId)
+            } else if (tagName == "channel") {
+              insideChannelDef = false
+              currentChannelDefId = ""
             }
-            insideProgramme = false
+          } else if (insideProgramme) {
+            if (text.isNotEmpty()) {
+              when (tagName) {
+                "title" -> if (currentTitle.isEmpty()) currentTitle = text
+                "sub-title" -> if (currentSubtitle.isEmpty()) currentSubtitle = text
+                "desc" -> if (currentDesc.isEmpty()) currentDesc = text
+                "category" -> {
+                  currentCategory =
+                    if (currentCategory.isEmpty()) text else "$currentCategory • $text"
+                }
+                "episode-num" -> if (currentEpisodeNum.isEmpty()) currentEpisodeNum = text
+              }
+            }
+            if (tagName == "programme") {
+              if (currentChannelId.isNotEmpty() &&
+                currentTitle.isNotEmpty() &&
+                currentStop >= now - 2L * 3_600_000L
+              ) {
+                val list = programsByChannel.getOrPut(currentChannelId) { mutableListOf() }
+                list.add(
+                  EpgProgram(
+                    channelId = currentChannelId,
+                    title = currentTitle,
+                    description = currentDesc,
+                    startMillis = currentStart,
+                    endMillis = currentStop,
+                    subtitle = currentSubtitle,
+                    category = currentCategory,
+                    episodeNum = currentEpisodeNum,
+                    iconUrl = currentIconUrl,
+                  )
+                )
+              }
+              insideProgramme = false
+            }
           }
+          textBuffer.setLength(0)
           currentTag = ""
         }
       }
       eventType = parser.next()
     }
 
-    return programsByChannel.mapValues { (_, list) ->
-      val sorted = list.sortedBy { it.startMillis }
-      val current = sorted.firstOrNull { now in it.startMillis..it.endMillis }
-      val next = sorted.firstOrNull { it.startMillis > now }
-      val upcoming = sorted.filter { it.endMillis >= now - 3_600_000L }.take(48)
-      ChannelEpg(current = current, next = next, upcoming = upcoming)
+    val channelEpgs =
+      programsByChannel.mapValues { (_, list) ->
+        val sorted = list.sortedBy { it.startMillis }
+        val current = sorted.firstOrNull { now in it.startMillis..it.endMillis }
+        val next = sorted.firstOrNull { it.startMillis > now }
+        val upcoming = sorted.filter { it.endMillis >= now - 2L * 3_600_000L }.take(64)
+        ChannelEpg(current = current, next = next, upcoming = upcoming)
+      }.toMutableMap()
+
+    displayNamesToChannelId.forEach { (displayNameLower, xmlId) ->
+      val aliasKey = "name:$displayNameLower"
+      if (!channelEpgs.containsKey(aliasKey)) {
+        channelEpgs[xmlId]?.let { channelEpgs[aliasKey] = it }
+      }
     }
+
+    return channelEpgs
   }
 
   private fun parseXmlTvTime(raw: String): Long {
@@ -1244,19 +1413,17 @@ class PlaylistRepository(private val context: Context) {
         "Assadissa.ma" to listOf("Assadissa.ma", "AlSadissa.ma", "snrt_assadissa"),
         "2M.ma" to listOf("2M.ma", "2MMonde.ma", "2MMaroc.ma", "ma_2m"),
         "Medi1TV.ma" to listOf("Medi1TV.ma", "Medi1TVArabic.ma", "Medi1TVMaghreb.ma", "ma_medi1tv"),
-        "France24French.fr" to listOf("France24French.fr", "France24.fr", "fr_france24"),
+        "France24French.fr" to listOf("France24French.fr", "France24.fr", "France24Fr.fr", "fr_france24"),
         "Arte.fr" to listOf("Arte.fr", "ARTE.fr", "fr_arte"),
         "TV5MondeFBS.fr" to listOf("TV5MondeFBS.fr", "TV5Monde.fr", "TV5MondeEurope.fr", "fr_tv5monde_fbs"),
         "TV5MondeInfo.fr" to listOf("TV5MondeInfo.fr", "fr_tv5monde_info"),
-        "FranceInfo.fr" to listOf("FranceInfo.fr", "franceinfo.fr", "fr_franceinfo"),
-        "BFMTV.fr" to listOf("BFMTV.fr", "BFMTV.mc", "fr_bfmtv"),
+        "FranceInfo.fr" to listOf("FranceInfo.fr", "franceinfo.fr", "Franceinfo.fr", "fr_franceinfo"),
+        "BFMTV.fr" to listOf("BFMTV.fr", "BFMTV.mc", "BFM.fr", "fr_bfmtv"),
         "CNews.fr" to listOf("CNews.fr", "CNEWS.fr", "fr_cnews"),
-        "LCP.fr" to listOf("LCP.fr", "LCPAN.fr", "fr_lcp"),
-        "PublicSenat.fr" to listOf("PublicSenat.fr", "PublicSénat.fr", "fr_publicsenat"),
         "EuronewsFrench.fr" to listOf("EuronewsFrench.fr", "Euronews.fr", "fr_euronews"),
         "BFMBusiness.fr" to listOf("BFMBusiness.fr", "fr_bfmbusiness"),
         "KTOTV.fr" to listOf("KTOTV.fr", "KTO.fr", "fr_kto"),
-        "LEquipe.fr" to listOf("LEquipe.fr", "LaChaineLEquipe.fr", "fr_lequipe"),
+        "LEquipe.fr" to listOf("LEquipe.fr", "LEquipe21.fr", "LaChaineLEquipe.fr", "fr_lequipe"),
         "France2.fr" to listOf("France2.fr", "fr_france2"),
         "France3.fr" to listOf("France3.fr", "fr_france3"),
         "France4.fr" to listOf("France4.fr", "fr_france4"),
@@ -1265,13 +1432,13 @@ class PlaylistRepository(private val context: Context) {
         "M6.fr" to listOf("M6.fr", "fr_m6"),
         "W9.fr" to listOf("W9.fr", "fr_w9"),
         "TMC.fr" to listOf("TMC.fr", "fr_tmc"),
-        "TFX.fr" to listOf("TFX.fr", "fr_tfx"),
+        "TFX.fr" to listOf("TFX.fr", "NT1.fr", "fr_tfx"),
         "LCI.fr" to listOf("LCI.fr", "fr_lci"),
         "Gulli.fr" to listOf("Gulli.fr", "fr_gulli"),
         "6ter.fr" to listOf("6ter.fr", "fr_6ter"),
-        "RMCStory.fr" to listOf("RMCStory.fr", "fr_rmcstory"),
+        "RMCStory.fr" to listOf("RMCStory.fr", "Numero23.fr", "fr_rmcstory"),
         "RMCDecouverte.fr" to listOf("RMCDecouverte.fr", "RMCDécouverte.fr", "fr_rmcdecouverte"),
-        "CStar.fr" to listOf("CStar.fr", "CSTAR.fr", "fr_cstar"),
+        "CStar.fr" to listOf("CStar.fr", "CSTAR.fr", "D17.fr", "fr_cstar"),
       )
 
     val BUILT_IN_SNRT_CHANNELS: List<Channel> =
@@ -1513,34 +1680,6 @@ class PlaylistRepository(private val context: Context) {
         ),
         Channel(
           number = 27,
-          id = "fr_lcp",
-          nameAr = "البرلمان الفرنسي (LCP)",
-          nameEn = "LCP",
-          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_LCP-AN_(2019).svg?width=320",
-          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_LCP_PRIMARY,
-          backupStreamUrl = "",
-          programTitle = "La Chaîne Parlementaire • Débats en direct",
-          epgId = "LCP.fr",
-          category = CATEGORY_FRANCE_TNT,
-          country = "FR",
-          status = "online",
-        ),
-        Channel(
-          number = 28,
-          id = "fr_publicsenat",
-          nameAr = "مجلس الشيوخ (Public Sénat)",
-          nameEn = "Public Sénat",
-          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Logo_Public_S%C3%A9nat_(2019).svg?width=320",
-          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_PUBLIC_SENAT_PRIMARY,
-          backupStreamUrl = "",
-          programTitle = "Débats parlementaires et société",
-          epgId = "PublicSenat.fr",
-          category = CATEGORY_FRANCE_TNT,
-          country = "FR",
-          status = "online",
-        ),
-        Channel(
-          number = 29,
           id = "fr_euronews",
           nameAr = "يورونيوز (فرنسية)",
           nameEn = "Euronews Français",
@@ -1554,7 +1693,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 30,
+          number = 28,
           id = "fr_bfmbusiness",
           nameAr = "بي إف إم بزنس (BFM Business)",
           nameEn = "BFM Business",
@@ -1568,7 +1707,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 31,
+          number = 29,
           id = "fr_kto",
           nameAr = "قناة كاتو (KTO)",
           nameEn = "KTO TV",
@@ -1582,7 +1721,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 32,
+          number = 30,
           id = "fr_lequipe",
           nameAr = "ليكيب الرياضية (L'Équipe)",
           nameEn = "L'Équipe",
@@ -1596,13 +1735,13 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 33,
+          number = 31,
           id = "fr_france2",
           nameAr = "فرانس 2 (France 2)",
           nameEn = "France 2",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE2_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france2.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france2.m3u8",
           programTitle = "France Télévisions • Chaîne généraliste",
           epgId = "France2.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1610,13 +1749,13 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 34,
+          number = 32,
           id = "fr_france3",
           nameAr = "فرانس 3 (France 3)",
           nameEn = "France 3",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_3_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE3_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france3.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france3.m3u8",
           programTitle = "France Télévisions • Information et régions",
           epgId = "France3.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1624,13 +1763,13 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 35,
+          number = 33,
           id = "fr_france5",
           nameAr = "فرانس 5 (France 5)",
           nameEn = "France 5",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_5_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE5_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france5.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france5.m3u8",
           programTitle = "France Télévisions • Culture et documentaires",
           epgId = "France5.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1638,7 +1777,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 36,
+          number = 34,
           id = "fr_tf1",
           nameAr = "تي إف 1 (TF1)",
           nameEn = "TF1",
@@ -1652,13 +1791,13 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 37,
+          number = 35,
           id = "fr_m6",
           nameAr = "إم 6 (M6)",
           nameEn = "M6",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_M6_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/m6.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8",
           programTitle = "M6+ • Chaîne généraliste en direct",
           epgId = "M6.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1666,13 +1805,13 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 38,
+          number = 36,
           id = "fr_france4",
           nameAr = "فرانس 4 (France 4)",
           nameEn = "France 4",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_FRANCE4_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8",
           programTitle = "France Télévisions • Culture et jeunesse",
           epgId = "France4.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1680,13 +1819,13 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 39,
+          number = 37,
           id = "fr_w9",
           nameAr = "دبليو 9 (W9)",
           nameEn = "W9",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/W9_2018.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_W9_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/w9.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8",
           programTitle = "M6+ • Divertissement et musique",
           epgId = "W9.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1694,7 +1833,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 40,
+          number = 38,
           id = "fr_tmc",
           nameAr = "تي إم سي (TMC)",
           nameEn = "TMC",
@@ -1708,7 +1847,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 41,
+          number = 39,
           id = "fr_tfx",
           nameAr = "تي إف إكس (TFX)",
           nameEn = "TFX",
@@ -1722,7 +1861,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 42,
+          number = 40,
           id = "fr_lci",
           nameAr = "إل سي آي (LCI)",
           nameEn = "LCI",
@@ -1736,7 +1875,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 43,
+          number = 41,
           id = "fr_gulli",
           nameAr = "غولي (Gulli)",
           nameEn = "Gulli",
@@ -1750,13 +1889,13 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 44,
+          number = 42,
           id = "fr_6ter",
           nameAr = "6 تير (6ter)",
           nameEn = "6ter",
           logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/Logo_6ter_2016.svg?width=320",
           streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_6TER_PRIMARY,
-          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6/6ter.m3u8",
+          backupStreamUrl = "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8",
           programTitle = "M6+ • Cinéma, séries et famille",
           epgId = "6ter.fr",
           category = CATEGORY_FRANCE_TNT,
@@ -1764,7 +1903,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 45,
+          number = 43,
           id = "fr_rmcstory",
           nameAr = "آر إم سي ستوري (RMC Story)",
           nameEn = "RMC Story",
@@ -1778,7 +1917,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 46,
+          number = 44,
           id = "fr_rmcdecouverte",
           nameAr = "آر إم سي ديكوفيرت (RMC Découverte)",
           nameEn = "RMC Découverte",
@@ -1792,7 +1931,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 47,
+          number = 45,
           id = "fr_cstar",
           nameAr = "سي ستار (CStar)",
           nameEn = "CStar",
@@ -1963,14 +2102,23 @@ class PlaylistRepository(private val context: Context) {
       return reordered.mapIndexed { idx, ch -> ch.copy(number = idx + 1) }
     }
 
+    private val REMOVED_CHANNEL_IDS =
+      setOf("fr_lcp", "fr_publicsenat", "lcp", "publicsenat", "lcp.fr", "publicsenat.fr")
+
     fun ensureBuiltInSnrtChannels(data: PlaylistData): PlaylistData {
       val moroccanById = ALL_BUILT_IN_MOROCCAN_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
       val moroccanByEpg = ALL_BUILT_IN_MOROCCAN_CHANNELS.associateBy { it.epgId.trim().lowercase(Locale.US) }
       val franceById = BUILT_IN_FRANCE_TNT_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
       val franceByEpg = BUILT_IN_FRANCE_TNT_CHANNELS.associateBy { it.epgId.trim().lowercase(Locale.US) }
 
+      val filteredChannels =
+        data.channels.filterNot { existing ->
+          existing.id.trim().lowercase(Locale.US) in REMOVED_CHANNEL_IDS ||
+            existing.epgId.trim().lowercase(Locale.US) in REMOVED_CHANNEL_IDS
+        }
+
       val upgradedExisting =
-        data.channels.map { existing ->
+        filteredChannels.map { existing ->
           val canonical =
             moroccanById[existing.id.trim().lowercase(Locale.US)]
               ?: moroccanByEpg[existing.epgId.trim().lowercase(Locale.US)]
@@ -2005,12 +2153,26 @@ class PlaylistRepository(private val context: Context) {
               franceById[existing.id.trim().lowercase(Locale.US)]
                 ?: franceByEpg[existing.epgId.trim().lowercase(Locale.US)]
             if (frCanonical != null) {
+              val isStaleFranceTv =
+                frCanonical.id in setOf("fr_france2", "fr_france3", "fr_france4", "fr_france5") &&
+                  existing.streamUrl.contains("/streams/francetv/", ignoreCase = true) &&
+                  !existing.streamUrl.contains("/backup/", ignoreCase = true)
+              val isStaleArte =
+                frCanonical.id == "fr_arte" &&
+                  (existing.streamUrl.endsWith("/artelive_fr/index.m3u8", ignoreCase = true) ||
+                    existing.streamUrl.contains("artesimulcast.akamaized.net", ignoreCase = true))
+              val isStaleM6Group =
+                frCanonical.id in setOf("fr_m6", "fr_w9", "fr_6ter") &&
+                  (existing.streamUrl.contains("/streams/m6/", ignoreCase = true) ||
+                    existing.streamUrl.contains("/streams/m6plus/", ignoreCase = true))
               val hasBrokenFrStream =
                 existing.streamUrl.isBlank() ||
                   com.example.player.MoroccanPartnerResolver.isRawIpUrl(existing.streamUrl) ||
                   (frCanonical.id == "fr_france24" && (existing.streamUrl.contains("F24_AR", ignoreCase = true) || existing.streamUrl.contains("/2037222/"))) ||
-                  (frCanonical.id == "fr_arte" && existing.streamUrl.endsWith("/artelive_fr/index.m3u8", ignoreCase = true)) ||
-                  (frCanonical.id in setOf("fr_franceinfo", "fr_cnews", "fr_euronews", "fr_lcp", "fr_publicsenat") && !existing.streamUrl.contains(".m3u8", ignoreCase = true))
+                  isStaleFranceTv ||
+                  isStaleArte ||
+                  isStaleM6Group ||
+                  (frCanonical.id in setOf("fr_franceinfo", "fr_cnews", "fr_euronews") && !existing.streamUrl.contains(".m3u8", ignoreCase = true))
               val hasLegacyBrokenFrLogo =
                 existing.logoUrl.isBlank() ||
                   existing.logoUrl.contains("Arte_Logo_2017.png", ignoreCase = true) ||
@@ -2123,6 +2285,11 @@ class PlaylistRepository(private val context: Context) {
         if (channel.epgId.isNotBlank()) add(channel.epgId)
         if (channel.id.isNotBlank()) add(channel.id)
         EPG_TVG_ALIASES[channel.epgId]?.let { addAll(it) }
+        EPG_TVG_ALIASES.entries
+          .firstOrNull { (_, aliases) -> aliases.any { it.equals(channel.epgId, ignoreCase = true) } }
+          ?.let { addAll(it.value) }
+        if (channel.nameEn.isNotBlank()) add("name:${channel.nameEn.trim().lowercase(Locale.US)}")
+        if (channel.nameAr.isNotBlank()) add("name:${channel.nameAr.trim().lowercase(Locale.US)}")
       }.distinct()
 
       for (key in candidates) {
@@ -2132,6 +2299,20 @@ class PlaylistRepository(private val context: Context) {
       val normalizedMap = epgMap.entries.associateBy { it.key.trim().lowercase(Locale.US) }
       for (key in candidates) {
         normalizedMap[key.trim().lowercase(Locale.US)]?.value?.let { return it }
+      }
+
+      val strippedChannelTokens =
+        listOf(channel.epgId.substringBefore('.'), channel.nameEn, channel.id.removePrefix("fr_"))
+          .map { it.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "") }
+          .filter { it.length >= 2 }
+      if (strippedChannelTokens.isNotEmpty()) {
+        val fuzzyMatch =
+          epgMap.entries.firstOrNull { (k, _) ->
+            if (k.startsWith("name:")) return@firstOrNull false
+            val normXmlPrefix = k.substringBefore('.').lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+            normXmlPrefix in strippedChannelTokens
+          }
+        if (fuzzyMatch != null) return fuzzyMatch.value
       }
       return null
     }
@@ -2147,12 +2328,6 @@ class PlaylistRepository(private val context: Context) {
               AppLanguage.ARABIC -> listOf("مجلة الثقافة والفنون", "وثائقيات آرتي الخاصة", "أخبار المساء الأوروبية 28 دقيقة", "سينما ومسرح", "الاكتشافات العلمية")
               AppLanguage.FRENCH -> listOf("ARTE Journal", "28 Minutes", "Documentaire Découverte", "Cinéma d'auteur", "Invitation au Voyage")
               AppLanguage.ENGLISH -> listOf("ARTE Journal", "28 Minutes Debate", "ARTE Documentary", "European Cinema", "Arts & Culture")
-            }
-          "fr_lcp", "fr_publicsenat" ->
-            when (language) {
-              AppLanguage.ARABIC -> listOf("جلسة البرلمان المباشرة", "حوار السياسة والمجتمع", "ملفات التشريع", "الصحافة والبرلمان", "مباشر المؤسسات")
-              AppLanguage.FRENCH -> listOf("Questions au Gouvernement", "Débat Parlementaire", "Sens Public", "Ça Vous Regarde", "Direct Assemblée / Sénat")
-              AppLanguage.ENGLISH -> listOf("Parliament Live Session", "Public Debate", "Legislative Affairs", "Press & Politics", "Direct Broadcast")
             }
           "fr_lequipe" ->
             when (language) {

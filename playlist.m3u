@@ -40,7 +40,7 @@ https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3
 #EXTINF:-1 tvg-id="France24French.fr" tvg-name="فرانس 24 (فرنسية) (France 24 Français)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png" group-title="France TNT",فرانس 24 (فرنسية) (France 24 Français)
 https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8
 #EXTINF:-1 tvg-id="Arte.fr" tvg-name="آرتي (ARTE الفرنسية) (ARTE Français)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Arte_Logo_2017.svg?width=320" group-title="France TNT",آرتي (ARTE الفرنسية) (ARTE Français)
-https://artesimulcast.akamaized.net/hls/live/2031003/artelive_fr/master_v720.m3u8
+https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/arte_fr/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="TV5MondeFBS.fr" tvg-name="TV5 موند (فرنسا بلجيكا سويسرا) (TV5Monde FBS)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_TV5_Monde_-_2021.svg?width=320" group-title="France TNT",TV5 موند (فرنسا بلجيكا سويسرا) (TV5Monde FBS)
 https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/tv5_monde_fbs/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="TV5MondeInfo.fr" tvg-name="TV5 موند إخبارية (TV5Monde Info)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/TV5Monde_Logo.svg?width=320" group-title="France TNT",TV5 موند إخبارية (TV5Monde Info)
@@ -51,10 +51,6 @@ https://simulcast-p.ftven.fr/simulcast/France_Info/hls_monde_frinfo/index.m3u8
 https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE$BFM_TV/index.m3u8
 #EXTINF:-1 tvg-id="CNews.fr" tvg-name="سي نيوز (CNEWS) (CNEWS)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/CNews_logo.svg?width=320" group-title="France TNT",سي نيوز (CNEWS) (CNEWS)
 https://hls-m010.live-lv3.canalplus-cdn.net/live/disk/cnews-clair-hd/ios-v3-hd-clair/cnews-clair-hd.m3u8
-#EXTINF:-1 tvg-id="LCP.fr" tvg-name="البرلمان الفرنسي (LCP) (LCP)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_LCP-AN_(2019).svg?width=320" group-title="France TNT",البرلمان الفرنسي (LCP) (LCP)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lcp/lcp-dm.m3u8
-#EXTINF:-1 tvg-id="PublicSenat.fr" tvg-name="مجلس الشيوخ (Public Sénat) (Public Sénat)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_Public_S%C3%A9nat_(2019).svg?width=320" group-title="France TNT",مجلس الشيوخ (Public Sénat) (Public Sénat)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/publicsenat/publicsenat-dm.m3u8
 #EXTINF:-1 tvg-id="EuronewsFrench.fr" tvg-name="يورونيوز (فرنسية) (Euronews Français)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Euronews._2016_alternative_logo.png?width=320" group-title="France TNT",يورونيوز (فرنسية) (Euronews Français)
 https://euronews.alteox.app/hls/fr_stream.m3u8
 #EXTINF:-1 tvg-id="BFMBusiness.fr" tvg-name="بي إف إم بزنس (BFM Business) (BFM Business)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business_2020.svg?width=320" group-title="France TNT",بي إف إم بزنس (BFM Business) (BFM Business)
@@ -72,11 +68,11 @@ https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backu
 #EXTINF:-1 tvg-id="TF1.fr" tvg-name="تي إف 1 (TF1) (TF1)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Logo_TF1_2013.svg?width=320" group-title="France TNT",تي إف 1 (TF1) (TF1)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tf1.m3u8
 #EXTINF:-1 tvg-id="M6.fr" tvg-name="إم 6 (M6) (M6)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_M6_(2020).svg?width=320" group-title="France TNT",إم 6 (M6) (M6)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8
+https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/m6_fr/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="France4.fr" tvg-name="فرانس 4 (France 4) (France 4)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_4_2018.svg?width=320" group-title="France TNT",فرانس 4 (France 4) (France 4)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/france4.m3u8
+https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/francetv/backup/france4.m3u8
 #EXTINF:-1 tvg-id="W9.fr" tvg-name="دبليو 9 (W9) (W9)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/W9_2018.svg?width=320" group-title="France TNT",دبليو 9 (W9) (W9)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/w9.m3u8
+https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/w9_fr/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="TMC.fr" tvg-name="تي إم سي (TMC) (TMC)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/TMC_logo_2016.svg?width=320" group-title="France TNT",تي إم سي (TMC) (TMC)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/tmc.m3u8
 #EXTINF:-1 tvg-id="TFX.fr" tvg-name="تي إف إكس (TFX) (TFX)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/TFX_logo.svg?width=320" group-title="France TNT",تي إف إكس (TFX) (TFX)
@@ -86,7 +82,7 @@ https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/tf1plus/lci.m3
 #EXTINF:-1 tvg-id="Gulli.fr" tvg-name="غولي (Gulli) (Gulli)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_Gulli_2023.svg?width=320" group-title="France TNT",غولي (Gulli) (Gulli)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/gulli.m3u8
 #EXTINF:-1 tvg-id="6ter.fr" tvg-name="6 تير (6ter) (6ter)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_6ter_2016.svg?width=320" group-title="France TNT",6 تير (6ter) (6ter)
-https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/6ter.m3u8
+https://n-5-2.eu.cdn-redge.media/livehls/oeu/mt/live/6ter_fr/live.livx/playlist.m3u8
 #EXTINF:-1 tvg-id="RMCStory.fr" tvg-name="آر إم سي ستوري (RMC Story) (RMC Story)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/RMC_Story_logo_2018.svg?width=320" group-title="France TNT",آر إم سي ستوري (RMC Story) (RMC Story)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcstory.m3u8
 #EXTINF:-1 tvg-id="RMCDecouverte.fr" tvg-name="آر إم سي ديكوفيرت (RMC Découverte) (RMC Découverte)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_RMC_D%C3%A9couverte_2017.svg?width=320" group-title="France TNT",آر إم سي ديكوفيرت (RMC Découverte) (RMC Découverte)

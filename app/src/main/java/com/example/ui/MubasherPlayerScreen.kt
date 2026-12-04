@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -83,6 +84,7 @@ import com.example.ui.components.ExitConfirmDialog
 import com.example.ui.components.PlayerDialogsOverlay
 import com.example.ui.components.SettingsScreenOverlay
 import com.example.ui.components.SettingsTab
+import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
@@ -107,7 +109,7 @@ fun MubasherPlayerScreen(
   val sidebarListState = rememberLazyListState()
   val sidebarActiveFocusRequester = remember { FocusRequester() }
   val drawerFocusRequester = remember { FocusRequester() }
-  val bottomActionFocusRequesters = remember { List(9) { FocusRequester() } }
+  val bottomActionFocusRequesters = remember { List(10) { FocusRequester() } }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -260,17 +262,19 @@ fun MubasherPlayerScreen(
         modifier = Modifier.align(Alignment.Center),
       )
 
-      // 3. Subtle Live Corner Badge when OSDs are hidden
+      // 3. Subtle Live / REC Corner Badge when OSDs are hidden
       if (!state.isSidebarVisible &&
         !state.isBottomBarVisible &&
         !state.isEpgScreenVisible &&
         !state.isSettingsVisible &&
         !state.isDebugLogVisible &&
         state.activeDialog == OsdDialog.NONE &&
-        state.playbackStatus is PlaybackStatus.Playing
+        (state.playbackStatus is PlaybackStatus.Playing || state.activeRecording != null)
       ) {
         val activeChannel = state.currentChannel
-        if (activeChannel != null) {
+        val playingRec = state.playingRecording
+        val activeRec = state.activeRecording
+        if (activeChannel != null || playingRec != null || activeRec != null) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -284,11 +288,36 @@ fun MubasherPlayerScreen(
                 .border(1.dp, BroadcastBorder.copy(alpha = 0.6f), RoundedCornerShape(50))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
           ) {
-            Text(
-              text = activeChannel.displayName(state.language),
-              style = MaterialTheme.typography.labelMedium,
-              color = BroadcastTextPrimary,
-            )
+            if (activeRec != null) {
+              val recSec = activeRec.elapsedSeconds.coerceAtLeast(0L)
+              val recTimer =
+                String.format(java.util.Locale.US, "%02d:%02d", recSec / 60L, recSec % 60L)
+              Box(
+                modifier =
+                  Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(BroadcastLiveDot),
+              )
+              Text(
+                text = "REC $recTimer",
+                style = MaterialTheme.typography.labelMedium,
+                color = BroadcastLiveDot,
+              )
+            }
+            if (playingRec != null) {
+              Text(
+                text = "${strings.playingRecordingBadge} • ${playingRec.programTitle}",
+                style = MaterialTheme.typography.labelMedium,
+                color = BroadcastAmber,
+              )
+            } else if (activeChannel != null) {
+              Text(
+                text = activeChannel.displayName(state.language),
+                style = MaterialTheme.typography.labelMedium,
+                color = BroadcastTextPrimary,
+              )
+            }
           }
         }
       }
@@ -310,6 +339,9 @@ fun MubasherPlayerScreen(
         isPlaying = state.isPlaying,
         isFavorite = state.isCurrentFavorite,
         hasMultipleQualities = state.videoQualities.size > 1,
+        epgTimeZoneMode = state.epgTimeZoneMode,
+        activeRecording = state.activeRecording,
+        playingRecording = state.playingRecording,
         actionFocusRequesters = bottomActionFocusRequesters,
         onTogglePlayPause = { viewModel.togglePlayPause() },
         onOpenChannels = { viewModel.openChannelSidebar() },
@@ -319,6 +351,7 @@ fun MubasherPlayerScreen(
         onOpenStreamInfo = { viewModel.openDialog(OsdDialog.STREAM_INFO) },
         onToggleFavorite = { viewModel.toggleFavoriteCurrent() },
         onOpenEpg = { viewModel.openEpgScreen() },
+        onToggleRecord = { viewModel.toggleLiveRecording() },
         onOpenSettings = { viewModel.openSettingsScreen() },
         onUserInteraction = { viewModel.resetOsdTimers() },
         modifier = Modifier.align(Alignment.BottomCenter),
@@ -336,6 +369,8 @@ fun MubasherPlayerScreen(
           viewModel.fastProgramTitle(ch, strings.defaultCurrentProgram)
         },
         onSelectChannelId = { chId -> viewModel.selectChannelById(chId, closeMenus = true) },
+        onPlayRecording = { rec -> viewModel.playRecording(rec) },
+        onDeleteRecording = { recId -> viewModel.deleteRecording(recId) },
         onSecondDpadLeft = { viewModel.openPlaylistDrawer() },
         onStepBackToChannels = { viewModel.focusChannelSidebarFromDrawer() },
         onCloseSidebar = { viewModel.hideSidebarAndDrawer() },
@@ -352,6 +387,18 @@ fun MubasherPlayerScreen(
         channels = state.channels,
         activeChannelIndex = state.currentIndex,
         epgProvider = { ch -> viewModel.resolvedEpg(ch) },
+        epgTimeZoneMode = state.epgTimeZoneMode,
+        selectedProgram = state.selectedEpgProgram,
+        recordings = state.recordings,
+        scheduledRecordings = state.scheduledRecordings,
+        dailyRules = state.dailyRules,
+        onToggleTimeZone = { mode -> viewModel.setEpgTimeZoneMode(mode) },
+        onSelectProgramDetails = { ch, prog -> viewModel.openEpgProgramDetails(ch, prog) },
+        onCloseProgramDetails = { viewModel.closeEpgProgramDetails() },
+        onScheduleRecord = { ch, prog -> viewModel.scheduleEpgRecording(ch, prog) },
+        onCancelSchedule = { schedId -> viewModel.cancelScheduledRecording(schedId) },
+        onToggleDailyRule = { ch, prog -> viewModel.toggleDailyRecordingRule(ch, prog) },
+        onDeleteRecording = { recId -> viewModel.deleteRecording(recId) },
         onWatchChannel = { idx -> viewModel.selectChannel(idx, closeMenus = true) },
         onClose = { viewModel.closeEpgScreen() },
       )
@@ -381,14 +428,23 @@ fun MubasherPlayerScreen(
         onUpdateFranceSourcePreferences = { priority, rememberWorking ->
           viewModel.updateFranceSourcePreferences(priority, rememberWorking)
         },
+        onSetChannelSourceOverride = { key, mode ->
+          viewModel.setFranceChannelSourceOverride(key, mode)
+        },
         onClearRememberedFranceLinks = { viewModel.clearRememberedFranceLinks() },
         onClearHlsProxy = { viewModel.clearHlsProxy() },
+        onUpdateEpgTimeZoneMode = { mode -> viewModel.setEpgTimeZoneMode(mode) },
+        onSetRetentionPolicy = { policy -> viewModel.setRetentionPolicy(policy) },
+        onToggleDailyRule = { ruleId -> viewModel.toggleDailyRuleEnabled(ruleId) },
+        onDeleteDailyRule = { ruleId -> viewModel.deleteDailyRule(ruleId) },
         onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
         onUpdateOkAction = { action -> viewModel.updateOkAction(action) },
         onUpdateOsdTimeout = { sec -> viewModel.updateOsdTimeout(sec) },
         onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
         onOpenDebugLog = { viewModel.toggleDebugLog() },
         onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
+        onDownloadAndInstallUpdate = { info -> viewModel.downloadAndInstallUpdate(info) },
+        onRetryInstallPendingApk = { viewModel.retryInstallPendingApk() },
         onOpenUpdateUrl = { url ->
           runCatching {
             val intent =

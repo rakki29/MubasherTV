@@ -82,12 +82,28 @@ enum class FranceTntSourcePriority(
 ) {
   AUTO("auto"),
   PARATV_FIRST("paratv_first"),
+  REDGE_FIRST("redge_first"),
   OFFICIAL_FIRST("official_first"),
   OTHER_FIRST("other_first");
 
   companion object {
     fun fromKey(raw: String?): FranceTntSourcePriority =
       entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+  }
+}
+
+enum class ChannelSourceOverride(
+  val key: String,
+) {
+  OFF("off"),
+  AUTO("auto"),
+  PARATV("paratv"),
+  REDGE("redge"),
+  OFFICIAL("official");
+
+  companion object {
+    fun fromKey(raw: String?): ChannelSourceOverride =
+      entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: OFF
   }
 }
 
@@ -100,6 +116,7 @@ data class NetworkPreferences(
   val networkProxyPort: Int = 8080,
   val franceTntSourcePriority: FranceTntSourcePriority = FranceTntSourcePriority.AUTO,
   val rememberWorkingFranceStreams: Boolean = true,
+  val franceChannelSourceOverrides: Map<String, ChannelSourceOverride> = emptyMap(),
 ) {
   val hasActiveLocalProxy: Boolean
     get() =
@@ -109,6 +126,10 @@ data class NetworkPreferences(
 
   val hasAnyActiveProxy: Boolean
     get() = hasActiveLocalProxy || (hlsProxyUrl.isNotBlank() && NetworkRuntimeConfig.isValidProxyTemplate(hlsProxyUrl))
+
+  fun overrideForChannel(channelKey: String?): ChannelSourceOverride =
+    if (channelKey.isNullOrBlank()) ChannelSourceOverride.OFF
+    else franceChannelSourceOverrides[channelKey] ?: ChannelSourceOverride.OFF
 }
 
 object NetworkRuntimeConfig {
@@ -176,8 +197,6 @@ object NetworkRuntimeConfig {
       "sfr.net",
       "cnews.fr",
       "canalplus-cdn.net",
-      "lcp.fr",
-      "publicsenat.fr",
       "dailymotion.com",
       "dmxleo.com",
       "dmcdn.net",
@@ -355,6 +374,14 @@ object NetworkRuntimeConfig {
     if (lowerUrl.contains("bfm_business") || lowerUrl.contains("bfmbusiness")) {
       return true
     }
+    if (targetHost.endsWith("cdn-redge.media") &&
+      (lowerUrl.contains("m6_fr") ||
+        lowerUrl.contains("w9_fr") ||
+        lowerUrl.contains("6ter_fr") ||
+        lowerUrl.contains("arte_fr"))
+    ) {
+      return true
+    }
     return lowerUrl.contains("al_aoula") ||
       lowerUrl.contains("al_maghribia") ||
       lowerUrl.contains("arryadia") ||
@@ -390,7 +417,6 @@ object NetworkRuntimeConfig {
         lowerUrl.contains("tv5_monde") ||
         lowerUrl.contains("bfm_tv") ||
         lowerUrl.contains("cnews") ||
-        lowerUrl.contains("publicsenat") ||
         lowerUrl.contains("tf1") ||
         lowerUrl.contains("m6") ||
         lowerUrl.contains("6play") ||

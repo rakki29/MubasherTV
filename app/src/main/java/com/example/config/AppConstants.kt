@@ -13,6 +13,7 @@ object AppConstants {
    * Optional XMLTV EPG feed URL for live Current & Next programme metadata.
    */
   const val OPTIONAL_XMLTV_EPG_URL = ""
+  const val DEFAULT_FRENCH_XMLTV_EPG_URL = "https://xmltvfr.fr/xmltv/xmltv_tnt.xml.gz"
 
   const val PREFS_NAME = "mubasher_tv_prefs"
   const val KEY_APP_LANGUAGE = "app_language"
@@ -41,6 +42,12 @@ object AppConstants {
   const val KEY_FRANCE_TNT_SOURCE_PRIORITY = "france_tnt_source_priority"
   const val KEY_REMEMBER_FRANCE_WORKING_URLS = "remember_france_working_urls"
   const val KEY_REMEMBERED_FRANCE_URLS_JSON = "remembered_france_urls_json"
+  const val KEY_FRANCE_CHANNEL_SOURCE_OVERRIDES_JSON = "france_channel_source_overrides_json"
+  const val KEY_EPG_TIMEZONE_MODE = "epg_timezone_mode"
+  const val KEY_DVR_RECORDINGS_JSON = "dvr_recordings_json"
+  const val KEY_DVR_SCHEDULED_JSON = "dvr_scheduled_json"
+  const val KEY_DVR_DAILY_RULES_JSON = "dvr_daily_rules_json"
+  const val KEY_DVR_RETENTION_POLICY = "dvr_retention_policy"
 
   const val STREAM_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

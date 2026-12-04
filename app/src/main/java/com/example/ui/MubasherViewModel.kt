@@ -8,17 +8,27 @@ import com.example.App
 import com.example.BuildConfig
 import com.example.config.AppConstants
 import com.example.data.PlaylistRepository
+import com.example.data.RecordingRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStringsProvider
+import com.example.model.ActiveRecordingState
 import com.example.model.Channel
 import com.example.model.ChannelEpg
+import com.example.model.DailyRecordingRule
 import com.example.model.DpadUpDownAction
+import com.example.model.EpgProgram
+import com.example.model.EpgTimeFormatter
+import com.example.model.EpgTimeZoneMode
 import com.example.model.MediaTrackOption
 import com.example.model.OkButtonAction
 import com.example.model.PlaylistSource
+import com.example.model.RecordingItem
+import com.example.model.RecordingRetentionPolicy
 import com.example.model.RemotePreferences
+import com.example.model.ScheduledRecording
 import com.example.model.StreamTelemetry
 import com.example.model.VideoQualityOption
+import com.example.network.ChannelSourceOverride
 import com.example.network.DohProvider
 import com.example.network.DynamicDohDns
 import com.example.network.FranceTntSourcePriority
@@ -26,12 +36,19 @@ import com.example.network.NetworkPreferences
 import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.player.FranceTntStreamResolver
+import com.example.player.HlsDvrRecorder
+import com.example.player.MoroccanPartnerResolver
 import com.example.player.MubasherPlayerManager
+import com.example.player.NewsStreamResolver
 import com.example.player.PlaybackStatus
+import com.example.player.SnrtStreamResolver
 import com.example.ui.components.SettingsTab
 import com.example.util.AppLogger
 import com.example.util.AppUpdateChecker
+import com.example.util.AppUpdateInfo
 import com.example.util.AppUpdateState
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -39,6 +56,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -63,6 +81,7 @@ enum class OsdFocusTarget {
 object CategoryKeys {
   const val ALL = "__ALL__"
   const val FAVORITES = "__FAV__"
+  const val RECORDINGS = "__REC__"
   const val NEWS = PlaylistRepository.CATEGORY_NEWS
   const val SNRT_MAROC = PlaylistRepository.CATEGORY_SNRT_MAROC
   const val FRANCE_TNT = PlaylistRepository.CATEGORY_FRANCE_TNT
@@ -74,6 +93,7 @@ data class MubasherUiState(
   val language: AppLanguage = AppLanguage.ENGLISH,
   val remotePreferences: RemotePreferences = RemotePreferences(),
   val networkPreferences: NetworkPreferences = NetworkPreferences(),
+  val epgTimeZoneMode: EpgTimeZoneMode = EpgTimeZoneMode.MOROCCO,
   val playlistSources: List<PlaylistSource> = emptyList(),
   val activePlaylistId: String = AppConstants.DEFAULT_PLAYLIST_ID,
   val activePlaylistUrl: String = AppConstants.DEFAULT_PLAYLIST_URL,
@@ -83,6 +103,13 @@ data class MubasherUiState(
   val favoriteIds: Set<String> = emptySet(),
   val epgMap: Map<String, ChannelEpg> = emptyMap(),
   val currentChannelEpg: ChannelEpg? = null,
+  val selectedEpgProgram: Pair<Channel, EpgProgram>? = null,
+  val recordings: List<RecordingItem> = emptyList(),
+  val scheduledRecordings: List<ScheduledRecording> = emptyList(),
+  val dailyRules: List<DailyRecordingRule> = emptyList(),
+  val retentionPolicy: RecordingRetentionPolicy = RecordingRetentionPolicy.OFF,
+  val activeRecording: ActiveRecordingState? = null,
+  val playingRecording: RecordingItem? = null,
   val playbackStatus: PlaybackStatus = PlaybackStatus.Buffering,
   val isPlaying: Boolean = false,
   val playerReadyTick: Int = 0,
@@ -119,7 +146,7 @@ data class MubasherUiState(
           .map { CategoryKeys.normalize(it.category) }
           .filter { it.isNotEmpty() }
           .distinctBy { it.lowercase() }
-      return listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES) + groups
+      return listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, CategoryKeys.RECORDINGS) + groups
     }
 
   val sidebarChannels: List<Channel>
@@ -127,6 +154,7 @@ data class MubasherUiState(
       when {
         selectedCategory == CategoryKeys.ALL -> channels
         selectedCategory == CategoryKeys.FAVORITES -> channels.filter { it.id in favoriteIds }
+        selectedCategory == CategoryKeys.RECORDINGS -> emptyList()
         else ->
           channels.filter {
             CategoryKeys.normalize(it.category).equals(selectedCategory, ignoreCase = true)
@@ -138,7 +166,11 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   private val appContext = application.applicationContext
   private val repository = PlaylistRepository(appContext)
+  private val recordingRepository = RecordingRepository(appContext)
+  private val dvrRecorder = HlsDvrRecorder(App.sharedClient(appContext))
   private val generatedEpgCache = mutableMapOf<String, ChannelEpg>()
+  private val triggeredDailyKeys = mutableSetOf<String>()
+  private var pendingApkFilePath: String? = null
 
   val playerManager =
     MubasherPlayerManager(
@@ -155,11 +187,15 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   private var bottomBarHideJob: Job? = null
   private var sidebarHideJob: Job? = null
+  private var dvrSchedulerJob: Job? = null
+  private var updateDownloadJob: Job? = null
 
   init {
     try {
       observePlayerState()
+      observeRecorderState()
       initializeOfflineFirstAndStart()
+      startDvrScheduler()
     } catch (t: Throwable) {
       AppLogger.logError("MubasherViewModel.init", t)
     }
@@ -251,11 +287,150 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  private fun observeRecorderState() {
+    viewModelScope.launch {
+      try {
+        dvrRecorder.activeRecording.collect { activeRec ->
+          _uiState.update { it.copy(activeRecording = activeRec) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observeRecorderState", t)
+      }
+    }
+  }
+
+  private fun startDvrScheduler() {
+    dvrSchedulerJob?.cancel()
+    dvrSchedulerJob =
+      viewModelScope.launch {
+        var lastPurgeAt = 0L
+        while (isActive) {
+          try {
+            val now = System.currentTimeMillis()
+            if (now - lastPurgeAt >= 600_000L) {
+              val remaining = withContext(Dispatchers.IO) { recordingRepository.purgeExpiredRecordings(now) }
+              _uiState.update { it.copy(recordings = remaining) }
+              lastPurgeAt = now
+            }
+
+            if (!dvrRecorder.isRecording()) {
+              val state = _uiState.value
+              // 1. Check one-shot scheduled EPG recordings (with 15s pre-roll)
+              val dueSchedule =
+                state.scheduledRecordings.firstOrNull { sched ->
+                  now >= sched.triggerStartMillis && now < sched.programEndMillis - 2_000L
+                }
+              if (dueSchedule != null) {
+                val targetCh = state.channels.firstOrNull { it.id == dueSchedule.channelId }
+                if (targetCh != null) {
+                  val updatedSchedules =
+                    withContext(Dispatchers.IO) {
+                      recordingRepository.removeScheduledRecording(dueSchedule.id)
+                    }
+                  _uiState.update { it.copy(scheduledRecordings = updatedSchedules) }
+                  val qOverride =
+                    if (dueSchedule.preferredQualityHeight > 0 || dueSchedule.preferredQualityBitrate > 0) {
+                      Triple(
+                        dueSchedule.preferredQualityHeight,
+                        dueSchedule.preferredQualityBitrate,
+                        dueSchedule.preferredQualityLabel,
+                      )
+                    } else {
+                      null
+                    }
+                  startRecordingInternal(
+                    channel = targetCh,
+                    programTitle = dueSchedule.programTitle,
+                    targetEndMillis = dueSchedule.programEndMillis,
+                    isAutoDaily = false,
+                    qualityOverride = qOverride,
+                  )
+                }
+              } else {
+                // 2. Check daily recurring auto-record rules (15s pre-roll using active EPG timezone)
+                val calDay = java.util.Calendar.getInstance(state.epgTimeZoneMode.toTimeZone()).apply {
+                  timeInMillis = now
+                }
+                val dayStamp =
+                  "${calDay.get(java.util.Calendar.YEAR)}-${calDay.get(java.util.Calendar.DAY_OF_YEAR)}"
+                val dueRulePair = findDueDailyRule(state, now, dayStamp)
+                if (dueRulePair != null) {
+                  val (rule, targetChannel, windowEndMillis) = dueRulePair
+                  triggeredDailyKeys.add("${rule.id}:$dayStamp")
+                  val programName =
+                    rule.programTitleQuery.ifBlank { targetChannel.displayName(state.language) }
+                  startRecordingInternal(
+                    channel = targetChannel,
+                    programTitle = programName,
+                    targetEndMillis = windowEndMillis,
+                    isAutoDaily = true,
+                    qualityOverride = null,
+                  )
+                }
+              }
+            }
+          } catch (t: Throwable) {
+            AppLogger.logError("DvrScheduler", t)
+          }
+          delay(5_000L)
+        }
+      }
+  }
+
+  private fun findDueDailyRule(
+    state: MubasherUiState,
+    nowMillis: Long,
+    dayStamp: String,
+  ): Triple<DailyRecordingRule, Channel, Long>? {
+    val enabledRules = state.dailyRules.filter { it.enabled }
+    if (enabledRules.isEmpty()) return null
+    for (rule in enabledRules) {
+      if ("${rule.id}:$dayStamp" in triggeredDailyKeys) continue
+      val channel = state.channels.firstOrNull { it.id == rule.channelId } ?: continue
+
+      // Match by live/EPG schedule entry first if present
+      val chEpg = PlaylistRepository.findEpgForChannel(channel, state.epgMap)
+      val matchedProgram =
+        if (rule.programTitleQuery.isNotBlank() && chEpg != null) {
+          chEpg.upcoming.firstOrNull { prog ->
+            prog.title.contains(rule.programTitleQuery, ignoreCase = true) &&
+              nowMillis >= (prog.startMillis - ScheduledRecording.PRE_ROLL_MILLIS) &&
+              nowMillis < prog.endMillis - 5_000L
+          }
+        } else {
+          null
+        }
+      if (matchedProgram != null) {
+        return Triple(rule, channel, matchedProgram.endMillis)
+      }
+
+      // Fallback to rule daily HH:mm in active EPG timezone with 15s pre-roll
+      val parts = rule.startTimeHhMm.split(":")
+      val hh = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: continue
+      val mm = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: continue
+      val ruleCal =
+        java.util.Calendar.getInstance(state.epgTimeZoneMode.toTimeZone()).apply {
+          timeInMillis = nowMillis
+          set(java.util.Calendar.HOUR_OF_DAY, hh.coerceIn(0, 23))
+          set(java.util.Calendar.MINUTE, mm.coerceIn(0, 59))
+          set(java.util.Calendar.SECOND, 0)
+          set(java.util.Calendar.MILLISECOND, 0)
+        }
+      val scheduledStart = ruleCal.timeInMillis
+      val scheduledEnd = scheduledStart + rule.durationMinutes.coerceIn(5, 360) * 60_000L
+      val triggerAt = scheduledStart - ScheduledRecording.PRE_ROLL_MILLIS
+      if (nowMillis >= triggerAt && nowMillis < scheduledEnd - 5_000L) {
+        return Triple(rule, channel, scheduledEnd)
+      }
+    }
+    return null
+  }
+
   private fun initializeOfflineFirstAndStart() {
     viewModelScope.launch {
       try {
         // Run ALL SharedPreferences, bundled JSON parsing, and OkHttp client initialization off Main thread
-        val (snapshot, restoredCategory, initialIndex, initialEpg) =
+        val initData =
           withContext(Dispatchers.IO) {
             App.sharedClient(appContext)
             val snap = repository.loadStartupSnapshot()
@@ -264,29 +439,52 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
                 .map { CategoryKeys.normalize(it.category) }
                 .filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase() }
-            val availableCats = listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES) + groups
+            val availableCats =
+              listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, CategoryKeys.RECORDINGS) + groups
             val restoredCat = resolveRestoredCategory(snap.selectedCategory, availableCats)
             val idx =
               snap.playlistData.channels.indexOfFirst { it.id == snap.lastChannelId }
                 .takeIf { it >= 0 } ?: 0
             val ch = snap.playlistData.channels.getOrNull(idx)
-            val epg = ch?.let { computeChannelEpg(it, emptyMap(), snap.language) }
-            QuadTuple(snap, restoredCat, idx, epg)
+            val epg =
+              ch?.let { computeChannelEpg(it, emptyMap(), snap.language, snap.epgTimeZoneMode) }
+            val recordings = recordingRepository.purgeExpiredRecordings()
+            val scheduled =
+              recordingRepository.getScheduledRecordings()
+                .filter { it.programEndMillis > System.currentTimeMillis() }
+            val daily = recordingRepository.getDailyRules()
+            val retention = recordingRepository.getRetentionPolicy()
+            StartupInitData(
+              snapshot = snap,
+              restoredCategory = restoredCat,
+              initialIndex = idx,
+              initialEpg = epg,
+              recordings = recordings,
+              scheduledRecordings = scheduled,
+              dailyRules = daily,
+              retentionPolicy = retention,
+            )
           }
 
+        val snapshot = initData.snapshot
         _uiState.update {
           it.copy(
             language = snapshot.language,
             remotePreferences = snapshot.remotePreferences,
             networkPreferences = snapshot.networkPreferences,
+            epgTimeZoneMode = snapshot.epgTimeZoneMode,
             playlistSources = snapshot.playlistSources,
             activePlaylistId = snapshot.activeSource.id,
             activePlaylistUrl = snapshot.activeSource.url,
-            selectedCategory = restoredCategory,
+            selectedCategory = initData.restoredCategory,
             channels = snapshot.playlistData.channels,
-            currentIndex = initialIndex,
-            currentChannelEpg = initialEpg,
+            currentIndex = initData.initialIndex,
+            currentChannelEpg = initData.initialEpg,
             favoriteIds = snapshot.favorites,
+            recordings = initData.recordings,
+            scheduledRecordings = initData.scheduledRecordings,
+            dailyRules = initData.dailyRules,
+            retentionPolicy = initData.retentionPolicy,
             isBottomBarVisible = true,
             isSidebarVisible = false,
             isPlaylistDrawerVisible = false,
@@ -296,7 +494,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         // Yield one frame so Frame 0/1 paints cleanly before ExoPlayer allocates codecs
         yield()
 
-        val startChannel = snapshot.playlistData.channels.getOrNull(initialIndex)
+        val startChannel = snapshot.playlistData.channels.getOrNull(initData.initialIndex)
         if (startChannel != null) {
           playerManager.playChannel(startChannel)
           scheduleBottomBarAutoHide()
@@ -314,18 +512,28 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  private data class QuadTuple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+  private data class StartupInitData(
+    val snapshot: PlaylistRepository.StartupSnapshot,
+    val restoredCategory: String,
+    val initialIndex: Int,
+    val initialEpg: ChannelEpg?,
+    val recordings: List<RecordingItem>,
+    val scheduledRecordings: List<ScheduledRecording>,
+    val dailyRules: List<DailyRecordingRule>,
+    val retentionPolicy: RecordingRetentionPolicy,
+  )
 
   private fun computeChannelEpg(
     channel: Channel,
     epgMap: Map<String, ChannelEpg>,
     language: AppLanguage,
+    timeZoneMode: EpgTimeZoneMode = _uiState.value.epgTimeZoneMode,
   ): ChannelEpg {
     val xmlEpg = PlaylistRepository.findEpgForChannel(channel, epgMap)
     if (xmlEpg != null) return xmlEpg
-    val cacheKey = "${channel.id}:${channel.programTitle}:${language.code}"
+    val cacheKey = "${channel.id}:${channel.programTitle}:${language.code}:${timeZoneMode.key}"
     return generatedEpgCache.getOrPut(cacheKey) {
-      repository.buildHourlyScheduleEpg(channel, language)
+      repository.buildHourlyScheduleEpg(channel, language, timeZoneMode = timeZoneMode)
     }
   }
 
@@ -607,6 +815,28 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun setFranceChannelSourceOverride(channelKey: String, mode: ChannelSourceOverride) {
+    val prev = _uiState.value.networkPreferences
+    val updatedMap = prev.franceChannelSourceOverrides.toMutableMap()
+    if (mode == ChannelSourceOverride.OFF) {
+      updatedMap.remove(channelKey)
+    } else {
+      updatedMap[channelKey] = mode
+    }
+    val updated = prev.copy(franceChannelSourceOverrides = updatedMap)
+    repository.saveNetworkPreferences(updated)
+    FranceTntStreamResolver.clearAllCache()
+    _uiState.update { it.copy(networkPreferences = updated) }
+    val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+    showSafeToast(strings.toastNetworkSaved)
+
+    val activeChannel = _uiState.value.currentChannel
+    if (activeChannel != null && FranceTntStreamResolver.canonicalKeyFor(activeChannel) == channelKey) {
+      FranceTntStreamResolver.invalidateRememberedUrl(activeChannel)
+      playerManager.retryCurrent()
+    }
+  }
+
   fun clearRememberedFranceLinks() {
     repository.clearRememberedFranceUrls()
     FranceTntStreamResolver.clearAllCache()
@@ -853,12 +1083,15 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       if (index !in channels.indices) return
       val channel = channels[index]
 
-      if (shouldReuseActivePlayback(st.currentChannel?.id, channel.id, st.playbackStatus)) {
+      if (st.playingRecording == null &&
+        shouldReuseActivePlayback(st.currentChannel?.id, channel.id, st.playbackStatus)
+      ) {
         _uiState.update {
           it.copy(
             isSidebarVisible = if (closeMenus) false else it.isSidebarVisible,
             isPlaylistDrawerVisible = if (closeMenus) false else it.isPlaylistDrawerVisible,
             isEpgScreenVisible = if (closeMenus) false else it.isEpgScreenVisible,
+            selectedEpgProgram = if (closeMenus) null else it.selectedEpgProgram,
             isBottomBarVisible = true,
             activeDialog = OsdDialog.NONE,
             focusRequestTarget =
@@ -878,9 +1111,11 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         it.copy(
           currentIndex = index,
           currentChannelEpg = chEpg,
+          playingRecording = null,
           isSidebarVisible = if (closeMenus) false else it.isSidebarVisible,
           isPlaylistDrawerVisible = if (closeMenus) false else it.isPlaylistDrawerVisible,
           isEpgScreenVisible = if (closeMenus) false else it.isEpgScreenVisible,
+          selectedEpgProgram = if (closeMenus) null else it.selectedEpgProgram,
           isBottomBarVisible = true,
           activeDialog = OsdDialog.NONE,
           focusRequestTarget =
@@ -1022,7 +1257,243 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         isEpgScreenVisible = false,
+        selectedEpgProgram = null,
         focusRequestTarget = OsdFocusTarget.NONE,
+      )
+    }
+  }
+
+  fun openEpgProgramDetails(channel: Channel, program: EpgProgram) {
+    _uiState.update {
+      it.copy(selectedEpgProgram = channel to program)
+    }
+  }
+
+  fun closeEpgProgramDetails() {
+    _uiState.update { it.copy(selectedEpgProgram = null) }
+  }
+
+  fun setEpgTimeZoneMode(mode: EpgTimeZoneMode) {
+    repository.saveEpgTimeZoneMode(mode)
+    generatedEpgCache.clear()
+    _uiState.update { st ->
+      st.copy(
+        epgTimeZoneMode = mode,
+        currentChannelEpg =
+          st.currentChannel?.let { computeChannelEpg(it, st.epgMap, st.language, mode) },
+      )
+    }
+  }
+
+  // --- DVR Live Recording, Scheduled Recording, Daily Rules & Playback ---
+
+  fun toggleLiveRecording() {
+    val st = _uiState.value
+    val strings = AppStringsProvider.forLanguage(st.language)
+    if (dvrRecorder.isRecording()) {
+      dvrRecorder.stopRecording()
+      resetOsdTimers()
+      return
+    }
+    val channel = st.currentChannel ?: return
+    val currentTitle =
+      st.currentChannelEpg?.current?.title
+        ?: channel.programTitle.ifBlank { channel.displayName(st.language) }
+    val streamUrl = playerManager.currentResolvedStreamUrl().ifBlank { channel.streamUrl }
+    val quality = playerManager.currentRecordingQualityTarget()
+    val targetFile = recordingRepository.createTargetFile(channel, currentTitle, System.currentTimeMillis())
+    showSafeToast(strings.recordingStartedToast(currentTitle))
+    dvrRecorder.startRecording(
+      scope = viewModelScope,
+      channel = channel,
+      streamUrl = streamUrl,
+      programTitle = currentTitle,
+      channelDisplayName = channel.displayName(st.language),
+      targetFile = targetFile,
+      preferredHeight = quality.first,
+      preferredBitrate = quality.second,
+      preferredQualityLabel = quality.third,
+      targetEndMillis = null,
+      isAutoDaily = false,
+      onCompleted = { result ->
+        result
+          .onSuccess { item ->
+            val updated = recordingRepository.addRecording(item)
+            _uiState.update { cur -> cur.copy(recordings = updated) }
+            showSafeToast(strings.recordingSavedToast(item.programTitle))
+          }
+          .onFailure {
+            showSafeToast(strings.recordingFailedToast)
+          }
+      },
+    )
+    resetOsdTimers()
+  }
+
+  private fun startRecordingInternal(
+    channel: Channel,
+    programTitle: String,
+    targetEndMillis: Long?,
+    isAutoDaily: Boolean,
+    qualityOverride: Triple<Int, Int, String>?,
+  ) {
+    val st = _uiState.value
+    val strings = AppStringsProvider.forLanguage(st.language)
+    viewModelScope.launch(Dispatchers.IO) {
+      val resolvedUrl =
+        when {
+          st.currentChannel?.id == channel.id && playerManager.currentResolvedStreamUrl().isNotBlank() ->
+            playerManager.currentResolvedStreamUrl()
+          FranceTntStreamResolver.needsDynamicResolution(channel) ->
+            FranceTntStreamResolver.resolveStream(channel, App.sharedClient(appContext)).primaryUrl
+          MoroccanPartnerResolver.needsDynamicResolution(channel) ->
+            MoroccanPartnerResolver.resolveStream(channel, App.sharedClient(appContext)).primaryUrl
+          SnrtStreamResolver.isSnrtOrEasyBroadcast(channel) ->
+            SnrtStreamResolver.resolveStream(channel, App.sharedClient(appContext)).primaryUrl
+          NewsStreamResolver.needsDynamicResolution(channel) ->
+            NewsStreamResolver.resolveStream(channel, App.sharedClient(appContext)).primaryUrl
+          else -> channel.streamUrl
+        }.ifBlank { channel.streamUrl }
+
+      val quality = qualityOverride ?: playerManager.currentRecordingQualityTarget()
+      val targetFile =
+        recordingRepository.createTargetFile(channel, programTitle, System.currentTimeMillis())
+      showSafeToast(strings.recordingStartedToast(programTitle))
+      dvrRecorder.startRecording(
+        scope = viewModelScope,
+        channel = channel,
+        streamUrl = resolvedUrl,
+        programTitle = programTitle,
+        channelDisplayName = channel.displayName(st.language),
+        targetFile = targetFile,
+        preferredHeight = quality.first,
+        preferredBitrate = quality.second,
+        preferredQualityLabel = quality.third,
+        targetEndMillis = targetEndMillis,
+        isAutoDaily = isAutoDaily,
+        onCompleted = { result ->
+          result
+            .onSuccess { item ->
+              val updated = recordingRepository.addRecording(item)
+              _uiState.update { cur -> cur.copy(recordings = updated) }
+              showSafeToast(strings.recordingSavedToast(item.programTitle))
+            }
+            .onFailure {
+              showSafeToast(strings.recordingFailedToast)
+            }
+        },
+      )
+    }
+  }
+
+  fun scheduleEpgRecording(channel: Channel, program: EpgProgram) {
+    val now = System.currentTimeMillis()
+    val quality = playerManager.currentRecordingQualityTarget()
+    // If program is currently airing (or within the 15s pre-roll window), start recording immediately until endMillis
+    val triggerAt = (program.startMillis - ScheduledRecording.PRE_ROLL_MILLIS).coerceAtLeast(0L)
+    if (now >= triggerAt && now < program.endMillis - 2_000L) {
+      if (!dvrRecorder.isRecording()) {
+        startRecordingInternal(
+          channel = channel,
+          programTitle = program.title,
+          targetEndMillis = program.endMillis,
+          isAutoDaily = false,
+          qualityOverride = quality,
+        )
+      }
+      return
+    }
+    if (program.endMillis <= now) return
+    val item =
+      ScheduledRecording(
+        id = "sched_${UUID.randomUUID().toString().take(8)}",
+        channelId = channel.id,
+        channelNameAr = channel.nameAr,
+        channelNameEn = channel.nameEn,
+        programTitle = program.title,
+        programStartMillis = program.startMillis,
+        programEndMillis = program.endMillis,
+        triggerStartMillis = triggerAt,
+        preferredQualityHeight = quality.first,
+        preferredQualityBitrate = quality.second,
+        preferredQualityLabel = quality.third,
+      )
+    val updated = recordingRepository.addScheduledRecording(item)
+    _uiState.update { it.copy(scheduledRecordings = updated) }
+  }
+
+  fun cancelScheduledRecording(scheduleId: String) {
+    val updated = recordingRepository.removeScheduledRecording(scheduleId)
+    _uiState.update { it.copy(scheduledRecordings = updated) }
+  }
+
+  fun toggleDailyRecordingRule(channel: Channel, program: EpgProgram) {
+    val existing =
+      _uiState.value.dailyRules.firstOrNull {
+        it.channelId == channel.id &&
+          it.programTitleQuery.equals(program.title, ignoreCase = true)
+      }
+    if (existing != null) {
+      val updated = recordingRepository.removeDailyRule(existing.id)
+      _uiState.update { it.copy(dailyRules = updated) }
+    } else {
+      val hhMm = EpgTimeFormatter.formatTime(program.startMillis, _uiState.value.epgTimeZoneMode)
+      val durMin = ((program.endMillis - program.startMillis) / 60_000L).toInt().coerceIn(5, 360)
+      val rule =
+        DailyRecordingRule(
+          id = "daily_${UUID.randomUUID().toString().take(8)}",
+          channelId = channel.id,
+          channelNameAr = channel.nameAr,
+          channelNameEn = channel.nameEn,
+          programTitleQuery = program.title,
+          startTimeHhMm = hhMm,
+          durationMinutes = durMin,
+          enabled = true,
+        )
+      val updated = recordingRepository.upsertDailyRule(rule)
+      _uiState.update { it.copy(dailyRules = updated) }
+    }
+  }
+
+  fun toggleDailyRuleEnabled(ruleId: String) {
+    val updated = recordingRepository.toggleDailyRule(ruleId)
+    _uiState.update { it.copy(dailyRules = updated) }
+  }
+
+  fun deleteDailyRule(ruleId: String) {
+    val updated = recordingRepository.removeDailyRule(ruleId)
+    _uiState.update { it.copy(dailyRules = updated) }
+  }
+
+  fun setRetentionPolicy(policy: RecordingRetentionPolicy) {
+    recordingRepository.saveRetentionPolicy(policy)
+    val remaining = recordingRepository.purgeExpiredRecordings()
+    _uiState.update { it.copy(retentionPolicy = policy, recordings = remaining) }
+  }
+
+  fun playRecording(item: RecordingItem) {
+    _uiState.update {
+      it.copy(
+        playingRecording = item,
+        isSidebarVisible = false,
+        isPlaylistDrawerVisible = false,
+        isEpgScreenVisible = false,
+        selectedEpgProgram = null,
+        isBottomBarVisible = true,
+        focusRequestTarget = OsdFocusTarget.NONE,
+      )
+    }
+    playerManager.playRecordedFile(item)
+    scheduleBottomBarAutoHide()
+  }
+
+  fun deleteRecording(recordingId: String) {
+    val updated = recordingRepository.deleteRecording(recordingId)
+    _uiState.update { st ->
+      val wasPlayingDeleted = st.playingRecording?.id == recordingId
+      st.copy(
+        recordings = updated,
+        playingRecording = if (wasPlayingDeleted) null else st.playingRecording,
       )
     }
   }
@@ -1039,6 +1510,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         isPlaylistDrawerVisible = false,
         isBottomBarVisible = false,
         isEpgScreenVisible = false,
+        selectedEpgProgram = null,
         activeDialog = OsdDialog.NONE,
         focusRequestTarget = OsdFocusTarget.SETTINGS_SCREEN,
         focusRequestId = it.focusRequestId + 1,
@@ -1075,6 +1547,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       state.activeDialog != OsdDialog.NONE -> closeDialog()
       state.editingSettingsChannel != null -> dismissEditingSettingsChannel()
       state.isSettingsVisible -> closeSettingsScreen()
+      state.selectedEpgProgram != null -> closeEpgProgramDetails()
       state.isEpgScreenVisible -> closeEpgScreen()
       state.isPlaylistDrawerVisible -> focusChannelSidebarFromDrawer()
       state.isSidebarVisible -> hideSidebarAndDrawer()
@@ -1283,6 +1756,86 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun downloadAndInstallUpdate(info: AppUpdateInfo) {
+    if (updateDownloadJob?.isActive == true) return
+    updateDownloadJob =
+      viewModelScope.launch {
+        _uiState.update {
+          it.copy(appUpdateState = AppUpdateState.Downloading(info, 0, 0f, 0f))
+        }
+        val downloadRes =
+          AppUpdateChecker.downloadApk(
+            context = appContext,
+            info = info,
+            httpClient = App.sharedClient(appContext),
+          ) { pct, dlMb, totalMb ->
+            _uiState.update { cur ->
+              if (cur.appUpdateState is AppUpdateState.Downloading) {
+                cur.copy(appUpdateState = AppUpdateState.Downloading(info, pct, dlMb, totalMb))
+              } else {
+                cur
+              }
+            }
+          }
+        downloadRes
+          .onSuccess { apkFile ->
+            pendingApkFilePath = apkFile.absolutePath
+            val canInstall = AppUpdateChecker.canRequestPackageInstalls(appContext)
+            _uiState.update {
+              it.copy(
+                appUpdateState =
+                  AppUpdateState.ReadyToInstall(
+                    info = info,
+                    apkPath = apkFile.absolutePath,
+                    needsInstallPermission = !canInstall,
+                  ),
+              )
+            }
+            if (canInstall) {
+              AppUpdateChecker.launchApkInstaller(appContext, apkFile).onFailure { err ->
+                AppLogger.logError("launchApkInstaller", err)
+                showSafeToast(err.message ?: "Install failed")
+              }
+            } else {
+              AppUpdateChecker.openUnknownSourcesSettings(appContext)
+            }
+          }
+          .onFailure { err ->
+            AppLogger.logError("downloadAndInstallUpdate", err)
+            _uiState.update {
+              it.copy(appUpdateState = AppUpdateState.Error(err.message ?: "Download failed"))
+            }
+          }
+      }
+  }
+
+  fun retryInstallPendingApk() {
+    val ready = _uiState.value.appUpdateState as? AppUpdateState.ReadyToInstall
+    val path = ready?.apkPath ?: pendingApkFilePath ?: return
+    val apkFile = File(path)
+    if (!apkFile.exists()) {
+      ready?.let { downloadAndInstallUpdate(it.info) }
+      return
+    }
+    val canInstall = AppUpdateChecker.canRequestPackageInstalls(appContext)
+    if (!canInstall) {
+      _uiState.update {
+        val cur = it.appUpdateState as? AppUpdateState.ReadyToInstall
+        if (cur != null) it.copy(appUpdateState = cur.copy(needsInstallPermission = true)) else it
+      }
+      AppUpdateChecker.openUnknownSourcesSettings(appContext)
+      return
+    }
+    _uiState.update {
+      val cur = it.appUpdateState as? AppUpdateState.ReadyToInstall
+      if (cur != null) it.copy(appUpdateState = cur.copy(needsInstallPermission = false)) else it
+    }
+    AppUpdateChecker.launchApkInstaller(appContext, apkFile).onFailure { err ->
+      AppLogger.logError("retryInstallPendingApk", err)
+      showSafeToast(err.message ?: "Install failed")
+    }
+  }
+
   private fun showSafeToast(message: String) {
     viewModelScope.launch(Dispatchers.Main) {
       try {
@@ -1295,6 +1848,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   override fun onCleared() {
     super.onCleared()
+    dvrSchedulerJob?.cancel()
+    updateDownloadJob?.cancel()
+    dvrRecorder.stopRecording()
     playerManager.release()
   }
 
@@ -1309,6 +1865,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       }
       if (clean.equals(CategoryKeys.FAVORITES, ignoreCase = true)) {
         return CategoryKeys.FAVORITES
+      }
+      if (clean.equals(CategoryKeys.RECORDINGS, ignoreCase = true)) {
+        return CategoryKeys.RECORDINGS
       }
       val normalized = CategoryKeys.normalize(clean)
       return availableCategories.firstOrNull {

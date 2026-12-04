@@ -1,5 +1,13 @@
 package com.example.util
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -12,6 +20,7 @@ data class AppUpdateInfo(
   val releaseNotes: String,
   val downloadUrl: String,
   val hasUpdate: Boolean,
+  val isDirectApk: Boolean = downloadUrl.endsWith(".apk", ignoreCase = true),
 )
 
 sealed interface AppUpdateState {
@@ -22,6 +31,19 @@ sealed interface AppUpdateState {
   data class UpToDate(val currentVersion: String) : AppUpdateState
 
   data class Available(val info: AppUpdateInfo) : AppUpdateState
+
+  data class Downloading(
+    val info: AppUpdateInfo,
+    val progressPercent: Int,
+    val downloadedMb: Float,
+    val totalMb: Float,
+  ) : AppUpdateState
+
+  data class ReadyToInstall(
+    val info: AppUpdateInfo,
+    val apkPath: String,
+    val needsInstallPermission: Boolean = false,
+  ) : AppUpdateState
 
   data class Error(val message: String) : AppUpdateState
 }
@@ -52,6 +74,129 @@ object AppUpdateChecker {
           parseLatestReleaseJson(body, currentVersion)
         }
       }
+    }
+
+  suspend fun downloadApk(
+    context: Context,
+    info: AppUpdateInfo,
+    httpClient: OkHttpClient,
+    onProgress: (progressPercent: Int, downloadedMb: Float, totalMb: Float) -> Unit,
+  ): Result<File> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        if (!info.isDirectApk && !info.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+          error("No direct .apk asset in latest release")
+        }
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        updatesDir.listFiles()?.forEach { old ->
+          if (old.isFile && old.name.endsWith(".apk", ignoreCase = true)) {
+            runCatching { old.delete() }
+          }
+        }
+        val safeVersion = info.latestVersion.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val targetFile = File(updatesDir, "MubasherTV-v$safeVersion.apk")
+        val tempFile = File(updatesDir, "MubasherTV-v$safeVersion.apk.part")
+
+        val request =
+          Request.Builder()
+            .url(info.downloadUrl)
+            .header("User-Agent", "MubasherTV/${info.latestVersion}")
+            .build()
+
+        httpClient.newCall(request).execute().use { response ->
+          if (!response.isSuccessful) {
+            error("HTTP ${response.code}")
+          }
+          val body = response.body ?: error("Empty response body")
+          val totalBytes = body.contentLength()
+          var downloadedBytes = 0L
+          var lastReportedPercent = -1
+
+          body.byteStream().use { input ->
+            FileOutputStream(tempFile).use { output ->
+              val buffer = ByteArray(16 * 1024)
+              while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                output.write(buffer, 0, read)
+                downloadedBytes += read
+                val pct =
+                  if (totalBytes > 0L) {
+                    ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                  } else {
+                    -1
+                  }
+                if (pct != lastReportedPercent || pct == 100) {
+                  lastReportedPercent = pct
+                  onProgress(
+                    pct.coerceAtLeast(0),
+                    downloadedBytes / (1024f * 1024f),
+                    if (totalBytes > 0L) totalBytes / (1024f * 1024f) else 0f,
+                  )
+                }
+              }
+              output.flush()
+            }
+          }
+        }
+
+        if (!tempFile.exists() || tempFile.length() < 100_000L) {
+          runCatching { tempFile.delete() }
+          error("Downloaded APK file is incomplete")
+        }
+        if (targetFile.exists()) {
+          targetFile.delete()
+        }
+        if (!tempFile.renameTo(targetFile)) {
+          tempFile.copyTo(targetFile, overwrite = true)
+          tempFile.delete()
+        }
+        targetFile
+      }
+    }
+
+  fun canRequestPackageInstalls(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(true)
+    } else {
+      true
+    }
+  }
+
+  fun openUnknownSourcesSettings(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+    return runCatching {
+      val intent =
+        Intent(
+          Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+          Uri.parse("package:${context.packageName}"),
+        ).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(intent)
+      true
+    }.getOrDefault(false)
+  }
+
+  fun launchApkInstaller(
+    context: Context,
+    apkFile: File,
+  ): Result<Unit> =
+    runCatching {
+      require(apkFile.exists() && apkFile.length() > 0L) { "APK file missing" }
+      val contentUri =
+        FileProvider.getUriForFile(
+          context,
+          "${context.packageName}.fileprovider",
+          apkFile,
+        )
+      val installIntent =
+        Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(contentUri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(installIntent)
     }
 
   internal fun parseLatestReleaseJson(
@@ -87,6 +232,7 @@ object AppUpdateChecker {
           releaseNotes = releaseNotes,
           downloadUrl = targetUrl,
           hasUpdate = isNewerVersion(latestTag = rawTag, currentVersion = currentVersion),
+          isDirectApk = apkDownloadUrl.isNotEmpty(),
         )
       }.getOrNull()
 
@@ -122,6 +268,7 @@ object AppUpdateChecker {
       releaseNotes = releaseNotes,
       downloadUrl = apkUrl.ifEmpty { htmlUrl },
       hasUpdate = isNewerVersion(latestTag = rawTag, currentVersion = currentVersion),
+      isDirectApk = apkUrl.isNotEmpty(),
     )
   }
 

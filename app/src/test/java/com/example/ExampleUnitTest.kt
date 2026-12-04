@@ -3,12 +3,19 @@ package com.example
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.config.AppConstants
 import com.example.data.PlaylistRepository
+import com.example.data.RecordingRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStringsProvider
 import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.EpgProgram
+import com.example.model.EpgTimeFormatter
+import com.example.model.EpgTimeZoneMode
 import com.example.model.PlaylistData
+import com.example.model.RecordingItem
+import com.example.model.RecordingRetentionPolicy
+import com.example.model.ScheduledRecording
+import com.example.network.ChannelSourceOverride
 import com.example.network.DohProvider
 import com.example.network.DynamicDohDns
 import com.example.network.DynamicNetworkProxySelector
@@ -17,6 +24,7 @@ import com.example.network.NetworkPreferences
 import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.player.FranceTntStreamResolver
+import com.example.player.HlsDvrRecorder
 import com.example.player.MoroccanPartnerResolver
 import com.example.player.NewsStreamResolver
 import com.example.player.PlaybackStatus
@@ -197,8 +205,8 @@ class ExampleUnitTest {
           channels = listOf(newsCh, staleSnrt, stale2m, slowMedi1),
         )
       )
-    assertEquals(38, mergedOnce.channels.size)
-    assertEquals((1..38).toList(), mergedOnce.channels.map { it.number })
+    assertEquals(36, mergedOnce.channels.size)
+    assertEquals((1..36).toList(), mergedOnce.channels.map { it.number })
     val upgradedAoula = mergedOnce.channels.first { it.id == "snrt_al_aoula" }
     assertTrue(upgradedAoula.streamUrl.contains("easybroadcast.io"))
     assertFalse(upgradedAoula.logoUrl.contains("assets/img/channels"))
@@ -212,7 +220,7 @@ class ExampleUnitTest {
     assertEquals(MoroccanPartnerResolver.CANONICAL_MEDI1TV_PRIMARY, upgradedMedi1.streamUrl)
 
     val mergedTwice = PlaylistRepository.ensureBuiltInSnrtChannels(mergedOnce)
-    assertEquals(38, mergedTwice.channels.size)
+    assertEquals(36, mergedTwice.channels.size)
   }
 
   @Test
@@ -242,7 +250,7 @@ class ExampleUnitTest {
     assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_medi1tv" })
 
     val franceOnlyState = state.copy(selectedCategory = CategoryKeys.FRANCE_TNT)
-    assertEquals(28, franceOnlyState.sidebarChannels.size)
+    assertEquals(26, franceOnlyState.sidebarChannels.size)
     assertTrue(
       franceOnlyState.sidebarChannels.all { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
     )
@@ -584,8 +592,8 @@ class ExampleUnitTest {
     assertEquals(FranceTntStreamResolver.KEY_BFM_BUSINESS, FranceTntStreamResolver.canonicalKeyFor(bfmBusiness))
     assertTrue(bfmBusiness.logoUrl.contains("Logo_BFM_Business_2020.svg"))
 
-    // Verify all 28 French logos use valid Wikimedia Commons / fr.wikipedia URLs
-    assertEquals(28, PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.size)
+    // Verify all 26 French logos use valid Wikimedia Commons / fr.wikipedia URLs
+    assertEquals(26, PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.size)
     PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.forEach { ch ->
       assertTrue("Missing logo for ${ch.id}", ch.logoUrl.startsWith("https://"))
       if (ch.id != "fr_euronews" && ch.id != "fr_france24" && ch.id != "fr_kto") {
@@ -663,7 +671,14 @@ class ExampleUnitTest {
       updates[FranceTntStreamResolver.KEY_M6],
     )
     assertEquals("https://www.tf1.fr/", FranceTntStreamResolver.effectiveRefererForUrl(tf1.streamUrl, "https://default.example/"))
-    assertEquals("https://www.m6.fr/", FranceTntStreamResolver.effectiveRefererForUrl(m6.streamUrl, "https://default.example/"))
+    assertEquals(
+      "https://www.m6.fr/",
+      FranceTntStreamResolver.effectiveRefererForUrl(
+        "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8",
+        "https://default.example/",
+      ),
+    )
+    assertEquals("https://default.example/", FranceTntStreamResolver.effectiveRefererForUrl(m6.streamUrl, "https://default.example/"))
 
     AppLanguage.entries.forEach { lang ->
       assertNotNull(PlaylistRepository.snrtHourlyTitles(arte, lang))
@@ -695,7 +710,7 @@ class ExampleUnitTest {
     assertEquals(9, marocOrdered.size)
 
     val franceOrdered = reordered.filter { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
-    assertEquals(28, franceOrdered.size)
+    assertEquals(26, franceOrdered.size)
   }
 
   @Test
@@ -1159,7 +1174,6 @@ class ExampleUnitTest {
   fun franceTntIsPlayableStreamUrlRejectsWebpagesAndBuiltInBackupsAreClean() {
     assertFalse(FranceTntStreamResolver.isPlayableStreamUrl("https://www.tf1.fr/tf1/direct"))
     assertFalse(FranceTntStreamResolver.isPlayableStreamUrl("https://www.france.tv/france-4/direct.html"))
-    assertFalse(FranceTntStreamResolver.isPlayableStreamUrl("https://www.publicsenat.fr/"))
     assertFalse(FranceTntStreamResolver.isPlayableStreamUrl(""))
 
     assertTrue(
@@ -1169,8 +1183,14 @@ class ExampleUnitTest {
     )
     assertTrue(
       FranceTntStreamResolver.isPlayableStreamUrl(
-        "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master.m3u8"
+        FranceTntStreamResolver.CANONICAL_M6_REDGE
       )
+    )
+
+    assertFalse(
+      PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.any {
+        it.id == "fr_lcp" || it.id == "fr_publicsenat"
+      }
     )
 
     PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.forEach { channel ->
@@ -1239,5 +1259,200 @@ class ExampleUnitTest {
       FranceTntStreamResolver.clearRememberedUrls()
       NetworkRuntimeConfig.update(NetworkPreferences())
     }
+  }
+
+  @Test
+  fun franceTntRedgePriorityAndPerChannelOverridesWorkForTf1AndM6Groups() {
+    val prefs =
+      NetworkPreferences(
+        franceTntSourcePriority = FranceTntSourcePriority.OFFICIAL_FIRST,
+        franceChannelSourceOverrides =
+          mapOf(
+            FranceTntStreamResolver.KEY_TF1 to ChannelSourceOverride.PARATV,
+            FranceTntStreamResolver.KEY_M6 to ChannelSourceOverride.REDGE,
+            FranceTntStreamResolver.KEY_W9 to ChannelSourceOverride.OFF,
+            FranceTntStreamResolver.KEY_TMC to ChannelSourceOverride.AUTO,
+          ),
+      )
+
+    assertEquals(
+      FranceTntSourcePriority.PARATV_FIRST,
+      FranceTntStreamResolver.effectivePriorityForChannel(FranceTntStreamResolver.KEY_TF1, prefs),
+    )
+    assertEquals(
+      FranceTntSourcePriority.REDGE_FIRST,
+      FranceTntStreamResolver.effectivePriorityForChannel(FranceTntStreamResolver.KEY_M6, prefs),
+    )
+    assertEquals(
+      FranceTntSourcePriority.OFFICIAL_FIRST,
+      FranceTntStreamResolver.effectivePriorityForChannel(FranceTntStreamResolver.KEY_W9, prefs),
+    )
+    assertEquals(
+      FranceTntSourcePriority.AUTO,
+      FranceTntStreamResolver.effectivePriorityForChannel(FranceTntStreamResolver.KEY_TMC, prefs),
+    )
+
+    val redgeOrder =
+      FranceTntStreamResolver.orderCandidatesByPriority(
+        priority = FranceTntSourcePriority.REDGE_FIRST,
+        configuredUrls = listOf("https://cdn.example.com/m6.m3u8"),
+        paraTvUrls = listOf("https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/m6plus/m6.m3u8"),
+        redgeUrls = listOf(FranceTntStreamResolver.CANONICAL_M6_REDGE),
+        officialUrls = listOf("https://live-hls.6play.fr/m6/master.m3u8"),
+        otherUrls = emptyList(),
+      )
+    assertEquals(FranceTntStreamResolver.CANONICAL_M6_REDGE, redgeOrder.first())
+  }
+
+  @Test
+  fun redgeCdnBypassesProxyEvenInFranceTntProxyMode() {
+    val proxyPrefs =
+      NetworkPreferences(
+        proxyFranceTntOnly = true,
+        networkProxyMode = NetworkProxyMode.HTTP,
+        networkProxyHost = "192.168.1.25",
+        networkProxyPort = 8080,
+      )
+    try {
+      NetworkRuntimeConfig.setActivePlaybackFranceTnt(true)
+      assertFalse(
+        NetworkRuntimeConfig.shouldUseNetworkProxy(
+          FranceTntStreamResolver.CANONICAL_M6_REDGE,
+          proxyPrefs,
+        )
+      )
+      assertFalse(
+        NetworkRuntimeConfig.shouldUseNetworkProxy(
+          FranceTntStreamResolver.CANONICAL_ARTE_FR_REDGE,
+          proxyPrefs,
+        )
+      )
+      assertTrue(
+        NetworkRuntimeConfig.shouldUseNetworkProxy(
+          "https://ott.tv5monde.com/Content/HLS/Live/channel(info)/variant.m3u8",
+          proxyPrefs,
+        )
+      )
+    } finally {
+      NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
+    }
+  }
+
+  @Test
+  fun recordingsCategoryAppearsRightAfterFavoritesAndRestoresOnLaunch() {
+    val sampleChannels =
+      listOf(
+        Channel(1, "aj", "الجزيرة", "Al Jazeera", "", "https://example.com/aj.m3u8", epgId = "AlJazeera.qa", category = "News"),
+        Channel(2, "fr_tf1", "TF1", "TF1", "", "https://example.com/tf1.m3u8", epgId = "TF1.fr", category = "France TNT"),
+      )
+    val state = MubasherUiState(channels = sampleChannels)
+    assertEquals(
+      listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, CategoryKeys.RECORDINGS, "News", "France TNT"),
+      state.availableCategories,
+    )
+    assertEquals(
+      CategoryKeys.RECORDINGS,
+      MubasherViewModel.resolveRestoredCategory(CategoryKeys.RECORDINGS, state.availableCategories),
+    )
+  }
+
+  @Test
+  fun epgTimeFormatterRespectsGmtAndMoroccoTimeZones() {
+    // 2026-01-15 12:30:00 UTC -> Morocco (UTC+1 in Jan) is 13:30
+    val janUtcMillis = 1768480200000L
+    assertEquals("12:30", EpgTimeFormatter.formatTime(janUtcMillis, EpgTimeZoneMode.GMT))
+    assertEquals("13:30", EpgTimeFormatter.formatTime(janUtcMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("2026-01-15 12:30", EpgTimeFormatter.formatDateTime(janUtcMillis, EpgTimeZoneMode.GMT))
+  }
+
+  @Test
+  fun hlsDvrRecorderParsesMasterVariantsAndSelectsExactQuality() {
+    val master =
+      """
+      #EXTM3U
+      #EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360
+      low/index.m3u8
+      #EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720
+      hd/index.m3u8
+      #EXT-X-STREAM-INF:BANDWIDTH=5200000,RESOLUTION=1920x1080
+      fhd/index.m3u8
+      """.trimIndent()
+
+    val variants = HlsDvrRecorder.parseMasterVariants(master, "https://cdn.example.com/live/master.m3u8")
+    assertEquals(3, variants.size)
+    assertEquals("https://cdn.example.com/live/hd/index.m3u8", variants[1].url)
+
+    val picked720 = HlsDvrRecorder.selectVariant(variants, preferredHeight = 720, preferredBitrate = 0)
+    assertEquals(720, picked720?.height)
+
+    val pickedAuto = HlsDvrRecorder.selectVariant(variants, preferredHeight = 0, preferredBitrate = 0)
+    assertEquals(1080, pickedAuto?.height)
+  }
+
+  @Test
+  fun scheduledRecordingUses15SecondPreRollAndRetentionFiltersExpiredItems() {
+    assertEquals(15_000L, ScheduledRecording.PRE_ROLL_MILLIS)
+    val schedule =
+      ScheduledRecording(
+        id = "sched_1",
+        channelId = "fr_tf1",
+        channelNameAr = "TF1",
+        channelNameEn = "TF1",
+        programTitle = "Journal 20h",
+        programStartMillis = 100_000L,
+        programEndMillis = 400_000L,
+      )
+    assertEquals(85_000L, schedule.triggerStartMillis)
+
+    val now = 1_000_000_000L
+    val fresh = RecordingItem("r1", "fr_tf1", "TF1", "TF1", "New", "/tmp/a.ts", now - 3_600_000L, now - 1_800_000L, 1_800_000L, 1024L)
+    val old = RecordingItem("r2", "fr_tf1", "TF1", "TF1", "Old", "/tmp/b.ts", now - 90_000_000L, now - 89_000_000L, 1_000_000L, 1024L)
+
+    val (keep24, expired24) =
+      RecordingRepository.filterExpiredRecordings(
+        listOf(fresh, old),
+        RecordingRetentionPolicy.HOURS_24.maxAgeMillis!!,
+        now,
+      )
+    assertEquals(listOf(fresh), keep24)
+    assertEquals(listOf(old), expired24)
+  }
+
+  @Test
+  fun appUpdateCheckerDetectsDirectApkAssetAndHtmlFallback() {
+    val withApkJson =
+      """
+      {
+        "tag_name": "v1.3",
+        "name": "Mubasher TV 1.3",
+        "body": "Bug fixes",
+        "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.3",
+        "assets": [
+          {
+            "name": "MubasherTV-v1.3.apk",
+            "browser_download_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.3/MubasherTV-v1.3.apk"
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val apkInfo = AppUpdateChecker.parseLatestReleaseJson(withApkJson, "1.2")
+    assertTrue(apkInfo.hasUpdate)
+    assertTrue(apkInfo.isDirectApk)
+    assertEquals("https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.3/MubasherTV-v1.3.apk", apkInfo.downloadUrl)
+
+    val withoutApkJson =
+      """
+      {
+        "tag_name": "v1.3",
+        "name": "Mubasher TV 1.3",
+        "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.3",
+        "assets": []
+      }
+      """.trimIndent()
+    val htmlInfo = AppUpdateChecker.parseLatestReleaseJson(withoutApkJson, "1.2")
+    assertTrue(htmlInfo.hasUpdate)
+    assertFalse(htmlInfo.isDirectApk)
+    assertEquals("https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.3", htmlInfo.downloadUrl)
   }
 }
