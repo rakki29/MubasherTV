@@ -62,4 +62,16 @@ data class ChannelEpg(
   val current: EpgProgram? = null,
   val next: EpgProgram? = null,
   val upcoming: List<EpgProgram> = emptyList(),
-)
+) {
+  fun atTime(nowMillis: Long): ChannelEpg {
+    if (upcoming.isEmpty()) return this
+    val live =
+      upcoming.firstOrNull { nowMillis >= it.startMillis && nowMillis < it.endMillis }
+        ?: current?.takeIf { nowMillis >= it.startMillis && nowMillis < it.endMillis }
+    val nextProg =
+      upcoming.firstOrNull { it.startMillis > (live?.startMillis ?: nowMillis) && it.endMillis > nowMillis }
+        ?: next?.takeIf { it.startMillis > nowMillis }
+    return if (live == current && nextProg == next) this
+    else copy(current = live ?: current, next = nextProg ?: next)
+  }
+}

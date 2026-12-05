@@ -132,6 +132,60 @@ class MainActivity : ComponentActivity() {
           return super.dispatchKeyEvent(event)
         }
 
+        // Dedicated standalone DVR Recording Player key handling (separate from Live TV channel switching)
+        if (state.playingRecording != null) {
+          when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+              viewModel.togglePlayPause()
+              return true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+              viewModel.seekPlaybackBy(-15_000L)
+              return true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+              viewModel.seekPlaybackBy(+15_000L)
+              return true
+            }
+            KeyEvent.KEYCODE_CHANNEL_UP,
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+              return true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER -> {
+              if (!state.isRecordingControlsVisible) {
+                viewModel.showRecordingControls()
+                return true
+              }
+              return super.dispatchKeyEvent(event)
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+              if (!state.isRecordingControlsVisible) {
+                viewModel.seekPlaybackBy(-15_000L)
+                return true
+              }
+              return super.dispatchKeyEvent(event)
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+              if (!state.isRecordingControlsVisible) {
+                viewModel.seekPlaybackBy(+15_000L)
+                return true
+              }
+              return super.dispatchKeyEvent(event)
+            }
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+              if (!state.isRecordingControlsVisible) {
+                viewModel.showRecordingControls()
+                return true
+              }
+              return super.dispatchKeyEvent(event)
+            }
+          }
+        }
+
         // While Bottom InfoBar quick actions are actively focused, DPAD_UP dismisses focus
         // while Left/Right/OK navigate and click the quick action buttons.
         if (isBottomActionsFocused) {
@@ -195,6 +249,14 @@ class MainActivity : ComponentActivity() {
           KeyEvent.KEYCODE_MEDIA_PLAY,
           KeyEvent.KEYCODE_MEDIA_PAUSE -> {
             viewModel.togglePlayPause()
+            return true
+          }
+          KeyEvent.KEYCODE_MEDIA_REWIND -> {
+            viewModel.seekPlaybackBy(-30_000L)
+            return true
+          }
+          KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+            viewModel.seekPlaybackBy(+30_000L)
             return true
           }
           KeyEvent.KEYCODE_DPAD_LEFT -> {

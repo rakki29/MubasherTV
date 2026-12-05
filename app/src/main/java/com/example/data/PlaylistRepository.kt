@@ -23,6 +23,8 @@ import com.example.network.NetworkProxyMode
 import com.example.network.NetworkRuntimeConfig
 import com.example.util.AppLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -97,6 +99,7 @@ class PlaylistRepository(private val context: Context) {
         osdTimeoutSeconds =
           prefs.getInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, AppConstants.DEFAULT_OSD_TIMEOUT_SECONDS)
             .coerceIn(3, 30),
+        uiFocusSoundEnabled = prefs.getBoolean(AppConstants.KEY_UI_FOCUS_SOUND_ENABLED, true),
       )
     } catch (t: Throwable) {
       AppLogger.logError("getRemotePreferences", t)
@@ -110,6 +113,7 @@ class PlaylistRepository(private val context: Context) {
         .putString(AppConstants.KEY_DPAD_UPDOWN_MODE, remotePrefs.upDownAction.key)
         .putString(AppConstants.KEY_OK_BUTTON_ACTION, remotePrefs.okAction.key)
         .putInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, remotePrefs.osdTimeoutSeconds)
+        .putBoolean(AppConstants.KEY_UI_FOCUS_SOUND_ENABLED, remotePrefs.uiFocusSoundEnabled)
         .apply()
     } catch (t: Throwable) {
       AppLogger.logError("saveRemotePreferences", t)
@@ -965,47 +969,73 @@ class PlaylistRepository(private val context: Context) {
     }
   }
 
+  suspend fun loadCachedEpg(language: AppLanguage = getLanguage()): Map<String, ChannelEpg> =
+    withContext(Dispatchers.IO) {
+      val moroccanMap = MoroccanEpgProvider.loadCachedMoroccanEpg(context.cacheDir, language)
+      val cachedXml = readCachedEpgXml()
+      val xmltvMap = if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+      xmltvMap + moroccanMap
+    }
+
   suspend fun fetchEpg(epgUrlOverride: String): Map<String, ChannelEpg> =
     withContext(Dispatchers.IO) {
+      val language = getLanguage()
       val effectiveUrl =
         epgUrlOverride
           .ifBlank { AppConstants.OPTIONAL_XMLTV_EPG_URL }
           .ifBlank { AppConstants.DEFAULT_FRENCH_XMLTV_EPG_URL }
           .trim()
 
-      if (effectiveUrl.isBlank()) {
-        val cachedXml = readCachedEpgXml()
-        return@withContext if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
-      }
+      coroutineScope {
+        val moroccanDeferred =
+          async {
+            MoroccanEpgProvider.fetchMoroccanEpgMap(
+              httpClient = httpClient,
+              cacheDir = context.cacheDir,
+              language = language,
+            )
+          }
 
-      try {
-        AppLogger.log("Fetching XMLTV EPG: $effectiveUrl")
-        val request =
-          Request.Builder()
-            .url(effectiveUrl)
-            .header("User-Agent", AppConstants.STREAM_USER_AGENT)
-            .build()
-        httpClient.newCall(request).execute().use { response ->
-          if (!response.isSuccessful) {
-            AppLogger.log("EPG HTTP ${response.code}")
+        val xmltvMap =
+          if (effectiveUrl.isBlank()) {
             val cachedXml = readCachedEpgXml()
-            return@withContext if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+            if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+          } else {
+            try {
+              AppLogger.log("Fetching XMLTV EPG: $effectiveUrl")
+              val request =
+                Request.Builder()
+                  .url(effectiveUrl)
+                  .header("User-Agent", AppConstants.STREAM_USER_AGENT)
+                  .build()
+              httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                  AppLogger.log("EPG HTTP ${response.code}")
+                  val cachedXml = readCachedEpgXml()
+                  if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+                } else {
+                  val bytes = response.body?.bytes() ?: ByteArray(0)
+                  val xml = decodeEpgPayload(bytes, effectiveUrl)
+                  if (xml.isBlank()) {
+                    val cachedXml = readCachedEpgXml()
+                    if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+                  } else {
+                    writeCachedEpgXml(xml)
+                    val parsed = parseXmlTv(xml)
+                    AppLogger.log("Parsed EPG for ${parsed.size} channels")
+                    parsed
+                  }
+                }
+              }
+            } catch (t: Throwable) {
+              AppLogger.logError("fetchEpg", t)
+              val cachedXml = readCachedEpgXml()
+              if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+            }
           }
-          val bytes = response.body?.bytes() ?: ByteArray(0)
-          val xml = decodeEpgPayload(bytes, effectiveUrl)
-          if (xml.isBlank()) {
-            val cachedXml = readCachedEpgXml()
-            return@withContext if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
-          }
-          writeCachedEpgXml(xml)
-          val parsed = parseXmlTv(xml)
-          AppLogger.log("Parsed EPG for ${parsed.size} channels")
-          parsed
-        }
-      } catch (t: Throwable) {
-        AppLogger.logError("fetchEpg", t)
-        val cachedXml = readCachedEpgXml()
-        if (!cachedXml.isNullOrBlank()) parseXmlTv(cachedXml) else emptyMap()
+
+        val moroccanMap = runCatching { moroccanDeferred.await() }.getOrDefault(emptyMap())
+        xmltvMap + moroccanMap
       }
     }
 

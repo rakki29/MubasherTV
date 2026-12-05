@@ -140,11 +140,13 @@ fun SettingsScreenOverlay(
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
+  onUpdateUiFocusSound: (Boolean) -> Unit = {},
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
   onRetryInstallPendingApk: () -> Unit,
+  onUninstallCurrentApp: () -> Unit = {},
   onOpenUpdateUrl: (String) -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
@@ -351,11 +353,13 @@ fun SettingsScreenOverlay(
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
+              onUpdateUiFocusSound = onUpdateUiFocusSound,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
               onCheckForUpdates = onCheckForUpdates,
               onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
               onRetryInstallPendingApk = onRetryInstallPendingApk,
+              onUninstallCurrentApp = onUninstallCurrentApp,
               onOpenUpdateUrl = onOpenUpdateUrl,
               modifier = Modifier.weight(1f).fillMaxWidth(),
             )
@@ -451,11 +455,13 @@ fun SettingsScreenOverlay(
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
+              onUpdateUiFocusSound = onUpdateUiFocusSound,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
               onCheckForUpdates = onCheckForUpdates,
               onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
               onRetryInstallPendingApk = onRetryInstallPendingApk,
+              onUninstallCurrentApp = onUninstallCurrentApp,
               onOpenUpdateUrl = onOpenUpdateUrl,
               modifier = Modifier.weight(0.72f).fillMaxHeight(),
             )
@@ -504,11 +510,13 @@ private fun SettingsContentContainer(
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
+  onUpdateUiFocusSound: (Boolean) -> Unit,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
   onRetryInstallPendingApk: () -> Unit,
+  onUninstallCurrentApp: () -> Unit,
   onOpenUpdateUrl: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -576,6 +584,7 @@ private fun SettingsContentContainer(
             onUpdateUpDownAction = onUpdateUpDownAction,
             onUpdateOkAction = onUpdateOkAction,
             onUpdateOsdTimeout = onUpdateOsdTimeout,
+            onUpdateUiFocusSound = onUpdateUiFocusSound,
           )
         }
 
@@ -587,6 +596,7 @@ private fun SettingsContentContainer(
             onCheckForUpdates = onCheckForUpdates,
             onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
             onRetryInstallPendingApk = onRetryInstallPendingApk,
+            onUninstallCurrentApp = onUninstallCurrentApp,
             onOpenUpdateUrl = onOpenUpdateUrl,
           )
         }
@@ -1470,6 +1480,7 @@ private fun RemoteSettingsSection(
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
+  onUpdateUiFocusSound: (Boolean) -> Unit,
 ) {
   val strings = LocalAppStrings.current
   val prefs = state.remotePreferences
@@ -1526,6 +1537,16 @@ private fun RemoteSettingsSection(
 
   HorizontalDivider(color = BroadcastBorder)
 
+  SelectableOptionRow(
+    title = strings.remoteFocusSoundTitle,
+    subtitle = strings.remoteFocusSoundDesc,
+    selected = prefs.uiFocusSoundEnabled,
+    onClick = { onUpdateUiFocusSound(!prefs.uiFocusSoundEnabled) },
+    testTag = "remote_focus_sound_toggle",
+  )
+
+  HorizontalDivider(color = BroadcastBorder)
+
   Text(
     text = strings.remoteTimeoutLabel,
     style = MaterialTheme.typography.titleMedium,
@@ -1578,6 +1599,7 @@ private fun DiagnosticsSettingsSection(
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstallUpdate: (AppUpdateInfo) -> Unit,
   onRetryInstallPendingApk: () -> Unit,
+  onUninstallCurrentApp: () -> Unit,
   onOpenUpdateUrl: (String) -> Unit,
 ) {
   val strings = LocalAppStrings.current
@@ -1626,6 +1648,7 @@ private fun DiagnosticsSettingsSection(
     onCheckForUpdates = onCheckForUpdates,
     onDownloadAndInstall = onDownloadAndInstallUpdate,
     onRetryInstallPendingApk = onRetryInstallPendingApk,
+    onUninstallCurrentApp = onUninstallCurrentApp,
     onOpenUpdateUrl = onOpenUpdateUrl,
   )
 }

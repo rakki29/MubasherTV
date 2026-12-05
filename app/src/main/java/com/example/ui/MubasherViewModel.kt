@@ -1,7 +1,12 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.App
@@ -9,6 +14,8 @@ import com.example.BuildConfig
 import com.example.config.AppConstants
 import com.example.data.PlaylistRepository
 import com.example.data.RecordingRepository
+import com.example.dvr.DvrAlarmScheduler
+import com.example.dvr.DvrRuntimeCoordinator
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStringsProvider
 import com.example.model.ActiveRecordingState
@@ -40,6 +47,7 @@ import com.example.player.HlsDvrRecorder
 import com.example.player.MoroccanPartnerResolver
 import com.example.player.MubasherPlayerManager
 import com.example.player.NewsStreamResolver
+import com.example.player.PlaybackProgressState
 import com.example.player.PlaybackStatus
 import com.example.player.SnrtStreamResolver
 import com.example.ui.components.SettingsTab
@@ -47,6 +55,8 @@ import com.example.util.AppLogger
 import com.example.util.AppUpdateChecker
 import com.example.util.AppUpdateInfo
 import com.example.util.AppUpdateState
+import com.example.util.InstallOutcome
+import com.example.util.UiSoundEffects
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +86,7 @@ enum class OsdFocusTarget {
   BOTTOM_BAR_PLAY_PAUSE,
   EPG_SCREEN,
   SETTINGS_SCREEN,
+  RECORDING_PLAYER_CONTROLS,
 }
 
 object CategoryKeys {
@@ -110,6 +121,8 @@ data class MubasherUiState(
   val retentionPolicy: RecordingRetentionPolicy = RecordingRetentionPolicy.OFF,
   val activeRecording: ActiveRecordingState? = null,
   val playingRecording: RecordingItem? = null,
+  val isRecordingControlsVisible: Boolean = true,
+  val playbackProgress: PlaybackProgressState = PlaybackProgressState(),
   val playbackStatus: PlaybackStatus = PlaybackStatus.Buffering,
   val isPlaying: Boolean = false,
   val playerReadyTick: Int = 0,
@@ -188,14 +201,40 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   private var bottomBarHideJob: Job? = null
   private var sidebarHideJob: Job? = null
   private var dvrSchedulerJob: Job? = null
+  private var epgTickerJob: Job? = null
   private var updateDownloadJob: Job? = null
+  private var dvrReceiverRegistered = false
+
+  private val dvrStateReceiver =
+    object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != DvrAlarmScheduler.ACTION_DVR_STATE_CHANGED) return
+        viewModelScope.launch(Dispatchers.IO) {
+          val recs = recordingRepository.getRecordings()
+          val scheds =
+            recordingRepository.getScheduledRecordings()
+              .filter { it.programEndMillis > System.currentTimeMillis() }
+          _uiState.update { it.copy(recordings = recs, scheduledRecordings = scheds) }
+        }
+      }
+    }
 
   init {
     try {
+      runCatching {
+        ContextCompat.registerReceiver(
+          appContext,
+          dvrStateReceiver,
+          IntentFilter(DvrAlarmScheduler.ACTION_DVR_STATE_CHANGED),
+          ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        dvrReceiverRegistered = true
+      }
       observePlayerState()
       observeRecorderState()
       initializeOfflineFirstAndStart()
       startDvrScheduler()
+      startEpgClockTicker()
     } catch (t: Throwable) {
       AppLogger.logError("MubasherViewModel.init", t)
     }
@@ -285,6 +324,39 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         AppLogger.logError("observePlayerState.playerReadyTick", t)
       }
     }
+    viewModelScope.launch {
+      try {
+        playerManager.playbackProgress.collect { progress ->
+          _uiState.update { it.copy(playbackProgress = progress) }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerState.playbackProgress", t)
+      }
+    }
+    viewModelScope.launch {
+      try {
+        AppUpdateChecker.installOutcomes.collect { outcome ->
+          when (outcome) {
+            is InstallOutcome.Started -> {
+              AppLogger.log("App update install reported success")
+            }
+            is InstallOutcome.Failure -> {
+              _uiState.update {
+                it.copy(
+                  appUpdateState =
+                    AppUpdateState.Error(
+                      message = outcome.message,
+                      isSignatureMismatch = outcome.isSignatureMismatch,
+                    ),
+                )
+              }
+            }
+          }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observePlayerState.installOutcomes", t)
+      }
+    }
   }
 
   private fun observeRecorderState() {
@@ -313,7 +385,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               lastPurgeAt = now
             }
 
-            if (!dvrRecorder.isRecording()) {
+            if (!dvrRecorder.isRecording() && DvrRuntimeCoordinator.activeRecordingId == null) {
               val state = _uiState.value
               // 1. Check one-shot scheduled EPG recordings (with 15s pre-roll)
               val dueSchedule =
@@ -325,7 +397,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
                 if (targetCh != null) {
                   val updatedSchedules =
                     withContext(Dispatchers.IO) {
-                      recordingRepository.removeScheduledRecording(dueSchedule.id)
+                      val remaining = recordingRepository.removeScheduledRecording(dueSchedule.id)
+                      DvrAlarmScheduler.syncAlarms(appContext)
+                      remaining
                     }
                   _uiState.update { it.copy(scheduledRecordings = updatedSchedules) }
                   val qOverride =
@@ -348,15 +422,13 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
                 }
               } else {
                 // 2. Check daily recurring auto-record rules (15s pre-roll using active EPG timezone)
-                val calDay = java.util.Calendar.getInstance(state.epgTimeZoneMode.toTimeZone()).apply {
-                  timeInMillis = now
-                }
-                val dayStamp =
-                  "${calDay.get(java.util.Calendar.YEAR)}-${calDay.get(java.util.Calendar.DAY_OF_YEAR)}"
+                val dayStamp = DvrAlarmScheduler.dayStampFor(now, state.epgTimeZoneMode)
                 val dueRulePair = findDueDailyRule(state, now, dayStamp)
                 if (dueRulePair != null) {
                   val (rule, targetChannel, windowEndMillis) = dueRulePair
                   triggeredDailyKeys.add("${rule.id}:$dayStamp")
+                  DvrAlarmScheduler.markDailyRuleTriggeredToday(appContext, rule.id, dayStamp)
+                  DvrAlarmScheduler.syncAlarms(appContext)
                   val programName =
                     rule.programTitleQuery.ifBlank { targetChannel.displayName(state.language) }
                   startRecordingInternal(
@@ -377,6 +449,22 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       }
   }
 
+  private fun startEpgClockTicker() {
+    epgTickerJob?.cancel()
+    epgTickerJob =
+      viewModelScope.launch {
+        while (isActive) {
+          delay(30_000L)
+          val now = System.currentTimeMillis()
+          _uiState.update { st ->
+            val currentCh = st.currentChannel ?: return@update st
+            val freshEpg = computeChannelEpg(currentCh, st.epgMap, st.language, st.epgTimeZoneMode, now)
+            if (freshEpg != st.currentChannelEpg) st.copy(currentChannelEpg = freshEpg) else st
+          }
+        }
+      }
+  }
+
   private fun findDueDailyRule(
     state: MubasherUiState,
     nowMillis: Long,
@@ -385,7 +473,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     val enabledRules = state.dailyRules.filter { it.enabled }
     if (enabledRules.isEmpty()) return null
     for (rule in enabledRules) {
-      if ("${rule.id}:$dayStamp" in triggeredDailyKeys) continue
+      if ("${rule.id}:$dayStamp" in triggeredDailyKeys ||
+        DvrAlarmScheduler.wasDailyRuleTriggeredToday(appContext, rule.id, dayStamp)
+      ) continue
       val channel = state.channels.firstOrNull { it.id == rule.channelId } ?: continue
 
       // Match by live/EPG schedule entry first if present
@@ -434,6 +524,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           withContext(Dispatchers.IO) {
             App.sharedClient(appContext)
             val snap = repository.loadStartupSnapshot()
+            UiSoundEffects.warmUp(appContext)
+            UiSoundEffects.setEnabled(snap.remotePreferences.uiFocusSoundEnabled)
+            val cachedEpg = repository.loadCachedEpg(snap.language)
             val groups =
               snap.playlistData.channels
                 .map { CategoryKeys.normalize(it.category) }
@@ -447,17 +540,19 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
                 .takeIf { it >= 0 } ?: 0
             val ch = snap.playlistData.channels.getOrNull(idx)
             val epg =
-              ch?.let { computeChannelEpg(it, emptyMap(), snap.language, snap.epgTimeZoneMode) }
+              ch?.let { computeChannelEpg(it, cachedEpg, snap.language, snap.epgTimeZoneMode) }
             val recordings = recordingRepository.purgeExpiredRecordings()
             val scheduled =
               recordingRepository.getScheduledRecordings()
                 .filter { it.programEndMillis > System.currentTimeMillis() }
             val daily = recordingRepository.getDailyRules()
             val retention = recordingRepository.getRetentionPolicy()
+            DvrAlarmScheduler.syncAlarms(appContext)
             StartupInitData(
               snapshot = snap,
               restoredCategory = restoredCat,
               initialIndex = idx,
+              initialEpgMap = cachedEpg,
               initialEpg = epg,
               recordings = recordings,
               scheduledRecordings = scheduled,
@@ -479,6 +574,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             selectedCategory = initData.restoredCategory,
             channels = snapshot.playlistData.channels,
             currentIndex = initData.initialIndex,
+            epgMap = initData.initialEpgMap,
             currentChannelEpg = initData.initialEpg,
             favoriteIds = snapshot.favorites,
             recordings = initData.recordings,
@@ -516,6 +612,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     val snapshot: PlaylistRepository.StartupSnapshot,
     val restoredCategory: String,
     val initialIndex: Int,
+    val initialEpgMap: Map<String, ChannelEpg>,
     val initialEpg: ChannelEpg?,
     val recordings: List<RecordingItem>,
     val scheduledRecordings: List<ScheduledRecording>,
@@ -528,23 +625,36 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     epgMap: Map<String, ChannelEpg>,
     language: AppLanguage,
     timeZoneMode: EpgTimeZoneMode = _uiState.value.epgTimeZoneMode,
+    nowMillis: Long = System.currentTimeMillis(),
   ): ChannelEpg {
     val xmlEpg = PlaylistRepository.findEpgForChannel(channel, epgMap)
-    if (xmlEpg != null) return xmlEpg
+    if (xmlEpg != null) return xmlEpg.atTime(nowMillis)
     val cacheKey = "${channel.id}:${channel.programTitle}:${language.code}:${timeZoneMode.key}"
-    return generatedEpgCache.getOrPut(cacheKey) {
-      repository.buildHourlyScheduleEpg(channel, language, timeZoneMode = timeZoneMode)
-    }
+    val cached = generatedEpgCache[cacheKey]
+    val dayEnd = cached?.upcoming?.lastOrNull()?.endMillis ?: 0L
+    val freshBase =
+      if (cached != null && nowMillis < dayEnd) {
+        cached
+      } else {
+        repository.buildHourlyScheduleEpg(
+          channel = channel,
+          language = language,
+          nowMillis = nowMillis,
+          timeZoneMode = timeZoneMode,
+        ).also { generatedEpgCache[cacheKey] = it }
+      }
+    return freshBase.atTime(nowMillis)
   }
 
   fun fastProgramTitle(channel: Channel, fallback: String): String {
     val xmlEpg = PlaylistRepository.findEpgForChannel(channel, _uiState.value.epgMap)
-    return xmlEpg?.current?.title ?: channel.programTitle.ifBlank { fallback }
+    return xmlEpg?.atTime(System.currentTimeMillis())?.current?.title
+      ?: channel.programTitle.ifBlank { fallback }
   }
 
   fun resolvedEpg(channel: Channel): ChannelEpg {
     val s = _uiState.value
-    return computeChannelEpg(channel, s.epgMap, s.language)
+    return computeChannelEpg(channel, s.epgMap, s.language, s.epgTimeZoneMode)
   }
 
   fun refreshPlaylist(silent: Boolean = false) {
@@ -735,6 +845,13 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     repository.saveRemotePreferences(updated)
     _uiState.update { it.copy(remotePreferences = updated) }
     resetOsdTimers()
+  }
+
+  fun updateUiFocusSound(enabled: Boolean) {
+    val updated = _uiState.value.remotePreferences.copy(uiFocusSoundEnabled = enabled)
+    repository.saveRemotePreferences(updated)
+    UiSoundEffects.setEnabled(enabled)
+    _uiState.update { it.copy(remotePreferences = updated) }
   }
 
   // --- Network Settings (DoH & Cloudflare HLS Proxy) ---
@@ -1212,6 +1329,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   fun hideSidebarAndDrawer() {
     sidebarHideJob?.cancel()
+    val state = _uiState.value
+    val shouldResumeLive = state.playingRecording == null && state.playbackProgress.isLocalRecording
     _uiState.update {
       val safeCategory =
         if (it.selectedCategory == CategoryKeys.RECORDINGS && it.recordings.isEmpty()) {
@@ -1225,6 +1344,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         isPlaylistDrawerVisible = false,
         focusRequestTarget = OsdFocusTarget.NONE,
       )
+    }
+    if (shouldResumeLive) {
+      state.currentChannel?.let { playerManager.playChannel(it) }
     }
   }
 
@@ -1299,6 +1421,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           st.currentChannel?.let { computeChannelEpg(it, st.epgMap, st.language, mode) },
       )
     }
+    DvrAlarmScheduler.syncAlarms(appContext)
   }
 
   // --- DVR Live Recording, Scheduled Recording, Daily Rules & Playback ---
@@ -1319,6 +1442,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     val quality = playerManager.currentRecordingQualityTarget()
     val targetFile = recordingRepository.createTargetFile(channel, currentTitle, System.currentTimeMillis())
     showSafeToast(strings.recordingStartedToast(currentTitle))
+    DvrRuntimeCoordinator.activeRecordingId = "live_${channel.id}"
     dvrRecorder.startRecording(
       scope = viewModelScope,
       channel = channel,
@@ -1332,6 +1456,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       targetEndMillis = null,
       isAutoDaily = false,
       onCompleted = { result ->
+        DvrRuntimeCoordinator.activeRecordingId = null
         result
           .onSuccess { item ->
             val updated = recordingRepository.addRecording(item)
@@ -1355,6 +1480,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   ) {
     val st = _uiState.value
     val strings = AppStringsProvider.forLanguage(st.language)
+    DvrRuntimeCoordinator.activeRecordingId = "vm_${channel.id}_${System.currentTimeMillis()}"
     viewModelScope.launch(Dispatchers.IO) {
       val resolvedUrl =
         when {
@@ -1388,6 +1514,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         targetEndMillis = targetEndMillis,
         isAutoDaily = isAutoDaily,
         onCompleted = { result ->
+          DvrRuntimeCoordinator.activeRecordingId = null
           result
             .onSuccess { item ->
               val updated = recordingRepository.addRecording(item)
@@ -1408,7 +1535,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     // If program is currently airing (or within the 15s pre-roll window), start recording immediately until endMillis
     val triggerAt = (program.startMillis - ScheduledRecording.PRE_ROLL_MILLIS).coerceAtLeast(0L)
     if (now >= triggerAt && now < program.endMillis - 2_000L) {
-      if (!dvrRecorder.isRecording()) {
+      if (!dvrRecorder.isRecording() && DvrRuntimeCoordinator.activeRecordingId == null) {
         startRecordingInternal(
           channel = channel,
           programTitle = program.title,
@@ -1436,11 +1563,13 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       )
     val updated = recordingRepository.addScheduledRecording(item)
     _uiState.update { it.copy(scheduledRecordings = updated) }
+    DvrAlarmScheduler.syncAlarms(appContext)
   }
 
   fun cancelScheduledRecording(scheduleId: String) {
     val updated = recordingRepository.removeScheduledRecording(scheduleId)
     _uiState.update { it.copy(scheduledRecordings = updated) }
+    DvrAlarmScheduler.syncAlarms(appContext)
   }
 
   fun toggleDailyRecordingRule(channel: Channel, program: EpgProgram) {
@@ -1469,16 +1598,19 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       val updated = recordingRepository.upsertDailyRule(rule)
       _uiState.update { it.copy(dailyRules = updated) }
     }
+    DvrAlarmScheduler.syncAlarms(appContext)
   }
 
   fun toggleDailyRuleEnabled(ruleId: String) {
     val updated = recordingRepository.toggleDailyRule(ruleId)
     _uiState.update { it.copy(dailyRules = updated) }
+    DvrAlarmScheduler.syncAlarms(appContext)
   }
 
   fun deleteDailyRule(ruleId: String) {
     val updated = recordingRepository.removeDailyRule(ruleId)
     _uiState.update { it.copy(dailyRules = updated) }
+    DvrAlarmScheduler.syncAlarms(appContext)
   }
 
   fun setRetentionPolicy(policy: RecordingRetentionPolicy) {
@@ -1488,29 +1620,103 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun playRecording(item: RecordingItem) {
+    bottomBarHideJob?.cancel()
+    sidebarHideJob?.cancel()
     _uiState.update {
       it.copy(
         playingRecording = item,
+        isRecordingControlsVisible = true,
         isSidebarVisible = false,
         isPlaylistDrawerVisible = false,
         isEpgScreenVisible = false,
         selectedEpgProgram = null,
-        isBottomBarVisible = true,
-        focusRequestTarget = OsdFocusTarget.NONE,
+        isBottomBarVisible = false,
+        focusRequestTarget = OsdFocusTarget.RECORDING_PLAYER_CONTROLS,
+        focusRequestId = it.focusRequestId + 1,
       )
     }
     playerManager.playRecordedFile(item)
-    scheduleBottomBarAutoHide()
+  }
+
+  fun closeRecordingPlayer(reopenRecordingsSidebar: Boolean = true) {
+    val state = _uiState.value
+    val canReopenRecordings = reopenRecordingsSidebar && state.recordings.isNotEmpty()
+    playerManager.pausePlayer()
+    _uiState.update { st ->
+      st.copy(
+        playingRecording = null,
+        isRecordingControlsVisible = true,
+        selectedCategory =
+          if (canReopenRecordings) CategoryKeys.RECORDINGS
+          else if (st.selectedCategory == CategoryKeys.RECORDINGS) CategoryKeys.ALL
+          else st.selectedCategory,
+        isSidebarVisible = canReopenRecordings,
+        isPlaylistDrawerVisible = false,
+        isBottomBarVisible = !canReopenRecordings,
+        focusRequestTarget =
+          if (canReopenRecordings) OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL else OsdFocusTarget.NONE,
+        focusRequestId = if (canReopenRecordings) st.focusRequestId + 1 else st.focusRequestId,
+      )
+    }
+    if (canReopenRecordings) {
+      scheduleSidebarAutoHide()
+    } else {
+      state.currentChannel?.let { playerManager.playChannel(it) }
+      scheduleBottomBarAutoHide()
+    }
+  }
+
+  fun toggleRecordingControls() {
+    _uiState.update {
+      val next = !it.isRecordingControlsVisible
+      it.copy(
+        isRecordingControlsVisible = next,
+        focusRequestTarget =
+          if (next) OsdFocusTarget.RECORDING_PLAYER_CONTROLS else OsdFocusTarget.NONE,
+        focusRequestId = if (next) it.focusRequestId + 1 else it.focusRequestId,
+      )
+    }
+  }
+
+  fun showRecordingControls() {
+    _uiState.update {
+      it.copy(
+        isRecordingControlsVisible = true,
+        focusRequestTarget = OsdFocusTarget.RECORDING_PLAYER_CONTROLS,
+        focusRequestId = it.focusRequestId + 1,
+      )
+    }
+  }
+
+  fun seekPlaybackBy(deltaMs: Long) {
+    playerManager.seekByMillis(deltaMs)
+    resetOsdTimers()
+  }
+
+  fun seekPlaybackTo(positionMs: Long) {
+    playerManager.seekToPositionMillis(positionMs)
+    resetOsdTimers()
+  }
+
+  fun jumpToLiveEdge() {
+    playerManager.jumpToLive()
+    resetOsdTimers()
   }
 
   fun deleteRecording(recordingId: String) {
+    val wasPlayingDeleted = _uiState.value.playingRecording?.id == recordingId
     val updated = recordingRepository.deleteRecording(recordingId)
     _uiState.update { st ->
-      val wasPlayingDeleted = st.playingRecording?.id == recordingId
+      val nextCategory =
+        if (st.selectedCategory == CategoryKeys.RECORDINGS && updated.isEmpty()) CategoryKeys.ALL
+        else st.selectedCategory
       st.copy(
         recordings = updated,
-        playingRecording = if (wasPlayingDeleted) null else st.playingRecording,
+        selectedCategory = nextCategory,
       )
+    }
+    if (wasPlayingDeleted) {
+      closeRecordingPlayer(reopenRecordingsSidebar = updated.isNotEmpty())
     }
   }
 
@@ -1567,6 +1773,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       state.isEpgScreenVisible -> closeEpgScreen()
       state.isPlaylistDrawerVisible -> focusChannelSidebarFromDrawer()
       state.isSidebarVisible -> hideSidebarAndDrawer()
+      state.playingRecording != null -> closeRecordingPlayer(reopenRecordingsSidebar = true)
       state.isBottomBarVisible -> hideBottomBar()
       else -> showExitConfirmation()
     }
@@ -1575,6 +1782,10 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun toggleScreenOsdOnTap() {
     val state = _uiState.value
     if (state.isSettingsVisible || state.isEpgScreenVisible || state.activeDialog != OsdDialog.NONE) {
+      return
+    }
+    if (state.playingRecording != null) {
+      toggleRecordingControls()
       return
     }
     if (state.isSidebarVisible || state.isBottomBarVisible) {
@@ -1815,9 +2026,24 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               )
             }
             if (canInstall) {
-              AppUpdateChecker.launchApkInstaller(appContext, apkFile).onFailure { err ->
-                AppLogger.logError("launchApkInstaller", err)
-                showSafeToast(err.message ?: "Install failed")
+              AppUpdateChecker.installApkViaPackageInstaller(appContext, apkFile).onFailure { err ->
+                AppLogger.logError("installApkViaPackageInstaller", err)
+                val mismatch =
+                  err.message?.contains("certificate", ignoreCase = true) == true ||
+                    err.message?.contains("signature", ignoreCase = true) == true
+                if (mismatch) {
+                  _uiState.update { cur ->
+                    cur.copy(
+                      appUpdateState =
+                        AppUpdateState.Error(
+                          message = err.message ?: "Signature conflict",
+                          isSignatureMismatch = true,
+                        ),
+                    )
+                  }
+                } else {
+                  showSafeToast(err.message ?: "Install failed")
+                }
               }
             } else {
               AppUpdateChecker.openUnknownSourcesSettings(appContext)
@@ -1853,10 +2079,29 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       val cur = it.appUpdateState as? AppUpdateState.ReadyToInstall
       if (cur != null) it.copy(appUpdateState = cur.copy(needsInstallPermission = false)) else it
     }
-    AppUpdateChecker.launchApkInstaller(appContext, apkFile).onFailure { err ->
+    AppUpdateChecker.installApkViaPackageInstaller(appContext, apkFile).onFailure { err ->
       AppLogger.logError("retryInstallPendingApk", err)
-      showSafeToast(err.message ?: "Install failed")
+      val mismatch =
+        err.message?.contains("certificate", ignoreCase = true) == true ||
+          err.message?.contains("signature", ignoreCase = true) == true
+      if (mismatch) {
+        _uiState.update { cur ->
+          cur.copy(
+            appUpdateState =
+              AppUpdateState.Error(
+                message = err.message ?: "Signature conflict",
+                isSignatureMismatch = true,
+              ),
+          )
+        }
+      } else {
+        showSafeToast(err.message ?: "Install failed")
+      }
     }
+  }
+
+  fun uninstallCurrentAppForUpdate() {
+    AppUpdateChecker.openUninstallApp(appContext)
   }
 
   private fun showSafeToast(message: String) {
@@ -1871,7 +2116,12 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   override fun onCleared() {
     super.onCleared()
+    if (dvrReceiverRegistered) {
+      runCatching { appContext.unregisterReceiver(dvrStateReceiver) }
+      dvrReceiverRegistered = false
+    }
     dvrSchedulerJob?.cancel()
+    epgTickerJob?.cancel()
     updateDownloadJob?.cancel()
     dvrRecorder.stopRecording()
     playerManager.release()

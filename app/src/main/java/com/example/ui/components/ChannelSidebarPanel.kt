@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -39,7 +40,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.HorizontalDivider
@@ -72,6 +75,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -101,9 +105,8 @@ import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
-import androidx.compose.material.icons.rounded.Delete
+import com.example.util.UiSoundEffects
 import java.util.Locale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -440,6 +443,7 @@ private fun ChannelListColumn(
         )
       }
     } else {
+      val channelContext = LocalContext.current
       @OptIn(ExperimentalFoundationApi::class)
       CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
         LazyColumn(
@@ -451,6 +455,7 @@ private fun ChannelListColumn(
           itemsIndexed(
             items = displayedChannels,
             key = { _, ch -> ch.id },
+            contentType = { _, _ -> "channel_row" },
           ) { index, channel ->
             val isSelected = channel.id == activeId
             val isAnchor = if (hasActiveInList) isSelected else index == 0
@@ -470,7 +475,6 @@ private fun ChannelListColumn(
                     wrapScope.launch {
                       listState.scrollToItem(displayedChannels.lastIndex)
                       withFrameNanos { }
-                      delay(16L)
                       runCatching { lastChannelFocusRequester.requestFocus() }
                     }
                   }
@@ -483,8 +487,22 @@ private fun ChannelListColumn(
                     wrapScope.launch {
                       listState.scrollToItem(0)
                       withFrameNanos { }
-                      delay(16L)
                       runCatching { firstChannelFocusRequester.requestFocus() }
+                    }
+                  }
+                } else {
+                  null
+                },
+              onEnsureVisibleOnUp =
+                if (!isFirst) {
+                  {
+                    wrapScope.launch {
+                      val prevIdx = (index - 1).coerceAtLeast(0)
+                      val layout = listState.layoutInfo
+                      val prevVisible = layout.visibleItemsInfo.firstOrNull { it.index == prevIdx }
+                      if (prevVisible == null || prevVisible.offset < 0) {
+                        listState.scrollToItem(prevIdx)
+                      }
                     }
                   }
                 } else {
@@ -499,7 +517,10 @@ private fun ChannelListColumn(
                 onSecondDpadLeft()
               },
               onCloseRight = onCloseSidebar,
-              onFocused = onUserInteraction,
+              onFocused = {
+                UiSoundEffects.playFocusTick(channelContext)
+                onUserInteraction()
+              },
               testTag = "sidebar_channel_${channel.id}",
             )
           }
@@ -738,6 +759,8 @@ private fun RecordingsSidebarContent(
       return
     }
 
+  val recContext = LocalContext.current
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   @OptIn(ExperimentalFoundationApi::class)
   CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
     LazyColumn(
@@ -747,7 +770,7 @@ private fun RecordingsSidebarContent(
     ) {
       var globalIndex = 0
       groupedRecordings.forEach { (channelHeader, items) ->
-        item(key = "rec_header_$channelHeader") {
+        item(key = "rec_header_$channelHeader", contentType = "rec_header") {
           Text(
             text = "$channelHeader (${items.size})",
             style = MaterialTheme.typography.labelMedium,
@@ -761,11 +784,15 @@ private fun RecordingsSidebarContent(
         itemsIndexed(
           items = items,
           key = { _, rec -> rec.id },
+          contentType = { _, _ -> "rec_row" },
         ) { _, rec ->
           val isAnchor = globalIndex == 0
           globalIndex++
           val isPlayingThis = state.playingRecording?.id == rec.id
-          var isFocused by remember { mutableStateOf(false) }
+          var isCardFocused by remember { mutableStateOf(false) }
+          var isDeleteFocused by remember { mutableStateOf(false) }
+          val cardFocusRequester = remember(rec.id) { FocusRequester() }
+          val deleteFocusRequester = remember(rec.id) { FocusRequester() }
           val durSec = (rec.durationMillis / 1000L).coerceAtLeast(1L)
           val durStr = String.format(Locale.US, "%02d:%02d", durSec / 60L, durSec % 60L)
           val sizeMb = String.format(Locale.US, "%.1f MB", rec.fileSizeBytes / (1024f * 1024f))
@@ -778,16 +805,17 @@ private fun RecordingsSidebarContent(
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                   when {
-                    isFocused -> BroadcastCardFocused
+                    isCardFocused -> BroadcastCardFocused
                     isPlayingThis -> Color.White.copy(alpha = 0.12f)
                     else -> BroadcastSurfaceElevated.copy(alpha = 0.65f)
                   }
                 )
                 .border(
-                  width = if (isFocused) 2.dp else 1.dp,
+                  width = if (isCardFocused) 2.dp else if (isDeleteFocused) 1.5.dp else 1.dp,
                   color =
                     when {
-                      isFocused -> Color.White
+                      isCardFocused -> Color.White
+                      isDeleteFocused -> BroadcastCrimson
                       isPlayingThis -> BroadcastEmerald
                       else -> BroadcastBorder
                     },
@@ -797,25 +825,40 @@ private fun RecordingsSidebarContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Column(
+            Row(
               modifier =
                 Modifier
                   .weight(1f)
                   .minimumInteractiveComponentSize()
+                  .focusRequester(cardFocusRequester)
                   .then(if (isAnchor) Modifier.focusRequester(activeChannelFocusRequester) else Modifier)
+                  .focusProperties {
+                    if (isRtl) left = deleteFocusRequester else right = deleteFocusRequester
+                  }
                   .onFocusChanged {
-                    isFocused = it.isFocused
-                    if (it.isFocused) onUserInteraction()
+                    isCardFocused = it.isFocused
+                    if (it.isFocused) {
+                      UiSoundEffects.playFocusTick(recContext)
+                      onUserInteraction()
+                    }
                   }
                   .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
                       when (event.key) {
                         Key.DirectionLeft -> {
-                          onSecondDpadLeft()
+                          if (isRtl) {
+                            runCatching { deleteFocusRequester.requestFocus() }
+                          } else {
+                            onSecondDpadLeft()
+                          }
                           true
                         }
                         Key.DirectionRight -> {
-                          onCloseSidebar()
+                          if (isRtl) {
+                            onCloseSidebar()
+                          } else {
+                            runCatching { deleteFocusRequester.requestFocus() }
+                          }
                           true
                         }
                         else -> false
@@ -842,23 +885,44 @@ private fun RecordingsSidebarContent(
                   }
                   .padding(horizontal = 4.dp, vertical = 4.dp)
                   .testTag("recording_item_${rec.id}"),
-              verticalArrangement = Arrangement.spacedBy(2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Text(
-                text = rec.programTitle.ifBlank { channelHeader },
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Text(
-                text = "$dateStr • $durStr • ${rec.qualityLabel.ifBlank { "TS" }} • $sizeMb",
-                style = MaterialTheme.typography.labelSmall,
-                color = BroadcastTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
+              Box(
+                modifier =
+                  Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isPlayingThis) BroadcastEmerald.copy(alpha = 0.24f) else BroadcastSurface),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.PlayArrow,
+                  contentDescription = null,
+                  tint = if (isPlayingThis) BroadcastEmerald else Color.White,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = rec.programTitle.ifBlank { channelHeader },
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = Color.White,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = "$dateStr • $durStr • ${rec.qualityLabel.ifBlank { "TS" }} • $sizeMb",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = BroadcastTextSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
 
             Surface(
@@ -867,20 +931,62 @@ private fun RecordingsSidebarContent(
                 onDeleteRecording(rec.id)
               },
               shape = RoundedCornerShape(10.dp),
-              color = BroadcastSurface,
-              border = BorderStroke(1.dp, BroadcastBorder),
+              color = if (isDeleteFocused) BroadcastCrimson.copy(alpha = 0.30f) else BroadcastSurface,
+              border =
+                BorderStroke(
+                  width = if (isDeleteFocused) 2.dp else 1.dp,
+                  color = if (isDeleteFocused) Color.White else BroadcastBorder,
+                ),
               modifier =
                 Modifier
                   .minimumInteractiveComponentSize()
-                  .size(44.dp)
+                  .size(48.dp)
+                  .focusRequester(deleteFocusRequester)
+                  .focusProperties {
+                    if (isRtl) right = cardFocusRequester else left = cardFocusRequester
+                  }
+                  .onFocusChanged {
+                    isDeleteFocused = it.isFocused
+                    if (it.isFocused) {
+                      UiSoundEffects.playFocusTick(recContext)
+                      onUserInteraction()
+                    }
+                  }
+                  .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                      when (event.key) {
+                        Key.DirectionLeft -> {
+                          if (isRtl) {
+                            onSecondDpadLeft()
+                            true
+                          } else {
+                            runCatching { cardFocusRequester.requestFocus() }
+                            true
+                          }
+                        }
+                        Key.DirectionRight -> {
+                          if (isRtl) {
+                            runCatching { cardFocusRequester.requestFocus() }
+                            true
+                          } else {
+                            onCloseSidebar()
+                            true
+                          }
+                        }
+                        else -> false
+                      }
+                    } else {
+                      false
+                    }
+                  }
                   .testTag("delete_recording_${rec.id}"),
             ) {
               Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Icon(
                   imageVector = Icons.Rounded.Delete,
                   contentDescription = strings.actionDelete,
-                  tint = BroadcastCrimson,
-                  modifier = Modifier.size(18.dp),
+                  tint = if (isDeleteFocused) Color.White else BroadcastCrimson,
+                  modifier = Modifier.size(20.dp),
                 )
               }
             }
@@ -914,6 +1020,7 @@ private fun CleanNexTvChannelRow(
   lastFocusRequester: FocusRequester?,
   onWrapUpToLast: (() -> Unit)?,
   onWrapDownToFirst: (() -> Unit)?,
+  onEnsureVisibleOnUp: (() -> Unit)?,
   onClick: () -> Unit,
   onSecondLeft: () -> Unit,
   onCloseRight: () -> Unit,
@@ -940,6 +1047,7 @@ private fun CleanNexTvChannelRow(
     modifier =
       Modifier
         .fillMaxWidth()
+        .heightIn(min = 66.dp)
         .minimumInteractiveComponentSize()
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .then(if (firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
@@ -956,6 +1064,7 @@ private fun CleanNexTvChannelRow(
                   onWrapUpToLast()
                   true
                 } else {
+                  onEnsureVisibleOnUp?.invoke()
                   false
                 }
               }
@@ -1212,6 +1321,7 @@ private fun DrawerItemRow(
   onFocused: () -> Unit,
   testTag: String,
 ) {
+  val itemContext = LocalContext.current
   var isFocused by remember { mutableStateOf(false) }
 
   Surface(
@@ -1244,7 +1354,10 @@ private fun DrawerItemRow(
         }
         .onFocusChanged {
           isFocused = it.isFocused
-          if (it.isFocused) onFocused()
+          if (it.isFocused) {
+            UiSoundEffects.playFocusTick(itemContext)
+            onFocused()
+          }
         }
         .testTag(testTag),
   ) {

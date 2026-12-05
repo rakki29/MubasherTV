@@ -48,6 +48,7 @@ object AppConstants {
   const val KEY_DVR_SCHEDULED_JSON = "dvr_scheduled_json"
   const val KEY_DVR_DAILY_RULES_JSON = "dvr_daily_rules_json"
   const val KEY_DVR_RETENTION_POLICY = "dvr_retention_policy"
+  const val KEY_UI_FOCUS_SOUND_ENABLED = "ui_focus_sound_enabled"
 
   const val STREAM_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"

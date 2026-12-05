@@ -40,7 +40,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,15 +71,19 @@ import com.example.model.EpgTimeFormatter
 import com.example.model.EpgTimeZoneMode
 import com.example.model.RecordingItem
 import com.example.model.StreamTelemetry
+import com.example.player.PlaybackProgressState
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastCardFocused
+import com.example.ui.theme.BroadcastEmerald
 import com.example.ui.theme.BroadcastLiveDot
 import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
+import com.example.util.UiSoundEffects
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun BottomInfoBar(
@@ -91,8 +97,11 @@ fun BottomInfoBar(
   epgTimeZoneMode: EpgTimeZoneMode = EpgTimeZoneMode.MOROCCO,
   activeRecording: ActiveRecordingState? = null,
   playingRecording: RecordingItem? = null,
+  playbackProgress: PlaybackProgressState = PlaybackProgressState(),
   actionFocusRequesters: List<FocusRequester>,
   onTogglePlayPause: () -> Unit,
+  onSeekBy: (Long) -> Unit = {},
+  onJumpToLive: () -> Unit = {},
   onOpenChannels: () -> Unit,
   onOpenQuality: () -> Unit,
   onOpenAudio: () -> Unit,
@@ -107,51 +116,55 @@ fun BottomInfoBar(
 ) {
   val strings = LocalAppStrings.current
   val language = LocalAppLanguage.current
+  var nowMillis by remember(channel?.id) { mutableLongStateOf(System.currentTimeMillis()) }
+
+  LaunchedEffect(visible, channel?.id) {
+    if (visible) {
+      nowMillis = System.currentTimeMillis()
+      while (true) {
+        delay(15_000L)
+        nowMillis = System.currentTimeMillis()
+      }
+    }
+  }
 
   AnimatedVisibility(
-    visible = visible && (channel != null || playingRecording != null),
+    visible = visible && channel != null && playingRecording == null,
     enter = fadeIn(tween(110)) + slideInVertically(tween(110)) { it / 3 },
     exit = fadeOut(tween(90)) + slideOutVertically(tween(90)) { it / 3 },
     modifier = modifier.fillMaxWidth(),
   ) {
-    if (channel != null || playingRecording != null) {
-      val nowMillis = System.currentTimeMillis()
-      val currentProgram = if (playingRecording == null) epg?.current else null
-      val nextProgram = if (playingRecording == null) epg?.next else null
+    if (channel != null && playingRecording == null) {
+      val liveEpg = remember(epg, nowMillis) { epg?.atTime(nowMillis) }
+      val currentProgram = liveEpg?.current
+      val nextProgram = liveEpg?.next
+      val hasDvrTimeshift =
+        playbackProgress.isSeekable && playbackProgress.durationMs > 60_000L
 
-      val headerTitle =
-        if (playingRecording != null) {
-          if (language == AppLanguage.ARABIC) {
-            playingRecording.channelNameAr.ifBlank { playingRecording.channelNameEn }
-          } else {
-            playingRecording.channelNameEn.ifBlank { playingRecording.channelNameAr }
-          }
-        } else {
-          channel!!.displayName(language)
-        }
+      val headerTitle = channel.displayName(language)
       val currentTitle =
-        playingRecording?.programTitle?.ifBlank { strings.recordingsCategory }
-          ?: currentProgram?.title
-          ?: channel!!.programTitle.ifBlank { strings.defaultCurrentProgram }
-      val nextTitle =
-        if (playingRecording != null) {
-          val durSec = (playingRecording.durationMillis / 1000L).coerceAtLeast(1L)
-          val durLabel = String.format(Locale.US, "%02d:%02d", durSec / 60L, durSec % 60L)
-          val dateLabel = EpgTimeFormatter.formatDateTime(playingRecording.startMillis, epgTimeZoneMode)
-          "$dateLabel • $durLabel"
-        } else {
-          nextProgram?.title ?: strings.defaultNextProgram
-        }
+        currentProgram?.title
+          ?: channel.programTitle.ifBlank { strings.defaultCurrentProgram }
+      val nextTitle = nextProgram?.title ?: strings.defaultNextProgram
       val startLabel =
-        if (playingRecording != null) EpgTimeFormatter.formatTime(playingRecording.startMillis, epgTimeZoneMode)
-        else currentProgram?.let { EpgTimeFormatter.formatTime(it.startMillis, epgTimeZoneMode) } ?: "--:--"
+        if (hasDvrTimeshift && playbackProgress.isTimeshifted) {
+          "-${formatRecordingDuration(playbackProgress.liveOffsetMs)}"
+        } else {
+          currentProgram?.let { EpgTimeFormatter.formatTime(it.startMillis, epgTimeZoneMode) } ?: "--:--"
+        }
       val endLabel =
-        if (playingRecording != null) EpgTimeFormatter.formatTime(playingRecording.endMillis, epgTimeZoneMode)
-        else currentProgram?.let { EpgTimeFormatter.formatTime(it.endMillis, epgTimeZoneMode) } ?: "--:--"
+        if (hasDvrTimeshift && playbackProgress.isTimeshifted) {
+          strings.liveBadge
+        } else {
+          currentProgram?.let { EpgTimeFormatter.formatTime(it.endMillis, epgTimeZoneMode) } ?: "--:--"
+        }
       val nextStartLabel = nextProgram?.let { EpgTimeFormatter.formatTime(it.startMillis, epgTimeZoneMode) } ?: ""
       val progress =
-        if (playingRecording != null) 1f
-        else (currentProgram?.progressFraction(nowMillis) ?: 0.5f).coerceIn(0.03f, 1f)
+        if (hasDvrTimeshift && playbackProgress.isTimeshifted && playbackProgress.durationMs > 0L) {
+          (playbackProgress.positionMs.toFloat() / playbackProgress.durationMs.toFloat()).coerceIn(0.03f, 1f)
+        } else {
+          (currentProgram?.progressFraction(nowMillis) ?: 0.5f).coerceIn(0.03f, 1f)
+        }
       val currentClock = EpgTimeFormatter.formatTime(nowMillis, epgTimeZoneMode)
 
       BoxWithConstraints(
@@ -241,7 +254,11 @@ fun BottomInfoBar(
                     Modifier
                       .clip(RoundedCornerShape(50))
                       .background(BroadcastSurfaceElevated)
-                      .border(1.dp, BroadcastBorder, RoundedCornerShape(50))
+                      .border(
+                        1.dp,
+                        if (playbackProgress.isTimeshifted) BroadcastAmber else BroadcastBorder,
+                        RoundedCornerShape(50),
+                      )
                       .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
                   Box(
@@ -249,15 +266,38 @@ fun BottomInfoBar(
                       Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (playingRecording != null) BroadcastAmber else BroadcastLiveDot)
+                        .background(if (playbackProgress.isTimeshifted) BroadcastAmber else BroadcastLiveDot)
                   )
                   Spacer(modifier = Modifier.width(4.dp))
                   Text(
-                    text = if (playingRecording != null) strings.playingRecordingBadge else strings.liveBadge,
+                    text =
+                      if (playbackProgress.isTimeshifted) {
+                        "-${formatRecordingDuration(playbackProgress.liveOffsetMs)}"
+                      } else {
+                        strings.liveBadge
+                      },
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                   )
+                }
+
+                if (hasDvrTimeshift) {
+                  Box(
+                    modifier =
+                      Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(BroadcastEmerald.copy(alpha = 0.2f))
+                        .border(1.dp, BroadcastEmerald.copy(alpha = 0.7f), RoundedCornerShape(50))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                  ) {
+                    Text(
+                      text = strings.timeshiftDvrBadge,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = BroadcastEmerald,
+                      fontWeight = FontWeight.Bold,
+                    )
+                  }
                 }
 
                 if (activeRecording != null) {
@@ -429,6 +469,46 @@ fun BottomInfoBar(
               onFocused = onUserInteraction,
             )
 
+            if (hasDvrTimeshift) {
+              BottomActionPill(
+                testTag = "timeshift_rewind_button",
+                iconPainter = painterResource(R.drawable.ic_fast_rewind),
+                label = strings.timeshiftRewind30s,
+                focusRequester = null,
+                onClick = {
+                  onUserInteraction()
+                  onSeekBy(-30_000L)
+                },
+                onFocused = onUserInteraction,
+              )
+              BottomActionPill(
+                testTag = "timeshift_forward_button",
+                iconPainter = painterResource(R.drawable.ic_fast_forward),
+                label = strings.timeshiftForward30s,
+                focusRequester = null,
+                onClick = {
+                  onUserInteraction()
+                  onSeekBy(30_000L)
+                },
+                onFocused = onUserInteraction,
+              )
+              if (playbackProgress.isTimeshifted) {
+                BottomActionPill(
+                  testTag = "timeshift_go_live_button",
+                  iconPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                  label = strings.timeshiftGoLive,
+                  isHighlighted = true,
+                  highlightTint = BroadcastAmber,
+                  focusRequester = null,
+                  onClick = {
+                    onUserInteraction()
+                    onJumpToLive()
+                  },
+                  onFocused = onUserInteraction,
+                )
+              }
+            }
+
             BottomActionPill(
               testTag = "open_channels_button",
               iconPainter = painterResource(R.drawable.ic_playlist_play),
@@ -593,6 +673,9 @@ private fun BottomRecordActionPill(
         .heightIn(min = 48.dp)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .onFocusChanged {
+          if (it.isFocused && !isFocused) {
+            UiSoundEffects.playFocusTick()
+          }
           isFocused = it.isFocused
           if (it.isFocused) onFocused()
         }
@@ -657,6 +740,9 @@ private fun BottomActionPill(
         .heightIn(min = 48.dp)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
         .onFocusChanged {
+          if (it.isFocused && !isFocused) {
+            UiSoundEffects.playFocusTick()
+          }
           isFocused = it.isFocused
           if (it.isFocused) onFocused()
         }

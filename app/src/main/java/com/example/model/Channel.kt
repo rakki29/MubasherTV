@@ -96,4 +96,5 @@ data class RemotePreferences(
   val upDownAction: DpadUpDownAction = DpadUpDownAction.PREV_NEXT,
   val okAction: OkButtonAction = OkButtonAction.SHOW_INFO_BAR,
   val osdTimeoutSeconds: Int = 7,
+  val uiFocusSoundEnabled: Boolean = true,
 )

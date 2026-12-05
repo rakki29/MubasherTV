@@ -98,6 +98,7 @@ import com.example.ui.theme.BroadcastSurfaceElevated
 import com.example.ui.theme.BroadcastSurfaceGlass
 import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
+import com.example.util.UiSoundEffects
 import kotlinx.coroutines.delay
 
 @Composable
@@ -145,9 +146,7 @@ fun EpgScreenOverlay(
   }
 
   val inspectedChannel = channels.getOrNull(inspectedIndex)
-  val inspectedEpg = remember(inspectedChannel?.id, language, epgTimeZoneMode) {
-    inspectedChannel?.let(epgProvider)
-  }
+  val inspectedEpg = inspectedChannel?.let(epgProvider)
 
   BoxWithConstraints(
     modifier =
@@ -444,6 +443,9 @@ private fun EpgChannelColumn(
                   if (isRtl) left = watchButtonFocusRequester else right = watchButtonFocusRequester
                 }
                 .onFocusChanged {
+                  if (it.isFocused && !isFocused) {
+                    UiSoundEffects.playFocusTick()
+                  }
                   isFocused = it.isFocused
                   if (it.isFocused) onInspect(idx)
                 }
@@ -694,7 +696,12 @@ private fun EpgTimelineCard(
         .focusProperties {
           if (isRtl) right = channelFocusRequester else left = channelFocusRequester
         }
-        .onFocusChanged { isFocused = it.isFocused }
+        .onFocusChanged {
+          if (it.isFocused && !isFocused) {
+            UiSoundEffects.playFocusTick()
+          }
+          isFocused = it.isFocused
+        }
         .onKeyEvent { event ->
           if (event.type == KeyEventType.KeyUp &&
             (event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter)

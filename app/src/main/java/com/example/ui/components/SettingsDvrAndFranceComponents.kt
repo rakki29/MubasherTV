@@ -651,6 +651,7 @@ internal fun InAppUpdateCard(
   onCheckForUpdates: () -> Unit,
   onDownloadAndInstall: (AppUpdateInfo) -> Unit,
   onRetryInstallPendingApk: () -> Unit,
+  onUninstallCurrentApp: () -> Unit = {},
   onOpenUpdateUrl: (String) -> Unit,
 ) {
   val strings = LocalAppStrings.current
@@ -683,7 +684,9 @@ internal fun InAppUpdateCard(
           )
         is AppUpdateState.ReadyToInstall ->
           strings.updateAvailable(updateState.info.latestVersion)
-        is AppUpdateState.Error -> strings.updateCheckFailed
+        is AppUpdateState.Error ->
+          if (updateState.isSignatureMismatch) strings.updateSignatureMismatchHint
+          else updateState.message.ifBlank { strings.updateCheckFailed }
       }
 
     if (statusText != null) {
@@ -695,6 +698,7 @@ internal fun InAppUpdateCard(
             is AppUpdateState.Available,
             is AppUpdateState.Downloading,
             is AppUpdateState.ReadyToInstall -> BroadcastEmerald
+            is AppUpdateState.Error -> if (updateState.isSignatureMismatch) BroadcastAmber else BroadcastCrimson
             else -> BroadcastTextSecondary
           },
         modifier = Modifier.testTag("update_status_text"),
@@ -766,6 +770,18 @@ internal fun InAppUpdateCard(
               color = Color(0xFF090A0D),
               fontWeight = FontWeight.Bold,
             )
+          }
+        }
+
+        is AppUpdateState.Error -> {
+          if (updateState.isSignatureMismatch) {
+            Button(
+              onClick = onUninstallCurrentApp,
+              colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = Color(0xFF090A0D)),
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("uninstall_old_app_button"),
+            ) {
+              Text(strings.updateUninstallOldButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
+            }
           }
         }
 

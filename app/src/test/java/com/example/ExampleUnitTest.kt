@@ -2,12 +2,15 @@ package com.example
 
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.config.AppConstants
+import com.example.data.MoroccanEpgProvider
 import com.example.data.PlaylistRepository
 import com.example.data.RecordingRepository
+import com.example.dvr.DvrAlarmScheduler
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStringsProvider
 import com.example.model.Channel
 import com.example.model.ChannelEpg
+import com.example.model.DailyRecordingRule
 import com.example.model.EpgProgram
 import com.example.model.EpgTimeFormatter
 import com.example.model.EpgTimeZoneMode
@@ -34,9 +37,11 @@ import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.MubasherViewModel
 import com.example.util.AppUpdateChecker
+import com.example.util.UiSoundEffects
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -1582,5 +1587,149 @@ class ExampleUnitTest {
     } finally {
       NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
     }
+  }
+
+  @Test
+  fun uiSoundEffectsBuildsValidWavHeader() {
+    val wav = UiSoundEffects.buildSoftFocusTickWav()
+    assertTrue(wav.size > 44)
+    assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
+    assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
+    assertTrue(wav.drop(44).any { it.toInt() != 0 })
+  }
+
+  @Test
+  fun channelEpgAtTimeResolvesCurrentAndNextForTimestamp() {
+    val p1 = EpgProgram("ch1", "Morning Show", "Desc 1", 1_000L, 2_000L)
+    val p2 = EpgProgram("ch1", "Noon News", "Desc 2", 2_000L, 3_000L)
+    val p3 = EpgProgram("ch1", "Afternoon Desk", "Desc 3", 3_000L, 4_000L)
+    val base = ChannelEpg(current = p1, next = p2, upcoming = listOf(p1, p2, p3))
+
+    val resolved = base.atTime(2_500L)
+    assertEquals("Noon News", resolved.current?.title)
+    assertEquals("Afternoon Desk", resolved.next?.title)
+  }
+
+  @Test
+  fun moroccanEpgProviderParsesSnrtHtmlEpgPwJsonAndStructuredGrid() {
+    val now = 1768480200000L // 2026-01-15 12:30 UTC (13:30 Morocco)
+    val snrtHtml =
+      """
+      <div class="schedule">
+        <span class="heure">12:00</span><h3 class="title">نشرة الأخبار</h3>
+        <span class="heure">13:30</span><h3 class="title">الأولى مباشرة</h3>
+        <span class="heure">15:00</span><h3 class="title">وثائقي</h3>
+      </div>
+      """.trimIndent()
+    val snrtEpg = MoroccanEpgProvider.parseSnrtProgramScheduleHtml(snrtHtml, "AlAoula.ma", now)
+    assertNotNull(snrtEpg)
+    assertTrue((snrtEpg?.upcoming?.size ?: 0) >= 2)
+
+    val epgPwJson =
+      """
+      {
+        "epg_list": [
+          { "title": "2M Midi", "start_timestamp": ${(now - 1_800_000L) / 1000L}, "end_timestamp": ${(now + 1_800_000L) / 1000L}, "desc": "Journal" },
+          { "title": "Grand Format", "start_timestamp": ${(now + 1_800_000L) / 1000L}, "end_timestamp": ${(now + 5_400_000L) / 1000L}, "desc": "Magazine" }
+        ]
+      }
+      """.trimIndent()
+    val twoMEpg = MoroccanEpgProvider.parseEpgPwJson(epgPwJson, "2M.ma", now)
+    assertNotNull(twoMEpg)
+    assertEquals("2M Midi", twoMEpg?.current?.title)
+    assertEquals("Grand Format", twoMEpg?.next?.title)
+
+    val ch = Channel(1, "ma_alaoula", "الأولى", "Al Aoula", "", "https://example.com/aoula.m3u8", epgId = "AlAoula.ma", category = "SNRT Maroc")
+    val structured = MoroccanEpgProvider.buildStructuredMoroccanSchedule(ch, AppLanguage.ARABIC, now)
+    assertNotNull(structured.current)
+    assertNotNull(structured.next)
+    assertTrue(structured.upcoming.size >= 8)
+  }
+
+  @Test
+  fun dvrAlarmSchedulerComputesScheduledAndDailyTriggersAndSkipsTriggeredDays() {
+    val now = 1768480200000L // 2026-01-15 12:30 UTC (13:30 Morocco)
+    val oneShot =
+      ScheduledRecording(
+        id = "sched_1",
+        channelId = "fr_tf1",
+        channelNameAr = "TF1",
+        channelNameEn = "TF1",
+        programTitle = "JT 20h",
+        programStartMillis = now + 3_600_000L,
+        programEndMillis = now + 5_400_000L,
+      )
+    val daily =
+      DailyRecordingRule(
+        id = "daily_1",
+        channelId = "ma_2m",
+        channelNameAr = "2M",
+        channelNameEn = "2M",
+        programTitleQuery = "2M Info",
+        startTimeHhMm = "14:00",
+        durationMinutes = 45,
+        enabled = true,
+      )
+
+    // 14:00 Morocco is only 30 min after 13:30 -> daily triggers before 1h oneShot
+    val first =
+      DvrAlarmScheduler.computeNextTrigger(
+        scheduled = listOf(oneShot),
+        dailyRules = listOf(daily),
+        timeZoneMode = EpgTimeZoneMode.MOROCCO,
+        nowMillis = now,
+        triggeredDailyKeys = emptySet(),
+      )
+    assertNotNull(first)
+    assertEquals("daily_1", first?.dailyRuleId)
+
+    // Once today's daily rule is marked triggered, oneShot becomes next trigger
+    val dayStamp = DvrAlarmScheduler.dayStampFor(now, EpgTimeZoneMode.MOROCCO)
+    val second =
+      DvrAlarmScheduler.computeNextTrigger(
+        scheduled = listOf(oneShot),
+        dailyRules = listOf(daily),
+        timeZoneMode = EpgTimeZoneMode.MOROCCO,
+        nowMillis = now,
+        triggeredDailyKeys = setOf("daily_1:$dayStamp"),
+      )
+    assertNotNull(second)
+    assertEquals("sched_1", second?.scheduleId)
+
+    // Disabled rule + no schedules -> null
+    assertNull(
+      DvrAlarmScheduler.computeNextTrigger(
+        scheduled = emptyList(),
+        dailyRules = listOf(daily.copy(enabled = false)),
+        timeZoneMode = EpgTimeZoneMode.MOROCCO,
+        nowMillis = now,
+      )
+    )
+  }
+
+  @Test
+  fun appUpdateCheckerParsesReleaseListFallbackJson() {
+    val arrayJson =
+      """
+      [
+        {
+          "tag_name": "v1.4",
+          "name": "Mubasher TV v1.4",
+          "draft": false,
+          "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.4",
+          "assets": [
+            {
+              "name": "MubasherTV-v1.4.apk",
+              "browser_download_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.4/MubasherTV-v1.4.apk"
+            }
+          ]
+        }
+      ]
+      """.trimIndent()
+    val parsed = AppUpdateChecker.parseReleaseListJson(arrayJson, currentVersion = "1.3")
+    assertNotNull(parsed)
+    assertEquals("1.4", parsed?.latestVersion)
+    assertTrue(parsed?.hasUpdate == true)
+    assertTrue(parsed?.isDirectApk == true)
   }
 }

@@ -21,12 +21,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.BroadcastBorder
 import com.example.ui.theme.BroadcastSurfaceElevated
@@ -42,14 +44,18 @@ fun ChannelLogoBadge(
 ) {
   val strings = LocalAppStrings.current
   val context = LocalContext.current
+  val density = LocalDensity.current
+  val sizePx = remember(size, density) { with(density) { size.roundToPx().coerceAtLeast(48) } }
   val shape = if (isCircular) CircleShape else RoundedCornerShape(14.dp)
   val borderColor = if (isHighlighted) Color.White else BroadcastBorder
   var loadFailed by remember(logoUrl) { mutableStateOf(false) }
 
   val imageRequest =
-    remember(logoUrl, context) {
+    remember(logoUrl, context, sizePx) {
       ImageRequest.Builder(context)
         .data(logoUrl)
+        .size(sizePx)
+        .precision(Precision.INEXACT)
         .crossfade(false)
         .build()
     }

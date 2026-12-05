@@ -1,17 +1,29 @@
 package com.example.util
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class AppUpdateInfo(
@@ -45,14 +57,88 @@ sealed interface AppUpdateState {
     val needsInstallPermission: Boolean = false,
   ) : AppUpdateState
 
-  data class Error(val message: String) : AppUpdateState
+  data class Error(
+    val message: String,
+    val isSignatureMismatch: Boolean = false,
+  ) : AppUpdateState
+}
+
+sealed interface InstallOutcome {
+  data class Started(val message: String) : InstallOutcome
+  data class Failure(val message: String, val isSignatureMismatch: Boolean = false) : InstallOutcome
+}
+
+sealed interface ApkCompatibilityResult {
+  data object Compatible : ApkCompatibilityResult
+  data class SignatureMismatch(val message: String) : ApkCompatibilityResult
+  data class PackageMismatch(val message: String) : ApkCompatibilityResult
+}
+
+class UpdateInstallStatusReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent?) {
+    if (intent == null) return
+    val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+    val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+    AppLogger.log("PackageInstaller status=$status msg=$message")
+
+    when (status) {
+      PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+        val confirmIntent =
+          IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+        if (confirmIntent != null) {
+          confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          runCatching { context.startActivity(confirmIntent) }.onFailure { err ->
+            AppLogger.logError("UpdateInstallStatusReceiver.startActivity", err)
+            AppUpdateChecker.emitInstallOutcome(
+              InstallOutcome.Failure(err.message ?: "Unable to open installer prompt")
+            )
+          }
+        }
+      }
+
+      PackageInstaller.STATUS_SUCCESS -> {
+        AppUpdateChecker.emitInstallOutcome(InstallOutcome.Started("OK"))
+      }
+
+      PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+        AppUpdateChecker.emitInstallOutcome(
+          InstallOutcome.Failure(
+            message.ifBlank { "Package signature conflict" },
+            isSignatureMismatch = true,
+          )
+        )
+      }
+
+      else -> {
+        val mismatch =
+          message.contains("SIGNATURE", ignoreCase = true) ||
+            message.contains("UPDATE_INCOMPATIBLE", ignoreCase = true) ||
+            message.contains("CONFLICT", ignoreCase = true)
+        AppUpdateChecker.emitInstallOutcome(
+          InstallOutcome.Failure(
+            message.ifBlank { "Install failed (status=$status)" },
+            isSignatureMismatch = mismatch,
+          )
+        )
+      }
+    }
+  }
 }
 
 object AppUpdateChecker {
   const val GITHUB_RELEASES_API_URL =
     "https://api.github.com/repos/rakkikhalid-eng/MubasherTV/releases/latest"
+  const val GITHUB_RELEASES_LIST_URL =
+    "https://api.github.com/repos/rakkikhalid-eng/MubasherTV/releases?per_page=5"
   const val GITHUB_RELEASES_PAGE_URL =
     "https://github.com/rakkikhalid-eng/MubasherTV/releases"
+
+  private val _installOutcomes = MutableSharedFlow<InstallOutcome>(extraBufferCapacity = 8)
+  val installOutcomes: SharedFlow<InstallOutcome> = _installOutcomes.asSharedFlow()
+
+  internal fun emitInstallOutcome(outcome: InstallOutcome) {
+    _installOutcomes.tryEmit(outcome)
+  }
 
   suspend fun fetchLatestRelease(
     currentVersion: String,
@@ -60,21 +146,126 @@ object AppUpdateChecker {
   ): Result<AppUpdateInfo> =
     withContext(Dispatchers.IO) {
       runCatching {
-        val request =
-          Request.Builder()
-            .url(GITHUB_RELEASES_API_URL)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "MubasherTV/$currentVersion")
-            .build()
-        httpClient.newCall(request).execute().use { response ->
-          if (!response.isSuccessful) {
-            error("HTTP ${response.code}")
-          }
-          val body = response.body?.string().orEmpty()
-          parseLatestReleaseJson(body, currentVersion)
+        val latestAttempt = fetchReleaseObject(GITHUB_RELEASES_API_URL, currentVersion, httpClient)
+        if (latestAttempt != null && (latestAttempt.isDirectApk || !latestAttempt.hasUpdate)) {
+          return@runCatching latestAttempt
         }
+        val listAttempt = fetchReleaseListFallback(currentVersion, httpClient)
+        listAttempt ?: latestAttempt ?: error("No GitHub release found")
       }
     }
+
+  private fun fetchReleaseObject(
+    url: String,
+    currentVersion: String,
+    httpClient: OkHttpClient,
+  ): AppUpdateInfo? {
+    val request =
+      Request.Builder()
+        .url(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "MubasherTV/$currentVersion")
+        .build()
+    return httpClient.newCall(request).execute().use { response ->
+      if (response.code == 404) return@use null
+      if (!response.isSuccessful) error("HTTP ${response.code}")
+      val body = response.body?.string().orEmpty()
+      if (body.isBlank()) null else parseLatestReleaseJson(body, currentVersion)
+    }
+  }
+
+  private fun fetchReleaseListFallback(
+    currentVersion: String,
+    httpClient: OkHttpClient,
+  ): AppUpdateInfo? {
+    val request =
+      Request.Builder()
+        .url(GITHUB_RELEASES_LIST_URL)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "MubasherTV/$currentVersion")
+        .build()
+    return httpClient.newCall(request).execute().use { response ->
+      if (!response.isSuccessful) return@use null
+      val body = response.body?.string().orEmpty()
+      if (body.isBlank()) null else parseReleaseListJson(body, currentVersion)
+    }
+  }
+
+  internal fun parseReleaseListJson(
+    jsonArrayString: String,
+    currentVersion: String,
+  ): AppUpdateInfo? {
+    val orgJsonCandidates =
+      runCatching {
+        val arr = JSONArray(jsonArrayString)
+        val candidates = mutableListOf<AppUpdateInfo>()
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          if (obj.optBoolean("draft", false)) continue
+          candidates.add(parseLatestReleaseJson(obj.toString(), currentVersion))
+        }
+        candidates
+      }.getOrNull()
+
+    val candidates =
+      if (!orgJsonCandidates.isNullOrEmpty()) {
+        orgJsonCandidates
+      } else {
+        extractTopLevelJsonObjects(jsonArrayString)
+          .filterNot { objJson ->
+            Regex("\"draft\"\\s*:\\s*true", RegexOption.IGNORE_CASE).containsMatchIn(objJson)
+          }
+          .map { objJson -> parseLatestReleaseFallback(objJson, currentVersion) }
+      }
+
+    return candidates.firstOrNull { it.isDirectApk && it.hasUpdate }
+      ?: candidates.firstOrNull { it.isDirectApk }
+      ?: candidates.firstOrNull()
+  }
+
+  private fun extractTopLevelJsonObjects(jsonArrayString: String): List<String> {
+    val trimmed = jsonArrayString.trim()
+    val startIdx = trimmed.indexOf('[')
+    if (startIdx < 0) return emptyList()
+    val objects = mutableListOf<String>()
+    var depth = 0
+    var inString = false
+    var escaped = false
+    var objStart = -1
+    for (i in (startIdx + 1) until trimmed.length) {
+      val ch = trimmed[i]
+      if (escaped) {
+        escaped = false
+        continue
+      }
+      if (ch == '\\' && inString) {
+        escaped = true
+        continue
+      }
+      if (ch == '"') {
+        inString = !inString
+        continue
+      }
+      if (inString) continue
+      when (ch) {
+        '{' -> {
+          if (depth == 0) objStart = i
+          depth++
+        }
+        '}' -> {
+          if (depth > 0) {
+            depth--
+            if (depth == 0 && objStart >= 0) {
+              objects.add(trimmed.substring(objStart, i + 1))
+              objStart = -1
+            }
+          }
+        }
+        ']' -> if (depth == 0) break
+      }
+    }
+    return objects
+  }
 
   suspend fun downloadApk(
     context: Context,
@@ -177,6 +368,129 @@ object AppUpdateChecker {
       true
     }.getOrDefault(false)
   }
+
+  fun openUninstallApp(context: Context): Boolean =
+    runCatching {
+      val intent =
+        Intent(
+          Intent.ACTION_DELETE,
+          Uri.parse("package:${context.packageName}"),
+        ).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(intent)
+      true
+    }.getOrDefault(false)
+
+  fun verifyApkCompatibility(
+    context: Context,
+    apkFile: File,
+  ): ApkCompatibilityResult =
+    runCatching {
+      val pm = context.packageManager
+      val flags =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          @Suppress("DEPRECATION")
+          PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        } else {
+          @Suppress("DEPRECATION")
+          PackageManager.GET_SIGNATURES
+        }
+      val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        ?: return@runCatching ApkCompatibilityResult.Compatible
+      val archivePkg = archiveInfo.packageName
+      if (!archivePkg.isNullOrBlank() && archivePkg != context.packageName) {
+        return@runCatching ApkCompatibilityResult.PackageMismatch(
+          "Package ID mismatch ($archivePkg vs ${context.packageName})"
+        )
+      }
+      val installedInfo = pm.getPackageInfo(context.packageName, flags)
+      val installedHashes = extractCertSha256Set(installedInfo)
+      val archiveHashes = extractCertSha256Set(archiveInfo)
+      if (installedHashes.isNotEmpty() &&
+        archiveHashes.isNotEmpty() &&
+        (installedHashes intersect archiveHashes).isEmpty()
+      ) {
+        ApkCompatibilityResult.SignatureMismatch(
+          "Signing certificate differs from currently installed app"
+        )
+      } else {
+        ApkCompatibilityResult.Compatible
+      }
+    }.getOrDefault(ApkCompatibilityResult.Compatible)
+
+  private fun extractCertSha256Set(info: PackageInfo): Set<String> {
+    val hashes = mutableSetOf<String>()
+    val digest = MessageDigest.getInstance("SHA-256")
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val si = info.signingInfo
+      if (si != null) {
+        val signers =
+          if (si.hasMultipleSigners()) si.apkContentsSigners
+          else si.signingCertificateHistory
+        signers?.forEach { sig ->
+          hashes.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
+        }
+      }
+    }
+    @Suppress("DEPRECATION")
+    info.signatures?.forEach { sig ->
+      hashes.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
+    }
+    return hashes
+  }
+
+  fun installApkViaPackageInstaller(
+    context: Context,
+    apkFile: File,
+  ): Result<Unit> =
+    runCatching {
+      require(apkFile.exists() && apkFile.length() > 0L) { "APK file missing" }
+      when (val compat = verifyApkCompatibility(context, apkFile)) {
+        is ApkCompatibilityResult.SignatureMismatch -> {
+          emitInstallOutcome(InstallOutcome.Failure(compat.message, isSignatureMismatch = true))
+          error(compat.message)
+        }
+        is ApkCompatibilityResult.PackageMismatch -> {
+          emitInstallOutcome(InstallOutcome.Failure(compat.message, isSignatureMismatch = false))
+          error(compat.message)
+        }
+        ApkCompatibilityResult.Compatible -> Unit
+      }
+
+      val installer = context.packageManager.packageInstaller
+      val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+      }
+      val sessionId = installer.createSession(params)
+      installer.openSession(sessionId).use { session ->
+        session.openWrite("mubasher_update.apk", 0L, apkFile.length()).use { out ->
+          FileInputStream(apkFile).use { input ->
+            input.copyTo(out)
+          }
+          session.fsync(out)
+        }
+        val callbackIntent = Intent(context, UpdateInstallStatusReceiver::class.java)
+        val pendingFlags =
+          PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        val statusPendingIntent =
+          PendingIntent.getBroadcast(
+            context,
+            sessionId,
+            callbackIntent,
+            pendingFlags,
+          )
+        session.commit(statusPendingIntent.intentSender)
+      }
+    }.recoverCatching { err ->
+      if (verifyApkCompatibility(context, apkFile) is ApkCompatibilityResult.SignatureMismatch) {
+        throw err
+      }
+      AppLogger.log("PackageInstaller session fallback to FileProvider VIEW: ${err.message}")
+      launchApkInstaller(context, apkFile).getOrThrow()
+    }
 
   fun launchApkInstaller(
     context: Context,

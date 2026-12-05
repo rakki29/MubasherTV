@@ -82,6 +82,7 @@ import com.example.ui.components.DebugLogOverlay
 import com.example.ui.components.EpgScreenOverlay
 import com.example.ui.components.ExitConfirmDialog
 import com.example.ui.components.PlayerDialogsOverlay
+import com.example.ui.components.RecordingPlayerOverlay
 import com.example.ui.components.SettingsScreenOverlay
 import com.example.ui.components.SettingsTab
 import com.example.ui.theme.BroadcastAmber
@@ -110,6 +111,7 @@ fun MubasherPlayerScreen(
   val sidebarActiveFocusRequester = remember { FocusRequester() }
   val drawerFocusRequester = remember { FocusRequester() }
   val bottomActionFocusRequesters = remember { List(10) { FocusRequester() } }
+  val recordingControlFocusRequester = remember { FocusRequester() }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -147,6 +149,12 @@ fun MubasherPlayerScreen(
           if (state.isBottomBarVisible) {
             delay(16L)
             bottomActionFocusRequesters[0].requestFocus()
+          }
+        }
+        OsdFocusTarget.RECORDING_PLAYER_CONTROLS -> {
+          if (state.playingRecording != null && state.isRecordingControlsVisible) {
+            delay(16L)
+            recordingControlFocusRequester.requestFocus()
           }
         }
         else -> Unit
@@ -270,13 +278,13 @@ fun MubasherPlayerScreen(
         !state.isEpgScreenVisible &&
         !state.isSettingsVisible &&
         !state.isDebugLogVisible &&
+        state.playingRecording == null &&
         state.activeDialog == OsdDialog.NONE &&
         (state.playbackStatus is PlaybackStatus.Playing || state.activeRecording != null)
       ) {
         val activeChannel = state.currentChannel
-        val playingRec = state.playingRecording
         val activeRec = state.activeRecording
-        if (activeChannel != null || playingRec != null || activeRec != null) {
+        if (activeChannel != null || activeRec != null) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -307,13 +315,7 @@ fun MubasherPlayerScreen(
                 color = BroadcastLiveDot,
               )
             }
-            if (playingRec != null) {
-              Text(
-                text = "${strings.playingRecordingBadge} • ${playingRec.programTitle}",
-                style = MaterialTheme.typography.labelMedium,
-                color = BroadcastAmber,
-              )
-            } else if (activeChannel != null) {
+            if (activeChannel != null) {
               Text(
                 text = activeChannel.displayName(state.language),
                 style = MaterialTheme.typography.labelMedium,
@@ -328,6 +330,7 @@ fun MubasherPlayerScreen(
       val currentEpg = state.currentChannelEpg
       val bottomBarVisible =
         state.isBottomBarVisible &&
+          state.playingRecording == null &&
           !state.isEpgScreenVisible &&
           !state.isSettingsVisible &&
           !state.isExitConfirmVisible &&
@@ -344,8 +347,11 @@ fun MubasherPlayerScreen(
         epgTimeZoneMode = state.epgTimeZoneMode,
         activeRecording = state.activeRecording,
         playingRecording = state.playingRecording,
+        playbackProgress = state.playbackProgress,
         actionFocusRequesters = bottomActionFocusRequesters,
         onTogglePlayPause = { viewModel.togglePlayPause() },
+        onSeekBy = { deltaMs -> viewModel.seekPlaybackBy(deltaMs) },
+        onJumpToLive = { viewModel.jumpToLiveEdge() },
         onOpenChannels = { viewModel.openChannelSidebar() },
         onOpenQuality = { viewModel.openDialog(OsdDialog.QUALITY) },
         onOpenAudio = { viewModel.openDialog(OsdDialog.AUDIO) },
@@ -358,6 +364,30 @@ fun MubasherPlayerScreen(
         onUserInteraction = { viewModel.resetOsdTimers() },
         modifier = Modifier.align(Alignment.BottomCenter),
       )
+
+      // 4b. Dedicated Local DVR Recording Player Overlay
+      if (state.playingRecording != null &&
+        !state.isSidebarVisible &&
+        !state.isEpgScreenVisible &&
+        !state.isSettingsVisible
+      ) {
+        RecordingPlayerOverlay(
+          recording = state.playingRecording,
+          channels = state.channels,
+          isPlaying = state.isPlaying,
+          controlsVisible = state.isRecordingControlsVisible,
+          playbackProgress = state.playbackProgress,
+          epgTimeZoneMode = state.epgTimeZoneMode,
+          primaryFocusRequester = recordingControlFocusRequester,
+          onToggleControls = { viewModel.toggleRecordingControls() },
+          onTogglePlayPause = { viewModel.togglePlayPause() },
+          onSeekBy = { deltaMs -> viewModel.seekPlaybackBy(deltaMs) },
+          onSeekTo = { posMs -> viewModel.seekPlaybackTo(posMs) },
+          onDeleteRecording = { recId -> viewModel.deleteRecording(recId) },
+          onBackToRecordings = { viewModel.closeRecordingPlayer(reopenRecordingsSidebar = true) },
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
 
       // 5. Left Sidebar Channel List (1st DPAD_LEFT) + Secondary Playlist/Category Drawer (2nd DPAD_LEFT)
       ChannelSidebarPanel(
@@ -442,11 +472,13 @@ fun MubasherPlayerScreen(
         onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
         onUpdateOkAction = { action -> viewModel.updateOkAction(action) },
         onUpdateOsdTimeout = { sec -> viewModel.updateOsdTimeout(sec) },
+        onUpdateUiFocusSound = { enabled -> viewModel.updateUiFocusSound(enabled) },
         onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
         onOpenDebugLog = { viewModel.toggleDebugLog() },
         onCheckForUpdates = { viewModel.checkForUpdates(silent = false) },
         onDownloadAndInstallUpdate = { info -> viewModel.downloadAndInstallUpdate(info) },
         onRetryInstallPendingApk = { viewModel.retryInstallPendingApk() },
+        onUninstallCurrentApp = { viewModel.uninstallCurrentAppForUpdate() },
         onOpenUpdateUrl = { url ->
           runCatching {
             val intent =

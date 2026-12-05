@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -56,6 +57,15 @@ sealed interface PlaybackStatus {
     val isGeoBlocked: Boolean = false,
   ) : PlaybackStatus
 }
+
+data class PlaybackProgressState(
+  val positionMs: Long = 0L,
+  val durationMs: Long = 0L,
+  val isSeekable: Boolean = false,
+  val liveOffsetMs: Long = 0L,
+  val isTimeshifted: Boolean = false,
+  val isLocalRecording: Boolean = false,
+)
 
 @OptIn(UnstableApi::class)
 class MubasherPlayerManager(
@@ -109,6 +119,9 @@ class MubasherPlayerManager(
   private val _playerReadyTick = MutableStateFlow(0)
   val playerReadyTick: StateFlow<Int> = _playerReadyTick.asStateFlow()
 
+  private val _playbackProgress = MutableStateFlow(PlaybackProgressState())
+  val playbackProgress: StateFlow<PlaybackProgressState> = _playbackProgress.asStateFlow()
+
   private var currentChannel: Channel? = null
   private var isPlayingLocalRecording: Boolean = false
   private var resolvedPrimaryUrl: String = ""
@@ -118,6 +131,7 @@ class MubasherPlayerManager(
   private var tuneGeneration = 0L
   private var resolveJob: Job? = null
   private var reconnectJob: Job? = null
+  private var progressJob: Job? = null
   private var reconnectAttempt = 0
 
   fun currentResolvedStreamUrl(): String = currentAttemptedUrl.ifBlank { resolvedPrimaryUrl }
@@ -189,9 +203,11 @@ class MubasherPlayerManager(
           }
         }.setEnableDecoderFallback(true)
 
+      val defaultMediaDataSourceFactory = DefaultDataSource.Factory(appContext, dataSourceFactory)
+
       ExoPlayer.Builder(appContext, renderersFactory)
         .setTrackSelector(trackSelector)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(defaultMediaDataSourceFactory))
         .setLoadControl(loadControl)
         .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -201,6 +217,7 @@ class MubasherPlayerManager(
           addListener(playerListener)
           exoPlayerInstance = this
           _playerReadyTick.value += 1
+          startProgressPolling()
           AppLogger.log("ExoPlayer ready.")
         }
     } catch (t: Throwable) {
@@ -230,6 +247,7 @@ class MubasherPlayerManager(
                 _isPlaying.value = false
               }
               refreshTrackAndTelemetryInfo()
+              updateProgressSnapshot()
             }
             Player.STATE_ENDED -> {
               if (isPlayingLocalRecording) {
@@ -267,8 +285,9 @@ class MubasherPlayerManager(
             _status.value = PlaybackStatus.Playing
             updateTelemetryBuffer("Playing (Live)")
           } else if (_status.value is PlaybackStatus.Playing) {
-            updateTelemetryBuffer("Paused")
+            updateTelemetryBuffer(if (isPlayingLocalRecording) "Paused" else "Paused (Timeshift)")
           }
+          updateProgressSnapshot()
         } catch (t: Throwable) {
           AppLogger.logError("onIsPlayingChanged", t)
         }
@@ -287,6 +306,14 @@ class MubasherPlayerManager(
         try {
           AppLogger.logError("ExoPlayer Error (${error.errorCodeName})", error)
           _isPlaying.value = false
+
+          if (isPlayingLocalRecording) {
+            reconnectJob?.cancel()
+            _status.value = PlaybackStatus.Error(error.localizedMessage ?: "Recording playback error")
+            updateTelemetryBuffer("Recording playback error")
+            updateProgressSnapshot()
+            return
+          }
 
           if (isDiscontinuityFailure(error)) {
             val player = exoPlayerInstance
@@ -377,6 +404,7 @@ class MubasherPlayerManager(
       reconnectAttempt = 0
       activeUrlIndex = 0
       isPlayingLocalRecording = false
+      _playbackProgress.value = PlaybackProgressState(isLocalRecording = false)
       tuneGeneration += 1L
       val expectedGen = tuneGeneration
       currentChannel = channel
@@ -597,6 +625,7 @@ class MubasherPlayerManager(
       player.prepare()
       player.playWhenReady = true
       player.play()
+      updateProgressSnapshot()
     } catch (t: Throwable) {
       AppLogger.logError("playRecordedFile", t)
       _status.value = PlaybackStatus.Error(t.message ?: "Playback error")
@@ -607,23 +636,35 @@ class MubasherPlayerManager(
     try {
       val activePlayer = exoPlayerInstance
       if (activePlayer == null) {
-        retryCurrent()
+        if (!isPlayingLocalRecording) retryCurrent()
         return
       }
       if (activePlayer.isPlaying || activePlayer.playWhenReady) {
         activePlayer.pause()
         activePlayer.playWhenReady = false
         _isPlaying.value = false
+        updateProgressSnapshot()
         AppLogger.log("Playback paused")
       } else {
         if (activePlayer.playbackState == Player.STATE_IDLE ||
           activePlayer.playbackState == Player.STATE_ENDED
         ) {
-          retryCurrent()
+          if (isPlayingLocalRecording) {
+            activePlayer.seekTo(0L)
+            activePlayer.prepare()
+            activePlayer.playWhenReady = true
+            activePlayer.play()
+            _isPlaying.value = true
+            updateProgressSnapshot()
+            AppLogger.log("Local recording replayed from start")
+          } else {
+            retryCurrent()
+          }
         } else {
           activePlayer.playWhenReady = true
           activePlayer.play()
           _isPlaying.value = true
+          updateProgressSnapshot()
           AppLogger.log("Playback resumed")
         }
       }
@@ -632,10 +673,52 @@ class MubasherPlayerManager(
     }
   }
 
+  fun seekByMillis(deltaMs: Long) {
+    val player = exoPlayerInstance ?: return
+    try {
+      if (!player.isCurrentMediaItemSeekable && !isPlayingLocalRecording) return
+      val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
+      val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
+      player.seekTo(target)
+      updateProgressSnapshot()
+    } catch (t: Throwable) {
+      AppLogger.logError("seekByMillis", t)
+    }
+  }
+
+  fun seekToPositionMillis(positionMs: Long) {
+    val player = exoPlayerInstance ?: return
+    try {
+      if (!player.isCurrentMediaItemSeekable && !isPlayingLocalRecording) return
+      val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
+      player.seekTo(positionMs.coerceIn(0L, duration))
+      updateProgressSnapshot()
+    } catch (t: Throwable) {
+      AppLogger.logError("seekToPositionMillis", t)
+    }
+  }
+
+  fun jumpToLive() {
+    if (isPlayingLocalRecording) return
+    val player = exoPlayerInstance ?: return
+    try {
+      player.seekToDefaultPosition()
+      if (!player.isPlaying) {
+        player.playWhenReady = true
+        player.play()
+      }
+      updateProgressSnapshot()
+      AppLogger.log("Jumped back to live edge")
+    } catch (t: Throwable) {
+      AppLogger.logError("jumpToLive", t)
+    }
+  }
+
   fun pausePlayer() {
     try {
       exoPlayerInstance?.pause()
       _isPlaying.value = false
+      updateProgressSnapshot()
     } catch (t: Throwable) {
       AppLogger.logError("pausePlayer", t)
     }
@@ -1055,8 +1138,54 @@ class MubasherPlayerManager(
       }
   }
 
+  private fun startProgressPolling() {
+    progressJob?.cancel()
+    progressJob =
+      scope.launch {
+        while (true) {
+          updateProgressSnapshot()
+          delay(500L)
+        }
+      }
+  }
+
+  private fun updateProgressSnapshot() {
+    val player = exoPlayerInstance
+    if (player == null) {
+      _playbackProgress.value = PlaybackProgressState()
+      return
+    }
+    val local = isPlayingLocalRecording
+    val rawDuration = player.duration
+    val duration = if (rawDuration != C.TIME_UNSET && rawDuration > 0L) rawDuration else 0L
+    val pos =
+      player.currentPosition
+        .coerceAtLeast(0L)
+        .let { if (duration > 0L) it.coerceAtMost(duration) else it }
+    val seekable =
+      player.isCurrentMediaItemSeekable &&
+        (local || (player.isCurrentMediaItemDynamic && duration > 60_000L))
+    val liveOffset =
+      if (!local && player.isCurrentMediaItemDynamic && duration > 0L) {
+        (duration - pos).coerceAtLeast(0L)
+      } else {
+        0L
+      }
+    val isTimeshifted = !local && seekable && duration > 60_000L && liveOffset > 25_000L
+    _playbackProgress.value =
+      PlaybackProgressState(
+        positionMs = pos,
+        durationMs = duration,
+        isSeekable = seekable,
+        liveOffsetMs = liveOffset,
+        isTimeshifted = isTimeshifted,
+        isLocalRecording = local,
+      )
+  }
+
   fun release() {
     try {
+      progressJob?.cancel()
       resolveJob?.cancel()
       reconnectJob?.cancel()
       exoPlayerInstance?.removeListener(playerListener)
