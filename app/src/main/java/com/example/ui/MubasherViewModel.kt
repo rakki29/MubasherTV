@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.App
 import com.example.BuildConfig
 import com.example.config.AppConstants
+import com.example.data.LogoCacheManager
 import com.example.data.PlaylistRepository
 import com.example.data.RecordingRepository
 import com.example.dvr.DvrAlarmScheduler
@@ -143,6 +144,11 @@ data class MubasherUiState(
   val isDebugLogVisible: Boolean = false,
   val isRefreshingPlaylist: Boolean = false,
   val isZoomFill: Boolean = false,
+  val saveLogosLocally: Boolean = false,
+  val logoCacheCount: Int = 0,
+  val logoCacheTotalChannels: Int = 0,
+  val logoCacheSizeBytes: Long = 0L,
+  val isCachingLogos: Boolean = false,
   val appUpdateState: AppUpdateState = AppUpdateState.Idle,
   val focusRequestTarget: OsdFocusTarget = OsdFocusTarget.NONE,
   val focusRequestId: Int = 0,
@@ -235,6 +241,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       }
       observePlayerState()
       observeRecorderState()
+      observeLogoCacheState()
       initializeOfflineFirstAndStart()
       startDvrScheduler()
       startEpgClockTicker()
@@ -387,6 +394,26 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         }
       } catch (t: Throwable) {
         AppLogger.logError("observeRecorderState", t)
+      }
+    }
+  }
+
+  private fun observeLogoCacheState() {
+    viewModelScope.launch {
+      try {
+        LogoCacheManager.statusFlow.collect { logoStatus ->
+          _uiState.update { st ->
+            st.copy(
+              saveLogosLocally = logoStatus.enabled,
+              logoCacheCount = logoStatus.cachedCount,
+              logoCacheTotalChannels = logoStatus.totalChannels,
+              logoCacheSizeBytes = logoStatus.totalBytes,
+              isCachingLogos = logoStatus.isDownloading,
+            )
+          }
+        }
+      } catch (t: Throwable) {
+        AppLogger.logError("observeLogoCacheState", t)
       }
     }
   }
@@ -620,6 +647,18 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         delay(650L)
         refreshPlaylist(silent = true)
 
+        viewModelScope.launch(Dispatchers.IO) {
+          val channels = _uiState.value.channels
+          LogoCacheManager.refreshStats(appContext, channels)
+          if (LogoCacheManager.enabledFlow.value) {
+            LogoCacheManager.syncChannelLogos(
+              context = appContext,
+              channels = channels,
+              httpClient = App.sharedClient(appContext),
+            )
+          }
+        }
+
         delay(3500L)
         checkForUpdates(silent = true)
       } catch (t: Throwable) {
@@ -715,6 +754,17 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               playerManager.playChannel(newChannel)
             }
             if (!silent) showSafeToast(strings.toastPlaylistUpdated)
+
+            viewModelScope.launch(Dispatchers.IO) {
+              LogoCacheManager.refreshStats(appContext, remote.channels)
+              if (LogoCacheManager.enabledFlow.value) {
+                LogoCacheManager.syncChannelLogos(
+                  context = appContext,
+                  channels = remote.channels,
+                  httpClient = App.sharedClient(appContext),
+                )
+              }
+            }
 
             val epg = repository.fetchEpg(remote.epgUrl)
             if (epg.isNotEmpty()) {
@@ -879,6 +929,56 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     repository.saveRemotePreferences(updated)
     UiSoundEffects.setEnabled(enabled)
     _uiState.update { it.copy(remotePreferences = updated) }
+  }
+
+  // --- On-device Channel Logos Storage ---
+
+  fun setSaveLogosLocally(enabled: Boolean) {
+    LogoCacheManager.setEnabled(appContext, enabled)
+    viewModelScope.launch(Dispatchers.IO) {
+      val channels = _uiState.value.channels
+      if (enabled) {
+        val newlySaved =
+          LogoCacheManager.syncChannelLogos(
+            context = appContext,
+            channels = channels,
+            httpClient = App.sharedClient(appContext),
+          )
+        val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+        val totalCached = LogoCacheManager.statusFlow.value.cachedCount
+        if (newlySaved > 0 || totalCached > 0) {
+          showSafeToast(strings.toastLogosCached(totalCached))
+        }
+      } else {
+        LogoCacheManager.refreshStats(appContext, channels)
+      }
+    }
+  }
+
+  fun cacheAllChannelLogosNow() {
+    if (_uiState.value.isCachingLogos) return
+    if (!LogoCacheManager.enabledFlow.value) {
+      LogoCacheManager.setEnabled(appContext, true)
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      val channels = _uiState.value.channels
+      LogoCacheManager.syncChannelLogos(
+        context = appContext,
+        channels = channels,
+        httpClient = App.sharedClient(appContext),
+        forceRedownload = true,
+      )
+      val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+      showSafeToast(strings.toastLogosCached(LogoCacheManager.statusFlow.value.cachedCount))
+    }
+  }
+
+  fun clearCachedChannelLogos() {
+    viewModelScope.launch(Dispatchers.IO) {
+      LogoCacheManager.clearLocalLogos(appContext, _uiState.value.channels)
+      val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+      showSafeToast(strings.toastLogosCleared)
+    }
   }
 
   // --- Network Settings (DoH & Cloudflare HLS Proxy) ---

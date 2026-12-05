@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.config.AppConstants
+import com.example.data.LogoCacheManager
 import com.example.data.MoroccanEpgProvider
 import com.example.data.PlaylistRepository
 import com.example.data.RecordingRepository
@@ -49,6 +50,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class ExampleUnitTest {
   @Test
@@ -1387,10 +1389,10 @@ class ExampleUnitTest {
 
   @Test
   fun epgTimeFormatterRespectsGmtAndMoroccoTimeZones() {
-    // 2026-01-15 12:30:00 UTC -> Morocco (UTC+1 in Jan) is 13:30
+    // 2026-01-15 12:30:00 UTC -> Morocco returned to GMT (UTC+0), so both match 12:30
     val janUtcMillis = 1768480200000L
     assertEquals("12:30", EpgTimeFormatter.formatTime(janUtcMillis, EpgTimeZoneMode.GMT))
-    assertEquals("13:30", EpgTimeFormatter.formatTime(janUtcMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("12:30", EpgTimeFormatter.formatTime(janUtcMillis, EpgTimeZoneMode.MOROCCO))
     assertEquals("2026-01-15 12:30", EpgTimeFormatter.formatDateTime(janUtcMillis, EpgTimeZoneMode.GMT))
   }
 
@@ -1661,7 +1663,7 @@ class ExampleUnitTest {
 
   @Test
   fun dvrAlarmSchedulerComputesScheduledAndDailyTriggersAndSkipsTriggeredDays() {
-    val now = 1768480200000L // 2026-01-15 12:30 UTC (13:30 Morocco)
+    val now = 1768480200000L // 2026-01-15 12:30 UTC/GMT (Morocco GMT)
     val oneShot =
       ScheduledRecording(
         id = "sched_1",
@@ -1679,12 +1681,12 @@ class ExampleUnitTest {
         channelNameAr = "2M",
         channelNameEn = "2M",
         programTitleQuery = "2M Info",
-        startTimeHhMm = "14:00",
+        startTimeHhMm = "13:00",
         durationMinutes = 45,
         enabled = true,
       )
 
-    // 14:00 Morocco is only 30 min after 13:30 -> daily triggers before 1h oneShot
+    // 13:00 Morocco (GMT) is 30 min after 12:30 -> daily triggers before 1h oneShot
     val first =
       DvrAlarmScheduler.computeNextTrigger(
         scheduled = listOf(oneShot),
@@ -1869,5 +1871,140 @@ class ExampleUnitTest {
     val custom = RemotePreferences(osdTimeoutSeconds = 0, showPlayerTopIcons = false)
     assertEquals(0, custom.osdTimeoutSeconds)
     assertFalse(custom.showPlayerTopIcons)
+  }
+
+  @Test
+  fun teleramaAndSnrtProgramParsersHandleFranceToGmtConversionAndCards() {
+    // 2026-01-15 19:30:00 UTC (in Jan, Paris CET = UTC+1 so 20h30 Paris == 19:30 GMT)
+    val jan1930Utc = 1768505400000L
+    val teleramaHtml =
+      """
+      <section>
+        <div class="program-card">
+          <span class="time">19h45</span>
+          <h3 class="program-title">Journal en arabe</h3>
+          <span class="genre">Information</span>
+          <p>Les dernières actualités nationales et internationales sur 2M.</p>
+          <span>45 min</span>
+        </div>
+        <div class="program-card">
+          <span class="time">20h30</span>
+          <h3 class="program-title">Journal en français</h3>
+          <span class="genre">Information</span>
+          <p>Édition du soir en direct de Casablanca.</p>
+        </div>
+        <div class="program-card">
+          <span class="time">21h15</span>
+          <h3 class="program-title">Rachid Show</h3>
+          <span class="genre">Divertissement</span>
+          <p>Talk show culturel et artistique avec invités.</p>
+        </div>
+      </section>
+      """.trimIndent()
+
+    val parsed2m = MoroccanEpgProvider.parseTeleramaProgramScheduleHtml(teleramaHtml, "2M.ma", jan1930Utc)
+    assertNotNull(parsed2m)
+    assertEquals("Journal en français", parsed2m?.current?.title)
+    assertEquals("Rachid Show", parsed2m?.next?.title)
+    // 20h30 Europe/Paris (CET = UTC+1) -> 19:30 GMT
+    assertEquals("19:30", EpgTimeFormatter.formatTime(parsed2m?.current?.startMillis ?: 0L, EpgTimeZoneMode.MOROCCO))
+    assertEquals("20:15", EpgTimeFormatter.formatTime(parsed2m?.next?.startMillis ?: 0L, EpgTimeZoneMode.MOROCCO))
+
+    val snrtCardHtml =
+      """
+      <div class="views-row">
+        <span class="heure">19:00</span>
+        <h3 class="title">Journal Régional</h3>
+        <span class="category">Info</span>
+        <div class="description">Edition dédiée aux régions du Royaume.</div>
+      </div>
+      <div class="views-row">
+        <span class="heure">20:30</span>
+        <h3 class="title">Al Aoula 20h30</h3>
+        <span class="category">Journal</span>
+        <div class="description">Le grand journal télévisé sur Al Aoula.</div>
+      </div>
+      """.trimIndent()
+
+    val parsedSnrt = MoroccanEpgProvider.parseSnrtProgramScheduleHtml(snrtCardHtml, "AlAoula.ma", jan1930Utc)
+    assertNotNull(parsedSnrt)
+    assertEquals("Journal Régional", parsedSnrt?.current?.title)
+    assertEquals("Al Aoula 20h30", parsedSnrt?.next?.title)
+    assertEquals("Edition dédiée aux régions du Royaume.", parsedSnrt?.current?.description)
+  }
+
+  @Test
+  fun appUpdateCheckerAtomAndExpandedAssetsFallbackWorkWithoutApi() {
+    val atomWithRelease =
+      """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <title>Release notes from MubasherTV</title>
+        <entry>
+          <id>tag:github.com,2008:Repository/999/v1.6</id>
+          <link rel="alternate" type="text/html" href="https://github.com/rakki29/MubasherTV/releases/tag/v1.6"/>
+          <title>Mubasher TV v1.6</title>
+          <content type="html">&lt;p&gt;SNRT EPG and Logo cache.&lt;/p&gt;</content>
+        </entry>
+      </feed>
+      """.trimIndent()
+
+    val parsedPair = AppUpdateChecker.parseReleasesAtomXml(atomWithRelease, currentVersion = "1.5")
+    assertNotNull(parsedPair)
+    val (info, tag) = parsedPair!!
+    assertEquals("v1.6", tag)
+    assertEquals("1.6", info.latestVersion)
+    assertTrue(info.hasUpdate)
+    assertFalse(info.isDirectApk)
+    assertEquals("SNRT EPG and Logo cache.", info.releaseNotes)
+
+    val expandedAssetsHtml =
+      """
+      <div class="Box">
+        <a href="/rakki29/MubasherTV/releases/download/v1.6/MubasherTV-v1.6.apk" rel="nofollow">
+          <span>MubasherTV-v1.6.apk</span>
+        </a>
+      </div>
+      """.trimIndent()
+    assertEquals(
+      "https://github.com/rakki29/MubasherTV/releases/download/v1.6/MubasherTV-v1.6.apk",
+      AppUpdateChecker.extractApkUrlFromExpandedAssetsHtml(expandedAssetsHtml),
+    )
+
+    val emptyAtom =
+      """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <title>Release notes from MubasherTV</title>
+      </feed>
+      """.trimIndent()
+    val emptyPair = AppUpdateChecker.parseReleasesAtomXml(emptyAtom, currentVersion = "1.5")
+    assertNotNull(emptyPair)
+    assertTrue(emptyPair!!.first.noReleasesPublished)
+    assertFalse(emptyPair.first.hasUpdate)
+  }
+
+  @Test
+  fun logoCacheManagerGeneratesStableLocalFilesAndValidatesRasterImages() {
+    val url = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/TF1_2013.png/320px-TF1_2013.png"
+    val f1 = LogoCacheManager.localFileForUrl(File("/tmp/test_files"), url)
+    val f2 = LogoCacheManager.localFileForUrl(File("/tmp/test_files"), url)
+    assertEquals(f1.absolutePath, f2.absolutePath)
+    assertTrue(f1.name.endsWith(".png"))
+
+    val fakePng = ByteArray(128)
+    fakePng[0] = 0x89.toByte()
+    fakePng[1] = 0x50.toByte()
+    fakePng[2] = 0x4E.toByte()
+    fakePng[3] = 0x47.toByte()
+    assertTrue(LogoCacheManager.isValidRasterImageBytes(fakePng, "image/png"))
+
+    val fakeSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"></svg>".toByteArray()
+    assertFalse(LogoCacheManager.isValidRasterImageBytes(fakeSvg, "image/svg+xml"))
+    assertFalse(LogoCacheManager.isValidRasterImageBytes("<html><body>403</body></html>".repeat(4).toByteArray(), "text/html"))
+
+    assertEquals("0 KB", LogoCacheManager.formatStorageSize(0L))
+    assertEquals("512 KB", LogoCacheManager.formatStorageSize(512L * 1024L))
+    assertEquals("2.0 MB", LogoCacheManager.formatStorageSize(2L * 1024L * 1024L))
   }
 }

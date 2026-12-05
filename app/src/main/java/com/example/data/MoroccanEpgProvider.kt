@@ -21,6 +21,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object MoroccanEpgProvider {
+  private val MOROCCO_WALL_TIMEZONE: TimeZone
+    get() = TimeZone.getTimeZone("GMT")
+
+  private val FRANCE_PARIS_TIMEZONE: TimeZone
+    get() = TimeZone.getTimeZone("Europe/Paris")
+
+  private val SNRT_PROGRAMMES_SLUG_BY_EPG_ID =
+    mapOf(
+      "AlAoula.ma" to "alaoula",
+      "AlMaghribia.ma" to "almaghribia",
+      "Arryadia.ma" to "arryadia",
+      "Athaqafia.ma" to "arrabia",
+      "Assadissa.ma" to "assadissa",
+      "TamazightTV.ma" to "tamazight",
+      "AlAoulaLaayoune.ma" to "laayoune",
+    )
+
   private val SNRT_NODE_BY_EPG_ID =
     mapOf(
       "AlAoula.ma" to "1208",
@@ -32,8 +49,9 @@ object MoroccanEpgProvider {
       "TamazightTV.ma" to "4075",
     )
 
+  const val TELERAMA_2M_URL = "https://television.telerama.fr/chaine/2m-maroc"
   private const val EPG_PW_2M_URL = "https://epg.pw/api/epg.json?channel_id=445700"
-  private const val CACHE_FILE_NAME = "cached_moroccan_epg.json"
+  private const val CACHE_FILE_NAME = "cached_moroccan_epg_v2.json"
   private const val CACHE_TTL_MILLIS = 2L * 60L * 60L * 1000L
 
   private data class MoroccanSlot(
@@ -48,6 +66,14 @@ object MoroccanEpgProvider {
     val descAr: String,
     val descFr: String,
     val descEn: String,
+  )
+
+  private data class ParsedScheduleEntry(
+    val minutesOfDay: Int,
+    val title: String,
+    val description: String = "",
+    val category: String = "",
+    val durationMinutes: Int = 0,
   )
 
   fun loadCachedMoroccanEpg(
@@ -88,28 +114,81 @@ object MoroccanEpgProvider {
       try {
         coroutineScope {
           val snrtJobs =
-            SNRT_NODE_BY_EPG_ID.map { (epgId, nodeId) ->
+            SNRT_PROGRAMMES_SLUG_BY_EPG_ID.keys.map { epgId ->
               epgId to
                 async {
-                  runCatching {
-                    val req =
-                      Request.Builder()
-                        .url("https://www.snrt.ma/ar/node/$nodeId")
-                        .header("User-Agent", AppConstants.STREAM_USER_AGENT)
-                        .header("Accept-Language", "ar,fr;q=0.9,en;q=0.8")
-                        .build()
-                    httpClient.newCall(req).execute().use { resp ->
-                      if (!resp.isSuccessful) return@runCatching null
-                      val html = resp.body?.string().orEmpty()
-                      if (html.isBlank()) return@runCatching null
-                      parseSnrtProgramScheduleHtml(html, epgId, nowMillis)
+                  val slug = SNRT_PROGRAMMES_SLUG_BY_EPG_ID[epgId]
+                  val nodeId = SNRT_NODE_BY_EPG_ID[epgId]
+                  val candidateUrls =
+                    buildList {
+                      if (slug != null) {
+                        if (language == AppLanguage.ARABIC) {
+                          add("https://www.snrt.ma/ar/programmes/$slug")
+                          add("https://www.snrt.ma/fr/programmes/$slug")
+                        } else {
+                          add("https://www.snrt.ma/fr/programmes/$slug")
+                          add("https://www.snrt.ma/ar/programmes/$slug")
+                        }
+                      }
+                      if (nodeId != null) {
+                        add("https://www.snrt.ma/ar/node/$nodeId")
+                      }
                     }
-                  }.getOrNull()
+
+                  for (url in candidateUrls) {
+                    val parsed =
+                      runCatching {
+                        val req =
+                          Request.Builder()
+                            .url(url)
+                            .header("User-Agent", AppConstants.STREAM_USER_AGENT)
+                            .header(
+                              "Accept",
+                              "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                            )
+                            .header("Accept-Language", "fr-FR,fr;q=0.9,ar;q=0.8,en;q=0.7")
+                            .build()
+                        httpClient.newCall(req).execute().use { resp ->
+                          if (!resp.isSuccessful) return@runCatching null
+                          val html = resp.body?.string().orEmpty()
+                          if (html.isBlank()) return@runCatching null
+                          parseSnrtProgramScheduleHtml(html, epgId, nowMillis)
+                        }
+                      }.getOrNull()
+                    if (parsed != null && parsed.upcoming.size >= 2) {
+                      return@async parsed
+                    }
+                  }
+                  null
                 }
             }
 
           val twoMJob =
             async {
+              val telerama =
+                runCatching {
+                  val req =
+                    Request.Builder()
+                      .url(TELERAMA_2M_URL)
+                      .header("User-Agent", AppConstants.STREAM_USER_AGENT)
+                      .header(
+                        "Accept",
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                      )
+                      .header("Accept-Language", "fr-FR,fr;q=0.9,en;q=0.7")
+                      .header("Referer", "https://television.telerama.fr/")
+                      .build()
+                  httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val html = resp.body?.string().orEmpty()
+                    if (html.isBlank()) return@runCatching null
+                    parseTeleramaProgramScheduleHtml(html, "2M.ma", nowMillis)
+                  }
+                }.getOrNull()
+              if (telerama != null && telerama.upcoming.size >= 2) {
+                return@async telerama
+              }
+
               runCatching {
                 val req =
                   Request.Builder()
@@ -150,8 +229,14 @@ object MoroccanEpgProvider {
     nowMillis: Long = System.currentTimeMillis(),
   ): ChannelEpg? {
     if (html.isBlank()) return null
-    val moroccoTz = TimeZone.getTimeZone("Africa/Casablanca")
-    val dayCal = Calendar.getInstance(moroccoTz).apply {
+
+    // 0. Check embedded JSON-LD BroadcastEvent entries first if present
+    val jsonLdPrograms = extractJsonLdPrograms(html, epgId, "SNRT Maroc", nowMillis)
+    if (jsonLdPrograms.size >= 2) {
+      return ChannelEpg(upcoming = jsonLdPrograms.sortedBy { it.startMillis }).atTime(nowMillis)
+    }
+
+    val dayCal = Calendar.getInstance(MOROCCO_WALL_TIMEZONE).apply {
       timeInMillis = nowMillis
       set(Calendar.HOUR_OF_DAY, 0)
       set(Calendar.MINUTE, 0)
@@ -164,22 +249,54 @@ object MoroccanEpgProvider {
         .replace(Regex("<script[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), " ")
         .replace(Regex("<style[^>]*>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
 
-    val entries = mutableListOf<Triple<Int, String, String>>()
-    // Pattern 1: structured SNRT schedule items containing time + title tags
-    val blockRegex =
+    val entries = mutableListOf<ParsedScheduleEntry>()
+
+    // Pattern 1: structured SNRT Drupal Views / schedule cards containing time + title (+ optional category & description)
+    val cardStartRegex =
       Regex(
-        """(?is)(?:heure|time|date)[^>]*>\s*([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)\s*</[^>]+>[\s\S]{0,400}?(?:titre|title|program)[^>]*>([\s\S]{2,140}?)</[^>]+>""",
+        """(?is)<(?:div|li|article|tr)[^>]*(?:views-row|programme|program|emission|grille|schedule-item|item)[^>]*>""",
       )
-    blockRegex.findAll(cleaned).forEach { m ->
-      val hh = m.groupValues[1].toIntOrNull() ?: return@forEach
-      val mm = m.groupValues[2].toIntOrNull() ?: return@forEach
-      val title = decodeHtmlText(m.groupValues[3])
-      if (title.length in 2..120 && !looksLikeUiNoise(title)) {
-        entries.add(Triple(hh * 60 + mm, title, ""))
+    val timeRegex = Regex("""(?<!\d)([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)(?!\d)""")
+    val cardTitleRegex =
+      Regex("""(?is)<(?:h[1-5]|a|strong|span|div)[^>]*(?:title|titre|program|emission|name)[^>]*>([\s\S]{2,160}?)</(?:h[1-5]|a|strong|span|div)>""")
+    val headingFallbackRegex = Regex("""(?is)<(?:h[1-5]|strong)[^>]*>([\s\S]{2,140}?)</(?:h[1-5]|strong)>""")
+    val descRegex =
+      Regex("""(?is)<(?:p|div|span)[^>]*(?:desc|resume|summary|body|synopsis|content|field--name-body)[^>]*>([\s\S]{4,400}?)</(?:p|div|span)>""")
+    val catRegex =
+      Regex("""(?is)<(?:span|div)[^>]*(?:cat|genre|type|theme|tag)[^>]*>([\s\S]{2,60}?)</(?:span|div)>""")
+
+    extractCardBlocks(cleaned, cardStartRegex).forEach { block ->
+      val tm = timeRegex.find(block) ?: return@forEach
+      val hh = tm.groupValues[1].toIntOrNull() ?: return@forEach
+      val mm = tm.groupValues[2].toIntOrNull() ?: return@forEach
+      val rawTitle =
+        cardTitleRegex.find(block)?.groupValues?.getOrNull(1)
+          ?: headingFallbackRegex.find(block)?.groupValues?.getOrNull(1)
+          ?: return@forEach
+      val title = decodeHtmlText(rawTitle)
+      if (title.length !in 2..140 || looksLikeUiNoise(title) || timeRegex.matches(title)) return@forEach
+      val desc = decodeHtmlText(descRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+      val cat = decodeHtmlText(catRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+      entries.add(ParsedScheduleEntry(hh * 60 + mm, title, desc, cat))
+    }
+
+    // Pattern 2: inline time + title pairs
+    if (entries.size < 3) {
+      val blockRegex =
+        Regex(
+          """(?is)(?:heure|time|date)[^>]*>\s*([01]?\d|2[0-3])\s*[:hH]\s*([0-5]\d)\s*</[^>]+>[\s\S]{0,400}?(?:titre|title|program|nom)[^>]*>([\s\S]{2,140}?)</[^>]+>""",
+        )
+      blockRegex.findAll(cleaned).forEach { m ->
+        val hh = m.groupValues[1].toIntOrNull() ?: return@forEach
+        val mm = m.groupValues[2].toIntOrNull() ?: return@forEach
+        val title = decodeHtmlText(m.groupValues[3])
+        if (title.length in 2..140 && !looksLikeUiNoise(title)) {
+          entries.add(ParsedScheduleEntry(hh * 60 + mm, title))
+        }
       }
     }
 
-    // Pattern 2: plain stripped line pairs like "12:45 النشرة الإخبارية" or "20:30" followed by title line
+    // Pattern 3: plain stripped line pairs like "12:45 النشرة الإخبارية" or "12h45" followed by title & synopsis
     if (entries.size < 3) {
       val plainLines =
         cleaned
@@ -206,52 +323,327 @@ object MoroccanEpgProvider {
               if (nextLine.length > 10 && !looksLikeUiNoise(nextLine)) desc = nextLine
             }
           }
-          if (hh != null && mm != null && title.length in 2..120 && !looksLikeUiNoise(title)) {
-            entries.add(Triple(hh * 60 + mm, title, desc))
+          if (hh != null && mm != null && title.length in 2..140 && !looksLikeUiNoise(title)) {
+            entries.add(ParsedScheduleEntry(hh * 60 + mm, title, desc))
           }
         }
         i += 1
       }
     }
 
-    if (entries.size < 2) return null
+    val programs = buildChronologicalPrograms(entries, dayCal.timeInMillis, epgId, "SNRT Maroc", nowMillis)
+    if (programs.size < 2) return null
+    return ChannelEpg(upcoming = programs).atTime(nowMillis)
+  }
 
-    // Convert into chronologically increasing timeline starting today (roll over after midnight)
-    val sortedUnique = mutableListOf<Triple<Long, String, String>>()
+  internal fun parseTeleramaProgramScheduleHtml(
+    html: String,
+    epgId: String = "2M.ma",
+    nowMillis: Long = System.currentTimeMillis(),
+  ): ChannelEpg? {
+    if (html.isBlank()) return null
+
+    // 1. JSON-LD BroadcastEvent / TVEpisode or embedded ISO timestamp JSON inside Télérama page
+    val jsonLdPrograms = extractJsonLdPrograms(html, epgId, "2M Maroc", nowMillis)
+    if (jsonLdPrograms.size >= 2) {
+      return ChannelEpg(upcoming = jsonLdPrograms.sortedBy { it.startMillis }).atTime(nowMillis)
+    }
+
+    val isoPrograms = extractEmbeddedIsoJsonPrograms(html, epgId, "2M Maroc", nowMillis)
+    if (isoPrograms.size >= 2) {
+      return ChannelEpg(upcoming = isoPrograms.sortedBy { it.startMillis }).atTime(nowMillis)
+    }
+
+    // 2. HTML program cards / <time> blocks on television.telerama.fr/chaine/2m-maroc (French CET/CEST -> UTC)
+    val parisDayCal = Calendar.getInstance(FRANCE_PARIS_TIMEZONE).apply {
+      timeInMillis = nowMillis
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+
+    val cleaned =
+      html
+        .replace(Regex("<script[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("<style[^>]*>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
+
+    val entries = mutableListOf<ParsedScheduleEntry>()
+    val frTimeRegex = Regex("""(?<!\d)([01]?\d|2[0-3])\s*[hH:]\s*([0-5]\d)(?!\d)""")
+    val durationRegex = Regex("""(?i)(?:(\d)\s*h\s*(\d{1,2})|(\d{1,3})\s*(?:mn|min))\b""")
+
+    val cardStartRegex =
+      Regex(
+        """(?is)<(?:article|li|div)[^>]*(?:program|emission|grid|schedule|card|broadcast|timeline|cell)[^>]*>""",
+      )
+    val titleRegex =
+      Regex("""(?is)<(?:h[1-5]|a|strong|span|div)[^>]*(?:title|titre|name|heading)[^>]*>([\s\S]{2,160}?)</(?:h[1-5]|a|strong|span|div)>""")
+    val headingRegex = Regex("""(?is)<(?:h[1-5]|a)[^>]*>([\s\S]{2,150}?)</(?:h[1-5]|a)>""")
+    val genreRegex =
+      Regex("""(?is)<(?:span|div|p)[^>]*(?:genre|category|type|theme|tag|subtitle)[^>]*>([\s\S]{2,60}?)</(?:span|div|p)>""")
+    val descRegex =
+      Regex("""(?is)<p[^>]*>([\s\S]{12,420}?)</p>""")
+
+    extractCardBlocks(cleaned, cardStartRegex).forEach { block ->
+      val tm = frTimeRegex.find(block) ?: return@forEach
+      val hh = tm.groupValues[1].toIntOrNull() ?: return@forEach
+      val mm = tm.groupValues[2].toIntOrNull() ?: return@forEach
+      val rawTitle =
+        titleRegex.find(block)?.groupValues?.getOrNull(1)
+          ?: headingRegex.find(block)?.groupValues?.getOrNull(1)
+          ?: return@forEach
+      val title = decodeHtmlText(rawTitle)
+      if (title.length !in 2..140 || looksLikeUiNoise(title) || frTimeRegex.matches(title)) return@forEach
+
+      val genre = decodeHtmlText(genreRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+      val desc = decodeHtmlText(descRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+        .let { if (it.equals(title, ignoreCase = true) || it.equals(genre, ignoreCase = true)) "" else it }
+      val durMatch = durationRegex.find(block)
+      val durationMins =
+        if (durMatch != null) {
+          val hPart = durMatch.groupValues[1].toIntOrNull()
+          val mPart = durMatch.groupValues[2].toIntOrNull()
+          val plainM = durMatch.groupValues[3].toIntOrNull()
+          if (hPart != null) hPart * 60 + (mPart ?: 0) else (plainM ?: 0)
+        } else {
+          0
+        }
+      entries.add(
+        ParsedScheduleEntry(
+          minutesOfDay = hh * 60 + mm,
+          title = title,
+          description = desc,
+          category = genre.ifBlank { "2M Maroc" },
+          durationMinutes = durationMins,
+        )
+      )
+    }
+
+    // 3. Plain line-pair fallback for French "20h15 - Le JT" or "20h15\nLe JT\nJournal télévisé"
+    if (entries.size < 3) {
+      val plainLines =
+        cleaned
+          .replace(Regex("(?i)<br\\s*/?>|</p>|</div>|</li>|</tr>|</h[1-6]>"), "\n")
+          .replace(Regex("<[^>]+>"), " ")
+          .lineSequence()
+          .map { decodeHtmlText(it) }
+          .filter { it.isNotBlank() }
+          .toList()
+
+      val lineTimeRegex = Regex("""^([01]?\d|2[0-3])\s*[hH:]\s*([0-5]\d)(?:\s*[-–|]?\s*(.*))?$""")
+      var i = 0
+      while (i < plainLines.size) {
+        val m = lineTimeRegex.find(plainLines[i])
+        if (m != null) {
+          val hh = m.groupValues[1].toIntOrNull()
+          val mm = m.groupValues[2].toIntOrNull()
+          var title = m.groupValues[3].trim()
+          var cat = "2M Maroc"
+          var desc = ""
+          if (title.isEmpty() && i + 1 < plainLines.size && !lineTimeRegex.containsMatchIn(plainLines[i + 1])) {
+            title = plainLines[i + 1]
+            if (i + 2 < plainLines.size && !lineTimeRegex.containsMatchIn(plainLines[i + 2])) {
+              val line2 = plainLines[i + 2]
+              if (!looksLikeUiNoise(line2)) {
+                if (line2.length <= 28 && !line2.contains(".")) {
+                  cat = line2
+                  if (i + 3 < plainLines.size && !lineTimeRegex.containsMatchIn(plainLines[i + 3])) {
+                    val line3 = plainLines[i + 3]
+                    if (line3.length > 10 && !looksLikeUiNoise(line3)) desc = line3
+                  }
+                } else if (line2.length > 10) {
+                  desc = line2
+                }
+              }
+            }
+          }
+          if (hh != null && mm != null && title.length in 2..140 && !looksLikeUiNoise(title)) {
+            entries.add(ParsedScheduleEntry(hh * 60 + mm, title, desc, cat))
+          }
+        }
+        i += 1
+      }
+    }
+
+    val programs = buildChronologicalPrograms(entries, parisDayCal.timeInMillis, epgId, "2M Maroc", nowMillis)
+    if (programs.size < 2) return null
+    return ChannelEpg(upcoming = programs).atTime(nowMillis)
+  }
+
+  private fun extractCardBlocks(
+    html: String,
+    cardStartRegex: Regex,
+  ): List<String> {
+    val starts = cardStartRegex.findAll(html).toList()
+    if (starts.isEmpty()) return emptyList()
+    return starts.mapIndexedNotNull { idx, match ->
+      val contentStart = match.range.last + 1
+      val nextStart = starts.getOrNull(idx + 1)?.range?.first ?: html.length
+      val contentEnd = minOf(nextStart, contentStart + 1800)
+      if (contentEnd - contentStart < 15) null else html.substring(contentStart, contentEnd)
+    }
+  }
+
+  private fun buildChronologicalPrograms(
+    entries: List<ParsedScheduleEntry>,
+    dayMidnightMillis: Long,
+    epgId: String,
+    defaultCategory: String,
+    nowMillis: Long,
+  ): List<EpgProgram> {
+    if (entries.size < 2) return emptyList()
+    val sortedUnique = mutableListOf<Pair<Long, ParsedScheduleEntry>>()
     var lastAbsMin = -1
     var dayOffset = 0
-    for ((minOfDay, title, desc) in entries) {
+    for (entry in entries) {
+      val minOfDay = entry.minutesOfDay
       if (lastAbsMin >= 0 && minOfDay < (lastAbsMin % 1440) - 60) {
         dayOffset += 1
       }
       val absMin = dayOffset * 1440 + minOfDay
       if (absMin == lastAbsMin) continue
       lastAbsMin = absMin
-      val startMillis = dayCal.timeInMillis + absMin * 60_000L
-      sortedUnique.add(Triple(startMillis, title, desc))
+      val startMillis = dayMidnightMillis + absMin * 60_000L
+      sortedUnique.add(startMillis to entry)
+    }
+    if (sortedUnique.size < 2) return emptyList()
+
+    val retentionFloor = nowMillis - 12L * 3_600_000L
+    return sortedUnique.mapIndexedNotNull { idx, (startMs, entry) ->
+      val nextStartMs = sortedUnique.getOrNull(idx + 1)?.first
+      val endMs =
+        when {
+          entry.durationMinutes in 5..360 -> {
+            val durEnd = startMs + entry.durationMinutes * 60_000L
+            if (nextStartMs != null && nextStartMs > startMs) minOf(durEnd, nextStartMs) else durEnd
+          }
+          nextStartMs != null -> nextStartMs.coerceAtLeast(startMs + 5 * 60_000L)
+          else -> startMs + 60 * 60_000L
+        }
+      if (endMs < retentionFloor) return@mapIndexedNotNull null
+      EpgProgram(
+        channelId = epgId,
+        title = entry.title,
+        description = entry.description.ifBlank { entry.title },
+        startMillis = startMs,
+        endMillis = endMs,
+        category = entry.category.ifBlank { defaultCategory },
+      )
+    }
+  }
+
+  private fun extractJsonLdPrograms(
+    html: String,
+    epgId: String,
+    defaultCategory: String,
+    nowMillis: Long,
+  ): List<EpgProgram> {
+    val ldRegex =
+      Regex("""(?is)<script[^>]*type=["']application/ld\+json["'][^>]*>([\s\S]*?)</script>""")
+    val out = mutableListOf<EpgProgram>()
+    val retentionFloor = nowMillis - 12L * 3_600_000L
+
+    fun collectFromNode(node: Any?) {
+      when (node) {
+        is JSONArray -> {
+          for (i in 0 until node.length()) collectFromNode(node.opt(i))
+        }
+        is JSONObject -> {
+          val startRaw = node.optString("startDate", "").trim()
+          val endRaw = node.optString("endDate", "").trim()
+          val title =
+            (node.optJSONObject("workPresented")?.optString("name")
+              ?: node.optString("name", ""))
+              .trim()
+          if (startRaw.isNotEmpty() && title.isNotEmpty()) {
+            val startMs = parseFlexibleTimestamp(startRaw, 0L)
+            val parsedEnd = if (endRaw.isNotEmpty()) parseFlexibleTimestamp(endRaw, 0L) else 0L
+            val endMs = if (parsedEnd > startMs) parsedEnd else startMs + 45 * 60_000L
+            if (startMs > 0L && endMs >= retentionFloor) {
+              val desc =
+                (node.optJSONObject("workPresented")?.optString("description")
+                  ?: node.optString("description", ""))
+                  .trim()
+              val genre =
+                (node.optJSONObject("workPresented")?.optString("genre")
+                  ?: node.optString("genre", ""))
+                  .trim()
+              out.add(
+                EpgProgram(
+                  channelId = epgId,
+                  title = decodeHtmlText(title),
+                  description = decodeHtmlText(desc.ifBlank { title }),
+                  startMillis = startMs,
+                  endMillis = endMs,
+                  category = decodeHtmlText(genre.ifBlank { defaultCategory }),
+                )
+              )
+            }
+          }
+          val keys = node.keys()
+          while (keys.hasNext()) {
+            val k = keys.next()
+            val child = node.opt(k)
+            if (child is JSONArray || child is JSONObject) collectFromNode(child)
+          }
+        }
+      }
     }
 
-    if (sortedUnique.size < 2) return null
+    ldRegex.findAll(html).forEach { m ->
+      val jsonText = m.groupValues[1].trim()
+      runCatching {
+        if (jsonText.startsWith("[")) collectFromNode(JSONArray(jsonText))
+        else if (jsonText.startsWith("{")) collectFromNode(JSONObject(jsonText))
+      }
+    }
+    return out.distinctBy { it.startMillis to it.title }
+  }
 
-    val programs =
-      sortedUnique.mapIndexed { idx, (startMs, title, desc) ->
-        val endMs =
-          if (idx + 1 < sortedUnique.size) {
-            sortedUnique[idx + 1].first.coerceAtLeast(startMs + 5 * 60_000L)
-          } else {
-            startMs + 60 * 60_000L
-          }
+  private fun extractEmbeddedIsoJsonPrograms(
+    html: String,
+    epgId: String,
+    defaultCategory: String,
+    nowMillis: Long,
+  ): List<EpgProgram> {
+    val retentionFloor = nowMillis - 12L * 3_600_000L
+    val objRegex =
+      Regex(
+        """\{[^{}]{0,600}"(?:title|name)"\s*:\s*"((?:\\.|[^"\\]){2,140})"[^{}]{0,600}"(?:startDate|start|start_date|horaire|beginning)"\s*:\s*"(\d{4}-\d{2}-\d{2}T[^"]+)"[^{}]{0,600}\}""",
+      )
+    val endRegex =
+      Regex(""""(?:endDate|end|end_date|stop)"\s*:\s*"(\d{4}-\d{2}-\d{2}T[^"]+)"""")
+    val descRegex =
+      Regex(""""(?:description|resume|summary|synopsis)"\s*:\s*"((?:\\.|[^"\\]){2,350})"""")
+    val out = mutableListOf<EpgProgram>()
+
+    objRegex.findAll(html).forEach { m ->
+      val rawBlock = m.value
+      val title = decodeHtmlText(m.groupValues[1].replace("\\\"", "\"").replace("\\/", "/"))
+      val startMs = parseFlexibleTimestamp(m.groupValues[2], 0L)
+      if (title.isBlank() || startMs <= 0L) return@forEach
+      val endStr = endRegex.find(rawBlock)?.groupValues?.getOrNull(1).orEmpty()
+      val parsedEnd = if (endStr.isNotEmpty()) parseFlexibleTimestamp(endStr, 0L) else 0L
+      val endMs = if (parsedEnd > startMs) parsedEnd else startMs + 45 * 60_000L
+      if (endMs < retentionFloor) return@forEach
+      val desc =
+        descRegex.find(rawBlock)?.groupValues?.getOrNull(1)
+          ?.replace("\\\"", "\"")
+          ?.replace("\\/", "/")
+          ?.let { decodeHtmlText(it) }
+          .orEmpty()
+      out.add(
         EpgProgram(
           channelId = epgId,
           title = title,
           description = desc.ifBlank { title },
           startMillis = startMs,
           endMillis = endMs,
-          category = "SNRT Maroc",
+          category = defaultCategory,
         )
-      }
-
-    return ChannelEpg(upcoming = programs).atTime(nowMillis)
+      )
+    }
+    return out.distinctBy { it.startMillis to it.title }
   }
 
   internal fun parseEpgPwJson(
@@ -407,8 +799,7 @@ object MoroccanEpgProvider {
     language: AppLanguage,
     nowMillis: Long = System.currentTimeMillis(),
   ): ChannelEpg {
-    val moroccoTz = TimeZone.getTimeZone("Africa/Casablanca")
-    val cal = Calendar.getInstance(moroccoTz).apply {
+    val cal = Calendar.getInstance(MOROCCO_WALL_TIMEZONE).apply {
       timeInMillis = nowMillis
       set(Calendar.HOUR_OF_DAY, 0)
       set(Calendar.MINUTE, 0)
@@ -421,7 +812,7 @@ object MoroccanEpgProvider {
     val epgKey = channel.epgId.ifBlank { channel.id }
 
     val programs = mutableListOf<EpgProgram>()
-    // Build yesterday + today + tomorrow morning entries aligned to real Morocco wall clock
+    // Build yesterday + today + tomorrow morning entries aligned to real Morocco GMT wall clock
     for (dayOffset in -1..1) {
       val baseMs = todayMidnightMs + dayOffset * dayMs
       for (i in slots.indices) {
@@ -494,7 +885,9 @@ object MoroccanEpgProvider {
     val formats =
       listOf(
         "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
         "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss",
         "yyyy-MM-dd HH:mm:ss Z",
         "yyyy-MM-dd HH:mm:ss",
         "yyyyMMddHHmmss Z",
@@ -502,8 +895,10 @@ object MoroccanEpgProvider {
     for (pattern in formats) {
       runCatching {
         val sdf = SimpleDateFormat(pattern, Locale.US)
-        if (!pattern.contains("Z") && !pattern.contains("X")) {
-          sdf.timeZone = TimeZone.getTimeZone("Africa/Casablanca")
+        if (pattern.endsWith("'Z'")) {
+          sdf.timeZone = TimeZone.getTimeZone("UTC")
+        } else if (!pattern.contains("Z") && !pattern.contains("X")) {
+          sdf.timeZone = MOROCCO_WALL_TIMEZONE
         }
         sdf.parse(clean)?.time?.let { return it }
       }
@@ -518,7 +913,15 @@ object MoroccanEpgProvider {
       .replace("&amp;", "&")
       .replace("&quot;", "\"")
       .replace("&#039;", "'")
+      .replace("&#39;", "'")
       .replace("&rsquo;", "'")
+      .replace("&lsquo;", "'")
+      .replace("&eacute;", "é")
+      .replace("&egrave;", "è")
+      .replace("&ecirc;", "ê")
+      .replace("&agrave;", "à")
+      .replace("&ccedil;", "ç")
+      .replace("&ocirc;", "ô")
       .replace(Regex("\\s+"), " ")
       .trim()
 
@@ -529,7 +932,10 @@ object MoroccanEpgProvider {
       low.contains("javascript") ||
       low == "direct" ||
       low == "live" ||
-      low == "مباشر"
+      low == "مباشر" ||
+      low == "toutes les chaînes" ||
+      low == "programme tv" ||
+      low.startsWith("voir la fiche")
   }
 
   private fun writeCacheJson(file: File, map: Map<String, ChannelEpg>) {

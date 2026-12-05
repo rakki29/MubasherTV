@@ -9,7 +9,7 @@ enum class EpgTimeZoneMode(
   val key: String,
   val zoneId: String,
 ) {
-  MOROCCO("morocco", "Africa/Casablanca"),
+  MOROCCO("morocco", "GMT"),
   GMT("gmt", "UTC");
 
   fun toTimeZone(): TimeZone = TimeZone.getTimeZone(zoneId)

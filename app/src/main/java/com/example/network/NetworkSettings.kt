@@ -228,6 +228,8 @@ object NetworkRuntimeConfig {
     listOf(
       "wikimedia.org",
       "wikipedia.org",
+      "snrt.ma",
+      "telerama.fr",
       "doh.dns.sb",
       "cloudflare-dns.com",
       "dns.google",

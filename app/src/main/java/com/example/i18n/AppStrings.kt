@@ -271,6 +271,16 @@ interface AppStrings {
   val epgWatchTimeshiftButton: String
   val epgTimeshiftBadge: String
   val updateNoReleasesPublished: String
+  val settingsLogoCacheTitle: String
+  val settingsLogoCacheDesc: String
+  val settingsLogoCacheToggleTitle: String
+  val settingsLogoCacheToggleDesc: String
+  val settingsLogoCacheDownloadNow: String
+  val settingsLogoCacheDownloading: String
+  val settingsLogoCacheClear: String
+  val settingsLogoCacheStatus: (Int, Int, String) -> String
+  val toastLogosCached: (Int) -> String
+  val toastLogosCleared: String
 }
 
 object AppStringsProvider {
@@ -567,6 +577,18 @@ private object EnglishStrings : AppStrings {
   override val epgWatchTimeshiftButton = "Play from Timeshift"
   override val epgTimeshiftBadge = "TIMESHIFT"
   override val updateNoReleasesPublished = "No APK release published on GitHub yet. Publish a v1.5+ release in rakki29/MubasherTV."
+  override val settingsLogoCacheTitle = "Local Channel Logos Cache"
+  override val settingsLogoCacheDesc = "Save channel logos permanently inside device storage so channel lists open faster and work offline."
+  override val settingsLogoCacheToggleTitle = "Keep channel logos on device"
+  override val settingsLogoCacheToggleDesc = "Automatically saves and loads channel logos from internal device storage."
+  override val settingsLogoCacheDownloadNow = "Download All Logos Now"
+  override val settingsLogoCacheDownloading = "Downloading logos…"
+  override val settingsLogoCacheClear = "Clear Saved Logos"
+  override val settingsLogoCacheStatus: (Int, Int, String) -> String = { cached, total, size ->
+    "$cached / $total logos saved on device ($size)"
+  }
+  override val toastLogosCached: (Int) -> String = { count -> "Saved $count channel logos on device" }
+  override val toastLogosCleared = "Saved channel logos cleared"
 }
 
 private object ArabicStrings : AppStrings {
@@ -851,6 +873,18 @@ private object ArabicStrings : AppStrings {
   override val epgWatchTimeshiftButton = "تشغيل من التايم شيفت"
   override val epgTimeshiftBadge = "تايم شيفت"
   override val updateNoReleasesPublished = "لا يوجد إصدار APK منشور على مستودع GitHub بعد. قم ببناء ونشر إصدار في المستودع أولاً."
+  override val settingsLogoCacheTitle = "حفظ لوغوهات القنوات على الجهاز"
+  override val settingsLogoCacheDesc = "الاحتفاظ بشعارات القنوات داخل ذاكرة الجهاز لتسريع فتح اللائحة وتخفيف التطبيق دون إعادة تحميلها في كل مرة."
+  override val settingsLogoCacheToggleTitle = "الاحتفاظ باللوغوهات داخل الجهاز"
+  override val settingsLogoCacheToggleDesc = "يحمّل الشعارات ويقرأها مباشرة من ذاكرة الجهاز بشكل دائم."
+  override val settingsLogoCacheDownloadNow = "تحميل جميع اللوغوهات الآن"
+  override val settingsLogoCacheDownloading = "جاري حفظ اللوغوهات…"
+  override val settingsLogoCacheClear = "مسح اللوغوهات المحفوظة"
+  override val settingsLogoCacheStatus: (Int, Int, String) -> String = { cached, total, size ->
+    "المحفوظ: $cached من أصل $total لوغو ($size)"
+  }
+  override val toastLogosCached: (Int) -> String = { count -> "تم حفظ $count لوغو داخل الجهاز" }
+  override val toastLogosCleared = "تم مسح اللوغوهات المحفوظة"
 }
 
 private object FrenchStrings : AppStrings {
@@ -1135,4 +1169,16 @@ private object FrenchStrings : AppStrings {
   override val epgWatchTimeshiftButton = "Lire en Timeshift"
   override val epgTimeshiftBadge = "TIMESHIFT"
   override val updateNoReleasesPublished = "Aucune version APK publiée sur GitHub pour le moment."
+  override val settingsLogoCacheTitle = "Logos des chaînes hors ligne"
+  override val settingsLogoCacheDesc = "Enregistre les logos sur l'appareil pour accélérer l'interface et éviter de les recharger à chaque ouverture."
+  override val settingsLogoCacheToggleTitle = "Conserver les logos sur l'appareil"
+  override val settingsLogoCacheToggleDesc = "Sauvegarde et charge automatiquement les logos depuis le stockage interne."
+  override val settingsLogoCacheDownloadNow = "Télécharger tous les logos"
+  override val settingsLogoCacheDownloading = "Téléchargement des logos…"
+  override val settingsLogoCacheClear = "Effacer les logos"
+  override val settingsLogoCacheStatus: (Int, Int, String) -> String = { cached, total, size ->
+    "$cached / $total logos enregistrés ($size)"
+  }
+  override val toastLogosCached: (Int) -> String = { count -> "$count logos enregistrés sur l'appareil" }
+  override val toastLogosCleared = "Logos enregistrés effacés"
 }

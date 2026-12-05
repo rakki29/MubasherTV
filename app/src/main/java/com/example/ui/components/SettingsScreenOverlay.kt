@@ -145,6 +145,9 @@ fun SettingsScreenOverlay(
   onUpdateOsdTimeout: (Int) -> Unit,
   onUpdateShowPlayerTopIcons: (Boolean) -> Unit = {},
   onUpdateUiFocusSound: (Boolean) -> Unit = {},
+  onToggleSaveLogosLocally: (Boolean) -> Unit = {},
+  onCacheLogosNow: () -> Unit = {},
+  onClearCachedLogos: () -> Unit = {},
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
   onCheckForUpdates: () -> Unit,
@@ -366,6 +369,9 @@ fun SettingsScreenOverlay(
               onUpdateOsdTimeout = onUpdateOsdTimeout,
               onUpdateShowPlayerTopIcons = onUpdateShowPlayerTopIcons,
               onUpdateUiFocusSound = onUpdateUiFocusSound,
+              onToggleSaveLogosLocally = onToggleSaveLogosLocally,
+              onCacheLogosNow = onCacheLogosNow,
+              onClearCachedLogos = onClearCachedLogos,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
               onCheckForUpdates = onCheckForUpdates,
@@ -476,6 +482,9 @@ fun SettingsScreenOverlay(
               onUpdateOsdTimeout = onUpdateOsdTimeout,
               onUpdateShowPlayerTopIcons = onUpdateShowPlayerTopIcons,
               onUpdateUiFocusSound = onUpdateUiFocusSound,
+              onToggleSaveLogosLocally = onToggleSaveLogosLocally,
+              onCacheLogosNow = onCacheLogosNow,
+              onClearCachedLogos = onClearCachedLogos,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
               onCheckForUpdates = onCheckForUpdates,
@@ -532,6 +541,9 @@ private fun SettingsContentContainer(
   onUpdateOsdTimeout: (Int) -> Unit,
   onUpdateShowPlayerTopIcons: (Boolean) -> Unit,
   onUpdateUiFocusSound: (Boolean) -> Unit,
+  onToggleSaveLogosLocally: (Boolean) -> Unit,
+  onCacheLogosNow: () -> Unit,
+  onClearCachedLogos: () -> Unit,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
   onCheckForUpdates: () -> Unit,
@@ -573,6 +585,9 @@ private fun SettingsContentContainer(
             onSetRetentionPolicy = onSetRetentionPolicy,
             onToggleDailyRule = onToggleDailyRule,
             onDeleteDailyRule = onDeleteDailyRule,
+            onToggleSaveLogosLocally = onToggleSaveLogosLocally,
+            onCacheLogosNow = onCacheLogosNow,
+            onClearCachedLogos = onClearCachedLogos,
           )
         }
 
@@ -634,6 +649,86 @@ private fun SettingsContentContainer(
 }
 
 @Composable
+private fun LogoCacheSettingsBlock(
+  state: MubasherUiState,
+  onToggleSaveLogosLocally: (Boolean) -> Unit,
+  onCacheLogosNow: () -> Unit,
+  onClearCachedLogos: () -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val formattedSize = com.example.data.LogoCacheManager.formatStorageSize(state.logoCacheSizeBytes)
+
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(
+      text = strings.settingsLogoCacheTitle,
+      style = MaterialTheme.typography.titleMedium,
+      color = BroadcastTextPrimary,
+      fontWeight = FontWeight.Bold,
+    )
+    Text(
+      text = strings.settingsLogoCacheDesc,
+      style = MaterialTheme.typography.labelSmall,
+      color = BroadcastTextSecondary,
+    )
+
+    SelectableOptionRow(
+      title = strings.settingsLogoCacheToggleTitle,
+      subtitle = strings.settingsLogoCacheToggleDesc,
+      selected = state.saveLogosLocally,
+      onClick = { onToggleSaveLogosLocally(!state.saveLogosLocally) },
+      testTag = "save_logos_locally_toggle",
+    )
+
+    Text(
+      text =
+        strings.settingsLogoCacheStatus(
+          state.logoCacheCount,
+          state.logoCacheTotalChannels.coerceAtLeast(state.logoCacheCount),
+          formattedSize,
+        ),
+      style = MaterialTheme.typography.labelMedium,
+      color = if (state.logoCacheCount > 0) BroadcastEmerald else BroadcastTextSecondary,
+      modifier = Modifier.testTag("logo_cache_status_text"),
+    )
+
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Button(
+        onClick = onCacheLogosNow,
+        enabled = !state.isCachingLogos,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("download_logos_now_button"),
+      ) {
+        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(
+          text =
+            if (state.isCachingLogos) strings.settingsLogoCacheDownloading
+            else strings.settingsLogoCacheDownloadNow,
+          color = Color(0xFF090A0D),
+          fontWeight = FontWeight.Bold,
+        )
+      }
+
+      if (state.logoCacheCount > 0) {
+        OutlinedButton(
+          onClick = onClearCachedLogos,
+          enabled = !state.isCachingLogos,
+          border = BorderStroke(1.dp, BroadcastBorder),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_local_logos_button"),
+        ) {
+          Icon(Icons.Rounded.Delete, contentDescription = null, tint = BroadcastCrimson, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.size(6.dp))
+          Text(strings.settingsLogoCacheClear, color = Color.White)
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun ChannelOrderSettingsSection(
   state: MubasherUiState,
   onMoveChannelInCategory: (String, String, Int) -> Unit,
@@ -645,6 +740,9 @@ private fun ChannelOrderSettingsSection(
   onSetRetentionPolicy: (RecordingRetentionPolicy) -> Unit,
   onToggleDailyRule: (String) -> Unit,
   onDeleteDailyRule: (String) -> Unit,
+  onToggleSaveLogosLocally: (Boolean) -> Unit,
+  onCacheLogosNow: () -> Unit,
+  onClearCachedLogos: () -> Unit,
 ) {
   val strings = LocalAppStrings.current
   val language = LocalAppLanguage.current
@@ -782,6 +880,14 @@ private fun ChannelOrderSettingsSection(
       onSetRetentionPolicy = onSetRetentionPolicy,
       onToggleDailyRule = onToggleDailyRule,
       onDeleteDailyRule = onDeleteDailyRule,
+    )
+    HorizontalDivider(color = BroadcastBorder)
+
+    LogoCacheSettingsBlock(
+      state = state,
+      onToggleSaveLogosLocally = onToggleSaveLogosLocally,
+      onCacheLogosNow = onCacheLogosNow,
+      onClearCachedLogos = onClearCachedLogos,
     )
     HorizontalDivider(color = BroadcastBorder)
 

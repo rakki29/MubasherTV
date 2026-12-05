@@ -134,6 +134,10 @@ object AppUpdateChecker {
     "https://api.github.com/repos/rakki29/MubasherTV/releases/latest"
   const val GITHUB_RELEASES_LIST_URL =
     "https://api.github.com/repos/rakki29/MubasherTV/releases?per_page=5"
+  const val GITHUB_RELEASES_ATOM_URL =
+    "https://github.com/rakki29/MubasherTV/releases.atom"
+  const val GITHUB_RELEASES_LATEST_WEB_URL =
+    "https://github.com/rakki29/MubasherTV/releases/latest"
   const val GITHUB_RELEASES_PAGE_URL =
     "https://github.com/rakki29/MubasherTV/releases"
 
@@ -142,6 +146,11 @@ object AppUpdateChecker {
 
   internal fun emitInstallOutcome(outcome: InstallOutcome) {
     _installOutcomes.tryEmit(outcome)
+  }
+
+  internal fun buildExpandedAssetsUrl(tag: String): String {
+    val encodedTag = java.net.URLEncoder.encode(tag.trim(), "UTF-8").replace("+", "%20")
+    return "https://github.com/rakki29/MubasherTV/releases/expanded_assets/$encodedTag"
   }
 
   private fun buildDirectGitHubClient(baseClient: OkHttpClient): OkHttpClient =
@@ -161,18 +170,47 @@ object AppUpdateChecker {
     withContext(Dispatchers.IO) {
       runCatching {
         val cleanClient = buildDirectGitHubClient(httpClient)
+        var lastError: Throwable? = null
+
         val latestAttempt =
           runCatching { fetchReleaseObject(GITHUB_RELEASES_API_URL, currentVersion, cleanClient) }
-            .getOrElse { firstErr ->
-              AppLogger.log("GitHub latest release direct check failed (${firstErr.message}), retrying fallback list")
-              null
+            .onFailure { firstErr ->
+              lastError = firstErr
+              AppLogger.log("GitHub latest release API check failed (${firstErr.message}), trying fallback list")
             }
+            .getOrNull()
         if (latestAttempt != null && (latestAttempt.isDirectApk || !latestAttempt.hasUpdate)) {
           return@runCatching latestAttempt
         }
-        val listAttempt = fetchReleaseListFallback(currentVersion, cleanClient)
+
+        val listAttempt =
+          runCatching { fetchReleaseListFallback(currentVersion, cleanClient) }
+            .onFailure { listErr ->
+              lastError = listErr
+              AppLogger.log("GitHub release list API check failed (${listErr.message}), trying web/Atom fallback")
+            }
+            .getOrNull()
+        if (listAttempt != null &&
+          (listAttempt.isDirectApk || !listAttempt.hasUpdate || listAttempt.noReleasesPublished)
+        ) {
+          return@runCatching listAttempt
+        }
+
+        // Bypass api.github.com IP rate-limits (HTTP 403/429) using GitHub Web / Atom feed
+        val webAttempt =
+          runCatching { fetchReleaseFromGitHubWeb(currentVersion, cleanClient) }
+            .onFailure { webErr ->
+              AppLogger.log("GitHub web/Atom release fallback failed: ${webErr.message}")
+              if (lastError == null) lastError = webErr
+            }
+            .getOrNull()
+        if (webAttempt != null) {
+          return@runCatching webAttempt
+        }
+
         listAttempt
           ?: latestAttempt
+          ?: lastError?.let { throw it }
           ?: AppUpdateInfo(
             latestVersion = normalizeVersionString(currentVersion),
             releaseName = "",
@@ -223,6 +261,233 @@ object AppUpdateChecker {
       if (body.isBlank()) null else parseReleaseListJson(body, currentVersion)
     }
   }
+
+  private fun fetchReleaseFromGitHubWeb(
+    currentVersion: String,
+    httpClient: OkHttpClient,
+  ): AppUpdateInfo? {
+    val atomParsed =
+      runCatching {
+        val atomReq =
+          Request.Builder()
+            .url(GITHUB_RELEASES_ATOM_URL)
+            .header("Accept", "application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8")
+            .header("User-Agent", "MubasherTV/$currentVersion")
+            .build()
+        httpClient.newCall(atomReq).execute().use { resp ->
+          if (!resp.isSuccessful) return@runCatching null
+          val xml = resp.body?.string().orEmpty()
+          if (xml.isBlank()) return@runCatching null
+          parseReleasesAtomXml(xml, currentVersion)
+        }
+      }.getOrNull()
+
+    var baseInfo = atomParsed?.first
+    var resolvedTag = atomParsed?.second.orEmpty()
+
+    if (baseInfo == null) {
+      val webRedirect =
+        runCatching {
+          val req =
+            Request.Builder()
+              .url(GITHUB_RELEASES_LATEST_WEB_URL)
+              .header("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+              .header("User-Agent", "MubasherTV/$currentVersion")
+              .build()
+          httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val finalUrl = resp.request.url.toString()
+            val tagMatch = Regex("/releases/tag/([^/?#]+)").find(finalUrl)
+            if (tagMatch != null) {
+              val rawTag = java.net.URLDecoder.decode(tagMatch.groupValues[1], "UTF-8").trim()
+              val cleanVersion = normalizeVersionString(rawTag.ifEmpty { currentVersion })
+              val html = resp.body?.string().orEmpty()
+              val apkFromTagPage = extractApkUrlFromExpandedAssetsHtml(html)
+              val hasUpd = isNewerVersion(rawTag, currentVersion)
+              AppUpdateInfo(
+                latestVersion = cleanVersion,
+                releaseName = "v$cleanVersion",
+                releaseNotes = "",
+                downloadUrl = apkFromTagPage ?: finalUrl,
+                hasUpdate = hasUpd,
+                isDirectApk = !apkFromTagPage.isNullOrBlank(),
+              ) to rawTag
+            } else if (finalUrl.trimEnd('/').endsWith("/releases")) {
+              AppUpdateInfo(
+                latestVersion = normalizeVersionString(currentVersion),
+                releaseName = "",
+                releaseNotes = "",
+                downloadUrl = GITHUB_RELEASES_PAGE_URL,
+                hasUpdate = false,
+                isDirectApk = false,
+                noReleasesPublished = true,
+              ) to ""
+            } else {
+              null
+            }
+          }
+        }.getOrNull()
+      if (webRedirect != null) {
+        baseInfo = webRedirect.first
+        resolvedTag = webRedirect.second
+      }
+    }
+
+    val info = baseInfo ?: return null
+    if (info.noReleasesPublished || info.isDirectApk || resolvedTag.isBlank()) {
+      return info
+    }
+
+    val expandedApkUrl =
+      runCatching {
+        val assetsReq =
+          Request.Builder()
+            .url(buildExpandedAssetsUrl(resolvedTag))
+            .header("Accept", "text/html,*/*;q=0.8")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("User-Agent", "MubasherTV/$currentVersion")
+            .build()
+        httpClient.newCall(assetsReq).execute().use { resp ->
+          if (!resp.isSuccessful) return@runCatching null
+          extractApkUrlFromExpandedAssetsHtml(resp.body?.string().orEmpty())
+        }
+      }.getOrNull()
+
+    val tagPageApkUrl =
+      if (expandedApkUrl.isNullOrBlank() && info.downloadUrl.contains("/releases/tag/")) {
+        runCatching {
+          val tagReq =
+            Request.Builder()
+              .url(info.downloadUrl)
+              .header("Accept", "text/html,*/*;q=0.8")
+              .header("User-Agent", "MubasherTV/$currentVersion")
+              .build()
+          httpClient.newCall(tagReq).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            extractApkUrlFromExpandedAssetsHtml(resp.body?.string().orEmpty())
+          }
+        }.getOrNull()
+      } else {
+        null
+      }
+
+    val directApk = expandedApkUrl ?: tagPageApkUrl
+    return if (!directApk.isNullOrBlank()) {
+      info.copy(downloadUrl = directApk, isDirectApk = true)
+    } else {
+      info
+    }
+  }
+
+  internal fun parseReleasesAtomXml(
+    xml: String,
+    currentVersion: String,
+  ): Pair<AppUpdateInfo, String>? {
+    if (xml.isBlank() || !xml.contains("<feed", ignoreCase = true)) return null
+    val entryMatch = Regex("""(?is)<entry\b[^>]*>([\s\S]*?)</entry>""").find(xml)
+    if (entryMatch == null) {
+      return AppUpdateInfo(
+        latestVersion = normalizeVersionString(currentVersion),
+        releaseName = "",
+        releaseNotes = "",
+        downloadUrl = GITHUB_RELEASES_PAGE_URL,
+        hasUpdate = false,
+        isDirectApk = false,
+        noReleasesPublished = true,
+      ) to ""
+    }
+
+    val entry = entryMatch.groupValues[1]
+    val linkHref =
+      Regex("""(?is)<link\b[^>]*href=["']([^"']+)["']""")
+        .find(entry)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.replace("&amp;", "&")
+        ?.trim()
+        .orEmpty()
+    val rawTitle =
+      Regex("""(?is)<title\b[^>]*>([\s\S]*?)</title>""")
+        .find(entry)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.let(::decodeXmlAndHtmlText)
+        .orEmpty()
+    val rawId =
+      Regex("""(?is)<id\b[^>]*>([\s\S]*?)</id>""")
+        .find(entry)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.trim()
+        .orEmpty()
+    val rawContent =
+      Regex("""(?is)<content\b[^>]*>([\s\S]*?)</content>""")
+        .find(entry)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.let(::decodeXmlAndHtmlText)
+        .orEmpty()
+
+    val tagFromLink = Regex("/releases/tag/([^/?#]+)").find(linkHref)?.groupValues?.getOrNull(1).orEmpty()
+    val tagFromId = rawId.substringAfterLast('/').trim()
+    val rawTag =
+      when {
+        tagFromLink.isNotBlank() -> java.net.URLDecoder.decode(tagFromLink, "UTF-8").trim()
+        tagFromId.isNotBlank() -> tagFromId
+        else -> rawTitle
+      }
+    if (rawTag.isBlank()) return null
+
+    val cleanVersion = normalizeVersionString(rawTag.ifEmpty { currentVersion })
+    val releaseUrl =
+      when {
+        linkHref.startsWith("http") -> linkHref
+        linkHref.startsWith("/") -> "https://github.com$linkHref"
+        else -> "https://github.com/rakki29/MubasherTV/releases/tag/$rawTag"
+      }
+
+    return AppUpdateInfo(
+      latestVersion = cleanVersion,
+      releaseName = rawTitle.ifBlank { "v$cleanVersion" },
+      releaseNotes = rawContent,
+      downloadUrl = releaseUrl,
+      hasUpdate = isNewerVersion(latestTag = rawTag, currentVersion = currentVersion),
+      isDirectApk = false,
+    ) to rawTag
+  }
+
+  internal fun extractApkUrlFromExpandedAssetsHtml(html: String): String? {
+    if (html.isBlank()) return null
+    val hrefMatch =
+      Regex("""(?is)<a\b[^>]*href=["']([^"']+\.apk(?:\?[^"']*)?)["']""")
+        .find(html)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.replace("&amp;", "&")
+        ?.trim()
+    if (!hrefMatch.isNullOrBlank()) {
+      return if (hrefMatch.startsWith("http", ignoreCase = true)) {
+        hrefMatch
+      } else {
+        "https://github.com/${hrefMatch.trimStart('/')}"
+      }
+    }
+    return null
+  }
+
+  private fun decodeXmlAndHtmlText(raw: String): String =
+    raw
+      .replace("&lt;", "<")
+      .replace("&gt;", ">")
+      .replace("&quot;", "\"")
+      .replace("&#39;", "'")
+      .replace("&apos;", "'")
+      .replace("&amp;", "&")
+      .replace(Regex("(?is)<br\\s*/?>|</p>|</li>"), "\n")
+      .replace(Regex("<[^>]+>"), " ")
+      .replace(Regex("[ \\t]+"), " ")
+      .replace(Regex("\\n{3,}"), "\n\n")
+      .trim()
 
   internal fun parseReleaseListJson(
     jsonArrayString: String,

@@ -298,6 +298,7 @@ class App : Application(), ImageLoaderFactory {
   override fun onCreate() {
     super.onCreate()
     try {
+      com.example.data.LogoCacheManager.initialize(this)
       val prefs = getSharedPreferences(AppConstants.PREFS_NAME, MODE_PRIVATE)
       val proxyMode = NetworkProxyMode.fromKey(prefs.getString(AppConstants.KEY_NETWORK_PROXY_MODE, null))
       val frPriority =
