@@ -33,6 +33,7 @@ data class AppUpdateInfo(
   val downloadUrl: String,
   val hasUpdate: Boolean,
   val isDirectApk: Boolean = downloadUrl.endsWith(".apk", ignoreCase = true),
+  val noReleasesPublished: Boolean = false,
 )
 
 sealed interface AppUpdateState {
@@ -40,7 +41,10 @@ sealed interface AppUpdateState {
 
   data object Checking : AppUpdateState
 
-  data class UpToDate(val currentVersion: String) : AppUpdateState
+  data class UpToDate(
+    val currentVersion: String,
+    val noReleasesPublished: Boolean = false,
+  ) : AppUpdateState
 
   data class Available(val info: AppUpdateInfo) : AppUpdateState
 
@@ -127,11 +131,11 @@ class UpdateInstallStatusReceiver : BroadcastReceiver() {
 
 object AppUpdateChecker {
   const val GITHUB_RELEASES_API_URL =
-    "https://api.github.com/repos/rakkikhalid-eng/MubasherTV/releases/latest"
+    "https://api.github.com/repos/rakki29/MubasherTV/releases/latest"
   const val GITHUB_RELEASES_LIST_URL =
-    "https://api.github.com/repos/rakkikhalid-eng/MubasherTV/releases?per_page=5"
+    "https://api.github.com/repos/rakki29/MubasherTV/releases?per_page=5"
   const val GITHUB_RELEASES_PAGE_URL =
-    "https://github.com/rakkikhalid-eng/MubasherTV/releases"
+    "https://github.com/rakki29/MubasherTV/releases"
 
   private val _installOutcomes = MutableSharedFlow<InstallOutcome>(extraBufferCapacity = 8)
   val installOutcomes: SharedFlow<InstallOutcome> = _installOutcomes.asSharedFlow()
@@ -140,18 +144,44 @@ object AppUpdateChecker {
     _installOutcomes.tryEmit(outcome)
   }
 
+  private fun buildDirectGitHubClient(baseClient: OkHttpClient): OkHttpClient =
+    baseClient.newBuilder()
+      .proxy(java.net.Proxy.NO_PROXY)
+      .proxySelector(java.net.ProxySelector.getDefault())
+      .apply {
+        interceptors().clear()
+        networkInterceptors().clear()
+      }
+      .build()
+
   suspend fun fetchLatestRelease(
     currentVersion: String,
     httpClient: OkHttpClient,
   ): Result<AppUpdateInfo> =
     withContext(Dispatchers.IO) {
       runCatching {
-        val latestAttempt = fetchReleaseObject(GITHUB_RELEASES_API_URL, currentVersion, httpClient)
+        val cleanClient = buildDirectGitHubClient(httpClient)
+        val latestAttempt =
+          runCatching { fetchReleaseObject(GITHUB_RELEASES_API_URL, currentVersion, cleanClient) }
+            .getOrElse { firstErr ->
+              AppLogger.log("GitHub latest release direct check failed (${firstErr.message}), retrying fallback list")
+              null
+            }
         if (latestAttempt != null && (latestAttempt.isDirectApk || !latestAttempt.hasUpdate)) {
           return@runCatching latestAttempt
         }
-        val listAttempt = fetchReleaseListFallback(currentVersion, httpClient)
-        listAttempt ?: latestAttempt ?: error("No GitHub release found")
+        val listAttempt = fetchReleaseListFallback(currentVersion, cleanClient)
+        listAttempt
+          ?: latestAttempt
+          ?: AppUpdateInfo(
+            latestVersion = normalizeVersionString(currentVersion),
+            releaseName = "",
+            releaseNotes = "",
+            downloadUrl = GITHUB_RELEASES_PAGE_URL,
+            hasUpdate = false,
+            isDirectApk = false,
+            noReleasesPublished = true,
+          )
       }
     }
 
@@ -164,6 +194,7 @@ object AppUpdateChecker {
       Request.Builder()
         .url(url)
         .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-Agent", "MubasherTV/$currentVersion")
         .build()
     return httpClient.newCall(request).execute().use { response ->
@@ -182,10 +213,12 @@ object AppUpdateChecker {
       Request.Builder()
         .url(GITHUB_RELEASES_LIST_URL)
         .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-Agent", "MubasherTV/$currentVersion")
         .build()
     return httpClient.newCall(request).execute().use { response ->
-      if (!response.isSuccessful) return@use null
+      if (response.code == 404) return@use null
+      if (!response.isSuccessful) error("HTTP ${response.code}")
       val body = response.body?.string().orEmpty()
       if (body.isBlank()) null else parseReleaseListJson(body, currentVersion)
     }
@@ -207,6 +240,18 @@ object AppUpdateChecker {
         candidates
       }.getOrNull()
 
+    if (orgJsonCandidates != null && orgJsonCandidates.isEmpty()) {
+      return AppUpdateInfo(
+        latestVersion = normalizeVersionString(currentVersion),
+        releaseName = "",
+        releaseNotes = "",
+        downloadUrl = GITHUB_RELEASES_PAGE_URL,
+        hasUpdate = false,
+        isDirectApk = false,
+        noReleasesPublished = true,
+      )
+    }
+
     val candidates =
       if (!orgJsonCandidates.isNullOrEmpty()) {
         orgJsonCandidates
@@ -217,6 +262,18 @@ object AppUpdateChecker {
           }
           .map { objJson -> parseLatestReleaseFallback(objJson, currentVersion) }
       }
+
+    if (candidates.isEmpty() && jsonArrayString.trim().startsWith("[")) {
+      return AppUpdateInfo(
+        latestVersion = normalizeVersionString(currentVersion),
+        releaseName = "",
+        releaseNotes = "",
+        downloadUrl = GITHUB_RELEASES_PAGE_URL,
+        hasUpdate = false,
+        isDirectApk = false,
+        noReleasesPublished = true,
+      )
+    }
 
     return candidates.firstOrNull { it.isDirectApk && it.hasUpdate }
       ?: candidates.firstOrNull { it.isDirectApk }
@@ -294,7 +351,8 @@ object AppUpdateChecker {
             .header("User-Agent", "MubasherTV/${info.latestVersion}")
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
+        val downloadClient = buildDirectGitHubClient(httpClient)
+        downloadClient.newCall(request).execute().use { response ->
           if (!response.isSuccessful) {
             error("HTTP ${response.code}")
           }

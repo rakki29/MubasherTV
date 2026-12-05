@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -30,6 +31,7 @@ import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import com.example.App
 import com.example.config.AppConstants
+import com.example.i18n.AppLanguage
 import com.example.model.Channel
 import com.example.model.MediaTrackOption
 import com.example.model.RecordingItem
@@ -65,6 +67,8 @@ data class PlaybackProgressState(
   val liveOffsetMs: Long = 0L,
   val isTimeshifted: Boolean = false,
   val isLocalRecording: Boolean = false,
+  val windowStartEpochMs: Long = 0L,
+  val dvrWindowMs: Long = 0L,
 )
 
 @OptIn(UnstableApi::class)
@@ -133,6 +137,8 @@ class MubasherPlayerManager(
   private var reconnectJob: Job? = null
   private var progressJob: Job? = null
   private var reconnectAttempt = 0
+  private val timelineWindow = Timeline.Window()
+  private var pendingTimeshiftEpochMs: Long? = null
 
   fun currentResolvedStreamUrl(): String = currentAttemptedUrl.ifBlank { resolvedPrimaryUrl }
 
@@ -240,6 +246,11 @@ class MubasherPlayerManager(
             }
             Player.STATE_READY -> {
               reconnectAttempt = 0
+              val targetEpoch = pendingTimeshiftEpochMs
+              if (!isPlayingLocalRecording && targetEpoch != null) {
+                pendingTimeshiftEpochMs = null
+                seekToEpochMillis(targetEpoch)
+              }
               if (exoPlayerInstance?.playWhenReady == true) {
                 _status.value = PlaybackStatus.Playing
                 _isPlaying.value = true
@@ -396,7 +407,11 @@ class MubasherPlayerManager(
     _subtitleTracks.value = emptyList()
   }
 
-  fun playChannel(channel: Channel) {
+  fun playChannelAtEpoch(channel: Channel, epochMs: Long) {
+    playChannel(channel, initialTimeshiftEpochMs = epochMs)
+  }
+
+  fun playChannel(channel: Channel, initialTimeshiftEpochMs: Long? = null) {
     try {
       resolveJob?.cancel()
       reconnectJob?.cancel()
@@ -404,6 +419,7 @@ class MubasherPlayerManager(
       reconnectAttempt = 0
       activeUrlIndex = 0
       isPlayingLocalRecording = false
+      pendingTimeshiftEpochMs = initialTimeshiftEpochMs
       _playbackProgress.value = PlaybackProgressState(isLocalRecording = false)
       tuneGeneration += 1L
       val expectedGen = tuneGeneration
@@ -602,6 +618,7 @@ class MubasherPlayerManager(
       reconnectAttempt = 0
       activeUrlIndex = 0
       isPlayingLocalRecording = true
+      pendingTimeshiftEpochMs = null
       currentChannel = null
       tuneGeneration += 1L
       com.example.network.NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
@@ -695,6 +712,34 @@ class MubasherPlayerManager(
       updateProgressSnapshot()
     } catch (t: Throwable) {
       AppLogger.logError("seekToPositionMillis", t)
+    }
+  }
+
+  fun seekToEpochMillis(epochMs: Long): Boolean {
+    if (isPlayingLocalRecording) return false
+    val player = exoPlayerInstance ?: return false
+    return try {
+      val (windowStartEpoch, windowDuration) = computeTimelineWindowSnapshot(player)
+      if (!player.isCurrentMediaItemSeekable || windowDuration <= 60_000L || windowStartEpoch <= 0L) {
+        return false
+      }
+      val targetPos =
+        calculateTimeshiftSeekPositionMs(
+          windowStartEpochMs = windowStartEpoch,
+          durationMs = windowDuration,
+          targetEpochMs = epochMs,
+        ) ?: return false
+      player.seekTo(targetPos)
+      if (!player.isPlaying) {
+        player.playWhenReady = true
+        player.play()
+      }
+      updateProgressSnapshot()
+      AppLogger.log("Timeshift seek to epoch=$epochMs -> pos=${targetPos}ms (window=${windowDuration}ms)")
+      true
+    } catch (t: Throwable) {
+      AppLogger.logError("seekToEpochMillis", t)
+      false
     }
   }
 
@@ -1149,6 +1194,33 @@ class MubasherPlayerManager(
       }
   }
 
+  private fun computeTimelineWindowSnapshot(player: ExoPlayer): Pair<Long, Long> {
+    val timeline = player.currentTimeline
+    val hasWindow = !timeline.isEmpty && timeline.windowCount > 0
+    var timelineDuration = 0L
+    var timelineStartEpoch = 0L
+    if (hasWindow) {
+      timeline.getWindow(0, timelineWindow)
+      if (timelineWindow.durationMs != C.TIME_UNSET && timelineWindow.durationMs > 0L) {
+        timelineDuration = timelineWindow.durationMs
+      }
+      if (timelineWindow.windowStartTimeMs != C.TIME_UNSET && timelineWindow.windowStartTimeMs > 0L) {
+        timelineStartEpoch = timelineWindow.windowStartTimeMs
+      }
+    }
+    val rawDuration = player.duration
+    val playerDuration = if (rawDuration != C.TIME_UNSET && rawDuration > 0L) rawDuration else 0L
+    val effectiveDuration = maxOf(timelineDuration, playerDuration)
+    val effectiveStart =
+      when {
+        timelineStartEpoch > 0L -> timelineStartEpoch
+        !isPlayingLocalRecording && player.isCurrentMediaItemDynamic && effectiveDuration > 60_000L ->
+          (System.currentTimeMillis() - effectiveDuration).coerceAtLeast(1L)
+        else -> 0L
+      }
+    return effectiveStart to effectiveDuration
+  }
+
   private fun updateProgressSnapshot() {
     val player = exoPlayerInstance
     if (player == null) {
@@ -1156,8 +1228,7 @@ class MubasherPlayerManager(
       return
     }
     val local = isPlayingLocalRecording
-    val rawDuration = player.duration
-    val duration = if (rawDuration != C.TIME_UNSET && rawDuration > 0L) rawDuration else 0L
+    val (windowStartEpoch, duration) = computeTimelineWindowSnapshot(player)
     val pos =
       player.currentPosition
         .coerceAtLeast(0L)
@@ -1172,6 +1243,7 @@ class MubasherPlayerManager(
         0L
       }
     val isTimeshifted = !local && seekable && duration > 60_000L && liveOffset > 25_000L
+    val dvrWindow = if (!local && seekable && duration > 60_000L) duration else 0L
     _playbackProgress.value =
       PlaybackProgressState(
         positionMs = pos,
@@ -1180,6 +1252,8 @@ class MubasherPlayerManager(
         liveOffsetMs = liveOffset,
         isTimeshifted = isTimeshifted,
         isLocalRecording = local,
+        windowStartEpochMs = if (dvrWindow > 0L) windowStartEpoch else 0L,
+        dvrWindowMs = dvrWindow,
       )
   }
 
@@ -1215,6 +1289,40 @@ class MubasherPlayerManager(
       cursor = cursor.cause
     }
     return null
+  }
+
+  companion object {
+    fun calculateTimeshiftSeekPositionMs(
+      windowStartEpochMs: Long,
+      durationMs: Long,
+      targetEpochMs: Long,
+    ): Long? {
+      if (durationMs <= 60_000L || windowStartEpochMs <= 0L) return null
+      val windowEndEpochMs = windowStartEpochMs + durationMs
+      if (targetEpochMs > windowEndEpochMs) return null
+      val maxSeekablePos = (durationMs - 15_000L).coerceAtLeast(0L)
+      return (targetEpochMs - windowStartEpochMs).coerceIn(0L, maxSeekablePos)
+    }
+
+    fun formatTimeshiftDurationLabel(windowMs: Long, language: AppLanguage): String {
+      val totalMinutes = (windowMs / 60_000L).coerceAtLeast(1L)
+      val hours = totalMinutes / 60L
+      val mins = totalMinutes % 60L
+      return when (language) {
+        AppLanguage.ARABIC ->
+          when {
+            hours > 0L && mins > 0L -> "${hours}س ${mins}د"
+            hours > 0L -> "${hours}س"
+            else -> "${mins}د"
+          }
+        else ->
+          when {
+            hours > 0L && mins > 0L -> "${hours}h ${mins}m"
+            hours > 0L -> "${hours}h"
+            else -> "${mins}m"
+          }
+      }
+    }
   }
 }
 

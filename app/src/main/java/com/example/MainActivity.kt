@@ -134,6 +134,9 @@ class MainActivity : ComponentActivity() {
 
         // Dedicated standalone DVR Recording Player key handling (separate from Live TV channel switching)
         if (state.playingRecording != null) {
+          if (state.isRecordingControlsVisible) {
+            viewModel.resetOsdTimers()
+          }
           when (event.keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_MEDIA_PLAY,
@@ -186,11 +189,13 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        // While Bottom InfoBar quick actions are actively focused, DPAD_UP dismisses focus
-        // while Left/Right/OK navigate and click the quick action buttons.
+        // While Bottom InfoBar quick actions are actively focused, DPAD_UP moves to the timeshift
+        // seekbar when available (or dismisses the BottomBar otherwise).
+        val hasDvrTimeshift =
+          state.playbackProgress.isSeekable && state.playbackProgress.durationMs > 60_000L
         if (isBottomActionsFocused) {
           viewModel.resetOsdTimers()
-          if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+          if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !hasDvrTimeshift) {
             viewModel.hideBottomBar()
             return true
           }

@@ -55,13 +55,20 @@ class App : Application(), ImageLoaderFactory {
             original.url
           }
 
-        val proxiedUrlStr = NetworkRuntimeConfig.maybeRewriteWithProxy(tokenInjectedUrl.toString())
+        val isGitHubHost =
+          host == "github.com" ||
+            host.endsWith(".github.com") ||
+            host.endsWith(".githubusercontent.com")
+
+        val proxiedUrlStr =
+          if (isGitHubHost) tokenInjectedUrl.toString()
+          else NetworkRuntimeConfig.maybeRewriteWithProxy(tokenInjectedUrl.toString())
         val finalUrl = proxiedUrlStr.toHttpUrlOrNull() ?: tokenInjectedUrl
         val isProxied = finalUrl.host != tokenInjectedUrl.host
 
         val userAgent =
           if (host.endsWith("wikimedia.org") || host.endsWith("wikipedia.org")) {
-            "MubasherTV/1.0 (https://github.com/rakkikhalid-eng/MubasherTV)"
+            "MubasherTV/1.0 (https://github.com/rakki29/MubasherTV)"
           } else {
             AppConstants.STREAM_USER_AGENT
           }

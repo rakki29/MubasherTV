@@ -234,6 +234,8 @@ object NetworkRuntimeConfig {
       "dns.quad9.net",
       "raw.githubusercontent.com",
       "gist.githubusercontent.com",
+      "objects.githubusercontent.com",
+      "release-assets.githubusercontent.com",
       "github.com",
       "api.github.com",
       "iptv-org.github.io",

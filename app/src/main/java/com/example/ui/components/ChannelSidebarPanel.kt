@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,6 +108,7 @@ import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
 import com.example.util.UiSoundEffects
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -620,6 +622,13 @@ private fun RecordingsSidebarContent(
         }
       }
     }
+
+  LaunchedEffect(state.recordings.size, state.isSidebarVisible, state.isPlaylistDrawerVisible) {
+    if (state.isSidebarVisible && !state.isPlaylistDrawerVisible) {
+      delay(24L)
+      runCatching { activeChannelFocusRequester.requestFocus() }
+    }
+  }
 
   Column(
     modifier = modifier,

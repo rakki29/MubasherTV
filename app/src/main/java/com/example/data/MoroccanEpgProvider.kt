@@ -283,7 +283,7 @@ object MoroccanEpgProvider {
               item.optLong("end_timestamp", 0L),
             )
           if (startMs <= 0L || endMs <= startMs) continue
-          if (endMs < nowMillis - 6L * 3_600_000L) continue
+          if (endMs < nowMillis - 12L * 3_600_000L) continue
           val desc = item.optString("desc", "").ifBlank { item.optString("description", "") }.trim()
           list.add(
             EpgProgram(
@@ -307,7 +307,7 @@ object MoroccanEpgProvider {
       }
 
     if (programs.isEmpty()) return null
-    val sorted = programs.sortedBy { it.startMillis }.take(72)
+    val sorted = programs.sortedBy { it.startMillis }.take(96)
     return ChannelEpg(upcoming = sorted).atTime(nowMillis)
   }
 
@@ -389,7 +389,7 @@ object MoroccanEpgProvider {
           longField(obj, "end_timestamp"),
         )
       if (startMs <= 0L || endMs <= startMs) return@mapNotNull null
-      if (endMs < nowMillis - 6L * 3_600_000L) return@mapNotNull null
+      if (endMs < nowMillis - 12L * 3_600_000L) return@mapNotNull null
       val desc = strField(obj, "desc").ifBlank { strField(obj, "description") }
       EpgProgram(
         channelId = epgId,
@@ -421,8 +421,8 @@ object MoroccanEpgProvider {
     val epgKey = channel.epgId.ifBlank { channel.id }
 
     val programs = mutableListOf<EpgProgram>()
-    // Build today + tomorrow morning entries aligned to real Morocco wall clock
-    for (dayOffset in 0..1) {
+    // Build yesterday + today + tomorrow morning entries aligned to real Morocco wall clock
+    for (dayOffset in -1..1) {
       val baseMs = todayMidnightMs + dayOffset * dayMs
       for (i in slots.indices) {
         val slot = slots[i]
@@ -465,7 +465,7 @@ object MoroccanEpgProvider {
       }
     }
 
-    val filtered = programs.filter { it.endMillis >= nowMillis - 2L * 3_600_000L }.take(48)
+    val filtered = programs.filter { it.endMillis >= nowMillis - 12L * 3_600_000L }.take(64)
     return ChannelEpg(upcoming = filtered).atTime(nowMillis)
   }
 
@@ -567,7 +567,7 @@ object MoroccanEpgProvider {
           val start = o.optLong("startMillis", 0L)
           val end = o.optLong("endMillis", 0L)
           val title = o.optString("title", "").trim()
-          if (title.isNotEmpty() && start > 0L && end > nowMillis - 2L * 3_600_000L) {
+          if (title.isNotEmpty() && start > 0L && end > nowMillis - 12L * 3_600_000L) {
             list.add(
               EpgProgram(
                 channelId = o.optString("channelId", epgId),

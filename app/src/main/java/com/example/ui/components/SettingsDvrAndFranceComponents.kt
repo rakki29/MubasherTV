@@ -674,7 +674,9 @@ internal fun InAppUpdateCard(
       when (updateState) {
         AppUpdateState.Idle -> null
         AppUpdateState.Checking -> strings.updateChecking
-        is AppUpdateState.UpToDate -> strings.updateUpToDate(updateState.currentVersion)
+        is AppUpdateState.UpToDate ->
+          if (updateState.noReleasesPublished) strings.updateNoReleasesPublished
+          else strings.updateUpToDate(updateState.currentVersion)
         is AppUpdateState.Available -> strings.updateAvailable(updateState.info.latestVersion)
         is AppUpdateState.Downloading ->
           strings.updateDownloadingProgress(
@@ -698,6 +700,8 @@ internal fun InAppUpdateCard(
             is AppUpdateState.Available,
             is AppUpdateState.Downloading,
             is AppUpdateState.ReadyToInstall -> BroadcastEmerald
+            is AppUpdateState.UpToDate ->
+              if (updateState.noReleasesPublished) BroadcastAmber else BroadcastTextSecondary
             is AppUpdateState.Error -> if (updateState.isSignatureMismatch) BroadcastAmber else BroadcastCrimson
             else -> BroadcastTextSecondary
           },
@@ -737,6 +741,18 @@ internal fun InAppUpdateCard(
       }
 
       when (updateState) {
+        is AppUpdateState.UpToDate -> {
+          if (updateState.noReleasesPublished) {
+            OutlinedButton(
+              onClick = { onOpenUpdateUrl(com.example.util.AppUpdateChecker.GITHUB_RELEASES_PAGE_URL) },
+              border = BorderStroke(1.dp, BroadcastAmber.copy(alpha = 0.7f)),
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("open_releases_page_button"),
+            ) {
+              Text(strings.updateDownloadButton, color = BroadcastAmber)
+            }
+          }
+        }
+
         is AppUpdateState.Available -> {
           val info = updateState.info
           if (info.isDirectApk) {

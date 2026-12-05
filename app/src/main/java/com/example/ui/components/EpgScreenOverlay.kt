@@ -85,6 +85,8 @@ import com.example.model.EpgTimeFormatter
 import com.example.model.EpgTimeZoneMode
 import com.example.model.RecordingItem
 import com.example.model.ScheduledRecording
+import com.example.player.MubasherPlayerManager
+import com.example.player.PlaybackProgressState
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
@@ -109,12 +111,16 @@ fun EpgScreenOverlay(
   epgProvider: (Channel) -> ChannelEpg,
   epgTimeZoneMode: EpgTimeZoneMode = EpgTimeZoneMode.MOROCCO,
   selectedProgram: Pair<Channel, EpgProgram>? = null,
+  activeChannelId: String? = null,
+  activePlaybackProgress: PlaybackProgressState = PlaybackProgressState(),
+  channelTimeshiftWindowsMs: Map<String, Long> = emptyMap(),
   recordings: List<RecordingItem> = emptyList(),
   scheduledRecordings: List<ScheduledRecording> = emptyList(),
   dailyRules: List<DailyRecordingRule> = emptyList(),
   onToggleTimeZone: (EpgTimeZoneMode) -> Unit = {},
   onSelectProgramDetails: (Channel, EpgProgram) -> Unit = { _, _ -> },
   onCloseProgramDetails: () -> Unit = {},
+  onPlayTimeshiftProgram: (Channel, EpgProgram) -> Unit = { _, _ -> },
   onScheduleRecord: (Channel, EpgProgram) -> Unit = { _, _ -> },
   onCancelSchedule: (String) -> Unit = {},
   onToggleDailyRule: (Channel, EpgProgram) -> Unit = { _, _ -> },
@@ -147,6 +153,14 @@ fun EpgScreenOverlay(
 
   val inspectedChannel = channels.getOrNull(inspectedIndex)
   val inspectedEpg = inspectedChannel?.let(epgProvider)
+  val inspectedWindowMs =
+    inspectedChannel?.let { ch ->
+      if (ch.id == activeChannelId && activePlaybackProgress.dvrWindowMs > 60_000L) {
+        activePlaybackProgress.dvrWindowMs
+      } else {
+        channelTimeshiftWindowsMs[ch.id] ?: 0L
+      }
+    } ?: 0L
 
   BoxWithConstraints(
     modifier =
@@ -197,8 +211,14 @@ fun EpgScreenOverlay(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
+              val tsSuffix =
+                if (inspectedWindowMs > 60_000L) {
+                  " • ${strings.timeshiftDynamicBadge(MubasherPlayerManager.formatTimeshiftDurationLabel(inspectedWindowMs, language))}"
+                } else {
+                  ""
+                }
               Text(
-                text = "${strings.epgTitle} • 24h",
+                text = "${strings.epgTitle} • 24h$tsSuffix",
                 style = MaterialTheme.typography.labelMedium,
                 color = BroadcastTextSecondary,
                 maxLines = 1,
@@ -310,6 +330,10 @@ fun EpgScreenOverlay(
             channel = inspectedChannel,
             epg = inspectedEpg,
             epgTimeZoneMode = epgTimeZoneMode,
+            activeChannelId = activeChannelId,
+            activePlaybackProgress = activePlaybackProgress,
+            channelTimeshiftWindowsMs = channelTimeshiftWindowsMs,
+            timeshiftWindowMs = inspectedWindowMs,
             recordings = recordings,
             scheduledRecordings = scheduledRecordings,
             dailyRules = dailyRules,
@@ -339,6 +363,10 @@ fun EpgScreenOverlay(
             channel = inspectedChannel,
             epg = inspectedEpg,
             epgTimeZoneMode = epgTimeZoneMode,
+            activeChannelId = activeChannelId,
+            activePlaybackProgress = activePlaybackProgress,
+            channelTimeshiftWindowsMs = channelTimeshiftWindowsMs,
+            timeshiftWindowMs = inspectedWindowMs,
             recordings = recordings,
             scheduledRecordings = scheduledRecordings,
             dailyRules = dailyRules,
@@ -371,17 +399,30 @@ fun EpgScreenOverlay(
             rule.programTitleQuery.equals(detailProgram.title, ignoreCase = true)
         }
       val channelIdx = channels.indexOfFirst { it.id == detailChannel.id }.takeIf { it >= 0 } ?: inspectedIndex
+      val canPlayTimeshift =
+        isProgramWithinTimeshift(
+          channel = detailChannel,
+          program = detailProgram,
+          nowMillis = System.currentTimeMillis(),
+          activeChannelId = activeChannelId,
+          activePlaybackProgress = activePlaybackProgress,
+          channelTimeshiftWindowsMs = channelTimeshiftWindowsMs,
+        )
 
       EpgProgramDetailsDialog(
         channel = detailChannel,
         program = detailProgram,
         epgTimeZoneMode = epgTimeZoneMode,
+        canPlayTimeshift = canPlayTimeshift,
         matchedRecording = matchedRecording,
         matchedSchedule = matchedSchedule,
         hasDailyRule = hasDailyRule,
         onWatchLive = {
           onCloseProgramDetails()
           onWatchChannel(channelIdx)
+        },
+        onPlayTimeshift = {
+          onPlayTimeshiftProgram(detailChannel, detailProgram)
         },
         onToggleSchedule = {
           if (matchedSchedule != null) onCancelSchedule(matchedSchedule.id)
@@ -508,6 +549,10 @@ private fun EpgSchedulePane(
   channel: Channel?,
   epg: ChannelEpg?,
   epgTimeZoneMode: EpgTimeZoneMode,
+  activeChannelId: String?,
+  activePlaybackProgress: PlaybackProgressState,
+  channelTimeshiftWindowsMs: Map<String, Long>,
+  timeshiftWindowMs: Long,
   recordings: List<RecordingItem>,
   scheduledRecordings: List<ScheduledRecording>,
   dailyRules: List<DailyRecordingRule>,
@@ -567,8 +612,15 @@ private fun EpgSchedulePane(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
+          val paneSub =
+            if (timeshiftWindowMs > 60_000L) {
+              val durLabel = MubasherPlayerManager.formatTimeshiftDurationLabel(timeshiftWindowMs, language)
+              "${strings.epgScheduleHeader} • 24h • ${strings.timeshiftDynamicBadge(durLabel)}"
+            } else {
+              "${strings.epgScheduleHeader} • 24h"
+            }
           Text(
-            text = "${strings.epgScheduleHeader} • 24h",
+            text = paneSub,
             style = MaterialTheme.typography.labelMedium,
             color = BroadcastTextSecondary,
           )
@@ -647,10 +699,21 @@ private fun EpgSchedulePane(
                     rule.programTitleQuery.equals(program.title, ignoreCase = true)
                 }
 
+              val inTimeshiftWindow =
+                isProgramWithinTimeshift(
+                  channel = channel,
+                  program = program,
+                  nowMillis = nowMillis,
+                  activeChannelId = activeChannelId,
+                  activePlaybackProgress = activePlaybackProgress,
+                  channelTimeshiftWindowsMs = channelTimeshiftWindowsMs,
+                )
+
               EpgTimelineCard(
                 program = program,
                 isNow = isNow,
                 isNext = isNext,
+                isTimeshiftAvailable = inTimeshiftWindow && program.endMillis <= nowMillis,
                 isRecorded = isRecorded,
                 isScheduled = isScheduled,
                 isDaily = isDaily,
@@ -674,6 +737,7 @@ private fun EpgTimelineCard(
   program: EpgProgram,
   isNow: Boolean,
   isNext: Boolean,
+  isTimeshiftAvailable: Boolean,
   isRecorded: Boolean,
   isScheduled: Boolean,
   isDaily: Boolean,
@@ -747,6 +811,13 @@ private fun EpgTimelineCard(
           text = if (isNow) strings.nowLabel else strings.nextLabel,
           bgColor = if (isNow) BroadcastLiveDot else BroadcastSurfaceElevated,
           textColor = Color.White,
+        )
+      }
+      if (isTimeshiftAvailable) {
+        EpgBadgePill(
+          text = strings.epgTimeshiftBadge,
+          bgColor = BroadcastAmber.copy(alpha = 0.22f),
+          textColor = BroadcastAmber,
         )
       }
       if (isRecorded) {
@@ -855,10 +926,12 @@ private fun EpgProgramDetailsDialog(
   channel: Channel,
   program: EpgProgram,
   epgTimeZoneMode: EpgTimeZoneMode,
+  canPlayTimeshift: Boolean,
   matchedRecording: RecordingItem?,
   matchedSchedule: ScheduledRecording?,
   hasDailyRule: Boolean,
   onWatchLive: () -> Unit,
+  onPlayTimeshift: () -> Unit,
   onToggleSchedule: () -> Unit,
   onToggleDaily: () -> Unit,
   onDeleteRecording: (String) -> Unit,
@@ -1016,6 +1089,23 @@ private fun EpgProgramDetailsDialog(
 
       HorizontalDivider(color = BroadcastBorder)
 
+      if (canPlayTimeshift) {
+        Button(
+          onClick = onPlayTimeshift,
+          colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = Color(0xFF090A0D)),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .minimumInteractiveComponentSize()
+              .focusRequester(watchRequester)
+              .testTag("epg_details_timeshift_button"),
+        ) {
+          Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(strings.epgWatchTimeshiftButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth().focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1027,7 +1117,7 @@ private fun EpgProgramDetailsDialog(
             Modifier
               .weight(1f)
               .minimumInteractiveComponentSize()
-              .focusRequester(watchRequester)
+              .then(if (!canPlayTimeshift) Modifier.focusRequester(watchRequester) else Modifier)
               .testTag("epg_details_watch_button"),
         ) {
           Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
@@ -1050,7 +1140,7 @@ private fun EpgProgramDetailsDialog(
         ) {
           Text(
             text = if (matchedSchedule != null) strings.epgCancelScheduleButton else strings.epgScheduleRecordButton,
-            color = if (matchedSchedule != null) Color(0xFF090A0D) else Color.White,
+            color = Color.White,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1097,4 +1187,28 @@ private fun EpgProgramDetailsDialog(
       }
     }
   }
+}
+
+internal fun isProgramWithinTimeshift(
+  channel: Channel,
+  program: EpgProgram,
+  nowMillis: Long,
+  activeChannelId: String?,
+  activePlaybackProgress: PlaybackProgressState,
+  channelTimeshiftWindowsMs: Map<String, Long>,
+): Boolean {
+  val windowMs =
+    if (channel.id == activeChannelId && activePlaybackProgress.dvrWindowMs > 60_000L) {
+      activePlaybackProgress.dvrWindowMs
+    } else {
+      channelTimeshiftWindowsMs[channel.id] ?: 0L
+    }
+  if (windowMs <= 60_000L) return false
+  val windowStart =
+    if (channel.id == activeChannelId && activePlaybackProgress.windowStartEpochMs > 0L) {
+      activePlaybackProgress.windowStartEpochMs
+    } else {
+      nowMillis - windowMs
+    }
+  return program.startMillis < nowMillis && program.endMillis > windowStart
 }

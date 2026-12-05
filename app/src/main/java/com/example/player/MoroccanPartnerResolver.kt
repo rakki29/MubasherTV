@@ -40,13 +40,12 @@ object MoroccanPartnerResolver {
   const val REFERER_MEDI1TV = "https://www.medi1tv.com/"
   const val ORIGIN_MEDI1TV = "https://www.medi1tv.com"
 
-  const val CANONICAL_2M_PRIMARY =
-    "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8"
   const val CANONICAL_2M_GLOBECAST_EDS =
     "https://cdn-globecast.akamaized.net/live/eds/2m_monde/hls_video_ts_tuhawxpiemz257adfc/2m_monde.m3u8"
   const val CANONICAL_2M_CLOUDFRONT =
     "https://d2qh3gh0k5vp3v.cloudfront.net/v1/master/3722c60a815c199d9c0ef36c5b73da68a62b09d1/cc-n6pess5lwbghr/2M_ES.m3u8"
-  const val CANONICAL_2M_BACKUP = CANONICAL_2M_GLOBECAST_EDS
+  const val CANONICAL_2M_PRIMARY = CANONICAL_2M_GLOBECAST_EDS
+  const val CANONICAL_2M_BACKUP = CANONICAL_2M_CLOUDFRONT
 
   // Live-edge `playlist.m3u8` avoids downloading a huge multi-hour DVR index so Medi1 TV opens in <1.5s
   const val CANONICAL_MEDI1TV_PRIMARY =
@@ -72,7 +71,6 @@ object MoroccanPartnerResolver {
 
   private val TWO_M_FALLBACK_CANDIDATES =
     listOf(
-      CANONICAL_2M_PRIMARY,
       CANONICAL_2M_GLOBECAST_EDS,
       CANONICAL_2M_CLOUDFRONT,
       "https://cdnamd-hls-globecast.akamaized.net/live/ramdisk/2m_monde/hls_video_ts/2m_monde.m3u8",
@@ -184,7 +182,8 @@ object MoroccanPartnerResolver {
     if (isRawIpUrl(lower)) return true
     return when (key) {
       KEY_2M ->
-        lower.contains("live.snrtlive.ma") ||
+        lower.contains("cdn-redge.media") ||
+          lower.contains("live.snrtlive.ma") ||
           lower.contains("tvanywhere.ae") ||
           lower.contains("185.9.2.18")
       KEY_MEDI1TV ->
@@ -262,7 +261,7 @@ object MoroccanPartnerResolver {
       direct.sortedBy { url ->
         val l = url.lowercase(Locale.US)
         when {
-          l.contains("cdn-redge.media") || l.contains("cloudfront.net") -> 0
+          l.contains("cloudfront.net") -> 0
           l.contains("2m_monde") || l.contains("2m_maroc") -> 1
           l.contains("globecast") || l.contains("soread") || l.contains("2m") -> 2
           else -> 3
@@ -417,7 +416,7 @@ object MoroccanPartnerResolver {
           val streamUrl = line.substringBefore("|").trim()
           if (isPlayableVideoHls(streamUrl)) {
             val matchedKey = matchPartnerM3uKey(currentTvgId, currentName, streamUrl)
-            if (matchedKey != null) {
+            if (matchedKey != null && !isStalePartnerUrl(matchedKey, streamUrl)) {
               val bucket = results.getOrPut(matchedKey) { LinkedHashSet() }
               bucket.add(streamUrl)
               if (matchedKey == KEY_MEDI1TV && streamUrl.contains("easybroadcast.io", ignoreCase = true)) {
@@ -554,10 +553,10 @@ object MoroccanPartnerResolver {
         KEY_2M -> {
           // 1. Prioritize direct fast official CDNs in parallel FIRST (avoid wasting 4.5s scraping 2m.ma SPA)
           TWO_M_FALLBACK_CANDIDATES.forEach { candidates.add(it) }
-          if (configuredPrimary.isNotBlank() && isPlayableVideoHls(configuredPrimary)) {
+          if (configuredPrimary.isNotBlank() && isPlayableVideoHls(configuredPrimary) && !isStalePartnerUrl(key, configuredPrimary)) {
             candidates.add(configuredPrimary)
           }
-          if (configuredBackup.isNotBlank() && isPlayableVideoHls(configuredBackup)) {
+          if (configuredBackup.isNotBlank() && isPlayableVideoHls(configuredBackup) && !isStalePartnerUrl(key, configuredBackup)) {
             candidates.add(configuredBackup)
           }
         }

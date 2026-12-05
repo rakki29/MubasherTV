@@ -56,7 +56,7 @@ object UiSoundEffects {
     if (initialized) return
     initialized = true
     runCatching {
-      val wavFile = File(appContext.cacheDir, "ui_focus_soft_tick.wav")
+      val wavFile = File(appContext.cacheDir, "ui_focus_soft_tick_v2.wav")
       if (!wavFile.exists() || wavFile.length() < 100L) {
         val wavBytes = buildSoftFocusTickWav()
         FileOutputStream(wavFile).use { out ->
@@ -96,7 +96,7 @@ object UiSoundEffects {
     val id = focusTickSoundId
     if (id <= 0) return
     runCatching {
-      pool.play(id, 0.24f, 0.24f, 1, 0, 1.0f)
+      pool.play(id, 0.85f, 0.85f, 1, 0, 1.0f)
     }
   }
 
@@ -117,7 +117,7 @@ object UiSoundEffects {
       val decay = exp(-progress * 6.0)
       val fundamental = sin(phase)
       val harmonic = 0.20 * sin(phase * 2.0) * exp(-progress * 10.0)
-      val sample = ((fundamental + harmonic) * attack * decay * 0.42 * Short.MAX_VALUE)
+      val sample = ((fundamental + harmonic) * attack * decay * 0.85 * Short.MAX_VALUE)
         .toInt()
         .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
       pcmBytes[i * 2] = (sample and 0xFF).toByte()

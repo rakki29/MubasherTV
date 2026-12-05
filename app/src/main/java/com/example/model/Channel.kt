@@ -97,4 +97,5 @@ data class RemotePreferences(
   val okAction: OkButtonAction = OkButtonAction.SHOW_INFO_BAR,
   val osdTimeoutSeconds: Int = 7,
   val uiFocusSoundEnabled: Boolean = true,
+  val showPlayerTopIcons: Boolean = true,
 )

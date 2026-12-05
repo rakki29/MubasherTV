@@ -87,6 +87,8 @@ class PlaylistRepository(private val context: Context) {
 
   fun getRemotePreferences(): RemotePreferences =
     try {
+      val rawTimeout =
+        prefs.getInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, AppConstants.DEFAULT_OSD_TIMEOUT_SECONDS)
       RemotePreferences(
         upDownAction =
           DpadUpDownAction.fromKey(
@@ -96,10 +98,9 @@ class PlaylistRepository(private val context: Context) {
           OkButtonAction.fromKey(
             prefs.getString(AppConstants.KEY_OK_BUTTON_ACTION, OkButtonAction.SHOW_INFO_BAR.key)
           ),
-        osdTimeoutSeconds =
-          prefs.getInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, AppConstants.DEFAULT_OSD_TIMEOUT_SECONDS)
-            .coerceIn(3, 30),
+        osdTimeoutSeconds = if (rawTimeout <= 0) 0 else rawTimeout.coerceIn(3, 30),
         uiFocusSoundEnabled = prefs.getBoolean(AppConstants.KEY_UI_FOCUS_SOUND_ENABLED, true),
+        showPlayerTopIcons = prefs.getBoolean(AppConstants.KEY_SHOW_PLAYER_TOP_ICONS, true),
       )
     } catch (t: Throwable) {
       AppLogger.logError("getRemotePreferences", t)
@@ -108,12 +109,16 @@ class PlaylistRepository(private val context: Context) {
 
   fun saveRemotePreferences(remotePrefs: RemotePreferences) {
     try {
+      val cleanTimeout =
+        if (remotePrefs.osdTimeoutSeconds <= 0) 0
+        else remotePrefs.osdTimeoutSeconds.coerceIn(3, 30)
       prefs
         .edit()
         .putString(AppConstants.KEY_DPAD_UPDOWN_MODE, remotePrefs.upDownAction.key)
         .putString(AppConstants.KEY_OK_BUTTON_ACTION, remotePrefs.okAction.key)
-        .putInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, remotePrefs.osdTimeoutSeconds)
+        .putInt(AppConstants.KEY_OSD_TIMEOUT_SECONDS, cleanTimeout)
         .putBoolean(AppConstants.KEY_UI_FOCUS_SOUND_ENABLED, remotePrefs.uiFocusSoundEnabled)
+        .putBoolean(AppConstants.KEY_SHOW_PLAYER_TOP_ICONS, remotePrefs.showPlayerTopIcons)
         .apply()
     } catch (t: Throwable) {
       AppLogger.logError("saveRemotePreferences", t)
@@ -1062,18 +1067,20 @@ class PlaylistRepository(private val context: Context) {
     val channelsSlotOffset = (channel.number - 1).coerceAtLeast(0)
 
     val fullDaySchedule =
-      (0 until 24).map { hour ->
+      (-12 until 24).mapNotNull { hour ->
         val start = dayStart + hour * hourMs
         val end = start + hourMs
-        val isCurrent = hour == currentHourIndex
+        if (end < nowMillis - 12L * hourMs) return@mapNotNull null
+        val isCurrent = nowMillis in start until end
+        val modIndex = ((hour + channelsSlotOffset) % titles.size + titles.size) % titles.size
         val title =
           if (isCurrent && channel.programTitle.isNotBlank()) {
             channel.programTitle
           } else {
-            titles[(hour + channelsSlotOffset) % titles.size]
+            titles[modIndex]
           }
         val desc =
-          if (hour % 2 == 0) strings.defaultCurrentDesc else strings.defaultNextDesc
+          if (Math.floorMod(hour, 2) == 0) strings.defaultCurrentDesc else strings.defaultNextDesc
         EpgProgram(
           channelId = epgKey,
           title = title,
@@ -1083,19 +1090,21 @@ class PlaylistRepository(private val context: Context) {
         )
       }
 
-    val currentProgram = fullDaySchedule[currentHourIndex]
+    val currentProgram =
+      fullDaySchedule.firstOrNull { nowMillis in it.startMillis until it.endMillis }
+        ?: fullDaySchedule.firstOrNull()
     val nextProgram =
-      if (currentHourIndex + 1 < 24) {
-        fullDaySchedule[currentHourIndex + 1]
+      if (currentProgram != null) {
+        fullDaySchedule.firstOrNull { it.startMillis >= currentProgram.endMillis }
       } else {
-        EpgProgram(
-          channelId = epgKey,
-          title = titles[channelsSlotOffset % titles.size],
-          description = strings.defaultNextDesc,
-          startMillis = dayStart + 24 * hourMs,
-          endMillis = dayStart + 25 * hourMs,
-        )
-      }
+        null
+      } ?: EpgProgram(
+        channelId = epgKey,
+        title = titles[channelsSlotOffset % titles.size],
+        description = strings.defaultNextDesc,
+        startMillis = dayStart + 24 * hourMs,
+        endMillis = dayStart + 25 * hourMs,
+      )
 
     return ChannelEpg(
       current = currentProgram,
@@ -1362,7 +1371,7 @@ class PlaylistRepository(private val context: Context) {
             if (tagName == "programme") {
               if (currentChannelId.isNotEmpty() &&
                 currentTitle.isNotEmpty() &&
-                currentStop >= now - 2L * 3_600_000L
+                currentStop >= now - 12L * 3_600_000L
               ) {
                 val list = programsByChannel.getOrPut(currentChannelId) { mutableListOf() }
                 list.add(
@@ -1394,7 +1403,7 @@ class PlaylistRepository(private val context: Context) {
         val sorted = list.sortedBy { it.startMillis }
         val current = sorted.firstOrNull { now in it.startMillis..it.endMillis }
         val next = sorted.firstOrNull { it.startMillis > now }
-        val upcoming = sorted.filter { it.endMillis >= now - 2L * 3_600_000L }.take(64)
+        val upcoming = sorted.filter { it.endMillis >= now - 12L * 3_600_000L }.take(96)
         ChannelEpg(current = current, next = next, upcoming = upcoming)
       }.toMutableMap()
 

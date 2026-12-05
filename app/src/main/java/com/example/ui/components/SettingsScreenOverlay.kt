@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -66,6 +67,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +112,7 @@ enum class SettingsTab {
   PLAYLISTS,
   NETWORK,
   REMOTE,
+  PLAYER,
   DIAGNOSTICS,
 }
 
@@ -140,6 +143,7 @@ fun SettingsScreenOverlay(
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
+  onUpdateShowPlayerTopIcons: (Boolean) -> Unit = {},
   onUpdateUiFocusSound: (Boolean) -> Unit = {},
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
@@ -320,6 +324,13 @@ fun SettingsScreenOverlay(
                 modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_remote"),
               )
               SettingsTabChip(
+                label = strings.settingsTabPlayer,
+                iconPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                selected = activeTab == SettingsTab.PLAYER,
+                onClick = { activeTab = SettingsTab.PLAYER },
+                modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_player"),
+              )
+              SettingsTabChip(
                 label = strings.settingsTabDiagnostics,
                 iconPainter = painterResource(R.drawable.ic_bug_report),
                 selected = activeTab == SettingsTab.DIAGNOSTICS,
@@ -353,6 +364,7 @@ fun SettingsScreenOverlay(
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
+              onUpdateShowPlayerTopIcons = onUpdateShowPlayerTopIcons,
               onUpdateUiFocusSound = onUpdateUiFocusSound,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
@@ -422,6 +434,13 @@ fun SettingsScreenOverlay(
                 testTag = "settings_tab_remote",
               )
               SettingsSidebarItem(
+                label = strings.settingsTabPlayer,
+                iconPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                selected = activeTab == SettingsTab.PLAYER,
+                onClick = { activeTab = SettingsTab.PLAYER },
+                testTag = "settings_tab_player",
+              )
+              SettingsSidebarItem(
                 label = strings.settingsTabDiagnostics,
                 iconPainter = painterResource(R.drawable.ic_bug_report),
                 selected = activeTab == SettingsTab.DIAGNOSTICS,
@@ -455,6 +474,7 @@ fun SettingsScreenOverlay(
               onUpdateUpDownAction = onUpdateUpDownAction,
               onUpdateOkAction = onUpdateOkAction,
               onUpdateOsdTimeout = onUpdateOsdTimeout,
+              onUpdateShowPlayerTopIcons = onUpdateShowPlayerTopIcons,
               onUpdateUiFocusSound = onUpdateUiFocusSound,
               onRefreshPlaylist = onRefreshPlaylist,
               onOpenDebugLog = onOpenDebugLog,
@@ -510,6 +530,7 @@ private fun SettingsContentContainer(
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
   onUpdateOsdTimeout: (Int) -> Unit,
+  onUpdateShowPlayerTopIcons: (Boolean) -> Unit,
   onUpdateUiFocusSound: (Boolean) -> Unit,
   onRefreshPlaylist: () -> Unit,
   onOpenDebugLog: () -> Unit,
@@ -583,8 +604,15 @@ private fun SettingsContentContainer(
             state = state,
             onUpdateUpDownAction = onUpdateUpDownAction,
             onUpdateOkAction = onUpdateOkAction,
-            onUpdateOsdTimeout = onUpdateOsdTimeout,
             onUpdateUiFocusSound = onUpdateUiFocusSound,
+          )
+        }
+
+        SettingsTab.PLAYER -> {
+          PlayerSettingsSection(
+            state = state,
+            onUpdateOsdTimeout = onUpdateOsdTimeout,
+            onUpdateShowPlayerTopIcons = onUpdateShowPlayerTopIcons,
           )
         }
 
@@ -1479,7 +1507,6 @@ private fun RemoteSettingsSection(
   state: MubasherUiState,
   onUpdateUpDownAction: (DpadUpDownAction) -> Unit,
   onUpdateOkAction: (OkButtonAction) -> Unit,
-  onUpdateOsdTimeout: (Int) -> Unit,
   onUpdateUiFocusSound: (Boolean) -> Unit,
 ) {
   val strings = LocalAppStrings.current
@@ -1544,6 +1571,28 @@ private fun RemoteSettingsSection(
     onClick = { onUpdateUiFocusSound(!prefs.uiFocusSoundEnabled) },
     testTag = "remote_focus_sound_toggle",
   )
+}
+
+@Composable
+private fun PlayerSettingsSection(
+  state: MubasherUiState,
+  onUpdateOsdTimeout: (Int) -> Unit,
+  onUpdateShowPlayerTopIcons: (Boolean) -> Unit,
+) {
+  val strings = LocalAppStrings.current
+  val prefs = state.remotePreferences
+
+  Text(
+    text = strings.playerSettingsTitle,
+    style = MaterialTheme.typography.titleLarge,
+    color = BroadcastTextPrimary,
+    fontWeight = FontWeight.Bold,
+  )
+  Text(
+    text = strings.playerSettingsDesc,
+    style = MaterialTheme.typography.bodyMedium,
+    color = BroadcastTextSecondary,
+  )
 
   HorizontalDivider(color = BroadcastBorder)
 
@@ -1557,9 +1606,12 @@ private fun RemoteSettingsSection(
     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    listOf(4, 7, 10, 15).forEach { seconds ->
+    listOf(4, 7, 10, 15, 0).forEach { seconds ->
       val isSelected = prefs.osdTimeoutSeconds == seconds
       var isFocused by remember { mutableStateOf(false) }
+      val label =
+        if (seconds <= 0) strings.playerDurationAlways
+        else "$seconds ${strings.secondsUnit}"
       Surface(
         onClick = { onUpdateOsdTimeout(seconds) },
         shape = RoundedCornerShape(12.dp),
@@ -1581,7 +1633,7 @@ private fun RemoteSettingsSection(
             .testTag("timeout_${seconds}s"),
       ) {
         Text(
-          text = "$seconds ${strings.secondsUnit}",
+          text = label,
           style = MaterialTheme.typography.labelMedium,
           color = Color.White,
           modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1589,6 +1641,16 @@ private fun RemoteSettingsSection(
       }
     }
   }
+
+  HorizontalDivider(color = BroadcastBorder)
+
+  SelectableOptionRow(
+    title = strings.playerTopIconsTitle,
+    subtitle = strings.playerTopIconsDesc,
+    selected = prefs.showPlayerTopIcons,
+    onClick = { onUpdateShowPlayerTopIcons(!prefs.showPlayerTopIcons) },
+    testTag = "player_top_icons_toggle",
+  )
 }
 
 @Composable

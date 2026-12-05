@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,11 +51,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +78,7 @@ import com.example.model.EpgTimeFormatter
 import com.example.model.EpgTimeZoneMode
 import com.example.model.RecordingItem
 import com.example.model.StreamTelemetry
+import com.example.player.MubasherPlayerManager
 import com.example.player.PlaybackProgressState
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBorder
@@ -111,6 +119,7 @@ fun BottomInfoBar(
   onOpenEpg: () -> Unit,
   onToggleRecord: () -> Unit = {},
   onOpenSettings: () -> Unit,
+  onHideBottomBar: () -> Unit = {},
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -166,6 +175,15 @@ fun BottomInfoBar(
           (currentProgram?.progressFraction(nowMillis) ?: 0.5f).coerceIn(0.03f, 1f)
         }
       val currentClock = EpgTimeFormatter.formatTime(nowMillis, epgTimeZoneMode)
+      val seekBarFocusRequester = remember { FocusRequester() }
+      val timeshiftWindowLabel =
+        remember(playbackProgress.dvrWindowMs, language) {
+          if (hasDvrTimeshift) {
+            MubasherPlayerManager.formatTimeshiftDurationLabel(playbackProgress.dvrWindowMs, language)
+          } else {
+            ""
+          }
+        }
 
       BoxWithConstraints(
         modifier =
@@ -292,7 +310,7 @@ fun BottomInfoBar(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                   ) {
                     Text(
-                      text = strings.timeshiftDvrBadge,
+                      text = strings.timeshiftDynamicBadge(timeshiftWindowLabel),
                       style = MaterialTheme.typography.labelSmall,
                       color = BroadcastEmerald,
                       fontWeight = FontWeight.Bold,
@@ -406,40 +424,122 @@ fun BottomInfoBar(
             }
           }
 
-          // 2. Crisp Monochrome Progress Bar
+          // 2. Crisp Progress / Remote Timeshift Seekbar
+          var isSeekBarFocused by remember { mutableStateOf(false) }
           Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .then(
+                  if (hasDvrTimeshift) {
+                    Modifier
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(
+                        if (isSeekBarFocused) Color.White.copy(alpha = 0.14f)
+                        else Color.Transparent
+                      )
+                      .border(
+                        width = if (isSeekBarFocused) 1.5.dp else 0.dp,
+                        color = if (isSeekBarFocused) BroadcastAmber else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp),
+                      )
+                      .padding(horizontal = 8.dp, vertical = 6.dp)
+                      .focusRequester(seekBarFocusRequester)
+                      .focusProperties {
+                        actionFocusRequesters.getOrNull(0)?.let { down = it }
+                      }
+                      .onFocusChanged {
+                        if (it.isFocused && !isSeekBarFocused) {
+                          UiSoundEffects.playFocusTick()
+                        }
+                        isSeekBarFocused = it.isFocused
+                        if (it.isFocused) onUserInteraction()
+                      }
+                      .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                          when (event.key) {
+                            Key.DirectionLeft -> {
+                              onUserInteraction()
+                              onSeekBy(-30_000L)
+                              true
+                            }
+                            Key.DirectionRight -> {
+                              onUserInteraction()
+                              onSeekBy(30_000L)
+                              true
+                            }
+                            Key.DirectionUp -> {
+                              onHideBottomBar()
+                              true
+                            }
+                            Key.DirectionDown -> {
+                              runCatching { actionFocusRequesters.getOrNull(0)?.requestFocus() }
+                              true
+                            }
+                            else -> false
+                          }
+                        } else {
+                          false
+                        }
+                      }
+                      .focusable()
+                      .testTag("timeshift_seekbar")
+                  } else {
+                    Modifier
+                  }
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(
               text = startLabel,
               style = MaterialTheme.typography.labelSmall,
-              color = BroadcastTextSecondary,
+              color = if (isSeekBarFocused) BroadcastAmber else BroadcastTextSecondary,
+              fontWeight = if (isSeekBarFocused) FontWeight.Bold else FontWeight.Normal,
             )
 
-            Box(
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .height(3.5.dp)
-                  .clip(RoundedCornerShape(50))
-                  .background(BroadcastBorder),
+            BoxWithConstraints(
+              modifier = Modifier.weight(1f).height(if (hasDvrTimeshift) 14.dp else 4.dp),
+              contentAlignment = Alignment.CenterStart,
             ) {
+              val trackHeight = if (isSeekBarFocused) 6.dp else 4.dp
               Box(
                 modifier =
                   Modifier
-                    .fillMaxWidth(progress)
-                    .height(3.5.dp)
+                    .fillMaxWidth()
+                    .height(trackHeight)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.White),
-              )
+                    .background(BroadcastBorder),
+              ) {
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth(progress)
+                      .height(trackHeight)
+                      .clip(RoundedCornerShape(50))
+                      .background(if (isSeekBarFocused || playbackProgress.isTimeshifted) BroadcastAmber else Color.White),
+                )
+              }
+              if (hasDvrTimeshift) {
+                val thumbSize = if (isSeekBarFocused) 13.dp else 9.dp
+                val offsetDp = (maxWidth - thumbSize).coerceAtLeast(0.dp) * progress
+                Box(
+                  modifier =
+                    Modifier
+                      .padding(start = offsetDp)
+                      .size(thumbSize)
+                      .clip(CircleShape)
+                      .background(if (isSeekBarFocused) BroadcastAmber else Color.White)
+                      .border(1.5.dp, Color(0xFF090A0D), CircleShape),
+                )
+              }
             }
 
             Text(
               text = endLabel,
               style = MaterialTheme.typography.labelSmall,
-              color = BroadcastTextSecondary,
+              color = if (isSeekBarFocused) Color.White else BroadcastTextSecondary,
+              fontWeight = if (isSeekBarFocused) FontWeight.Bold else FontWeight.Normal,
             )
           }
 
@@ -454,6 +554,7 @@ fun BottomInfoBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
+            val pillUpRequester = if (hasDvrTimeshift) seekBarFocusRequester else null
             BottomActionPill(
               testTag = "play_pause_button",
               iconPainter =
@@ -462,6 +563,7 @@ fun BottomInfoBar(
               label = if (isPlaying) strings.actionPause else strings.actionPlay,
               isHighlighted = !isPlaying,
               focusRequester = actionFocusRequesters.getOrNull(0),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onTogglePlayPause()
@@ -475,6 +577,7 @@ fun BottomInfoBar(
                 iconPainter = painterResource(R.drawable.ic_fast_rewind),
                 label = strings.timeshiftRewind30s,
                 focusRequester = null,
+                upFocusRequester = pillUpRequester,
                 onClick = {
                   onUserInteraction()
                   onSeekBy(-30_000L)
@@ -486,6 +589,7 @@ fun BottomInfoBar(
                 iconPainter = painterResource(R.drawable.ic_fast_forward),
                 label = strings.timeshiftForward30s,
                 focusRequester = null,
+                upFocusRequester = pillUpRequester,
                 onClick = {
                   onUserInteraction()
                   onSeekBy(30_000L)
@@ -500,6 +604,7 @@ fun BottomInfoBar(
                   isHighlighted = true,
                   highlightTint = BroadcastAmber,
                   focusRequester = null,
+                  upFocusRequester = pillUpRequester,
                   onClick = {
                     onUserInteraction()
                     onJumpToLive()
@@ -514,6 +619,7 @@ fun BottomInfoBar(
               iconPainter = painterResource(R.drawable.ic_playlist_play),
               label = strings.actionChannels,
               focusRequester = actionFocusRequesters.getOrNull(1),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onOpenChannels()
@@ -527,6 +633,7 @@ fun BottomInfoBar(
               label = strings.actionQuality,
               isHighlighted = hasMultipleQualities,
               focusRequester = actionFocusRequesters.getOrNull(2),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onOpenQuality()
@@ -539,6 +646,7 @@ fun BottomInfoBar(
               iconPainter = painterResource(R.drawable.ic_audiotrack),
               label = strings.actionAudio,
               focusRequester = actionFocusRequesters.getOrNull(3),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onOpenAudio()
@@ -551,6 +659,7 @@ fun BottomInfoBar(
               iconPainter = painterResource(R.drawable.ic_subtitles),
               label = strings.actionSubtitles,
               focusRequester = actionFocusRequesters.getOrNull(4),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onOpenSubtitles()
@@ -563,6 +672,7 @@ fun BottomInfoBar(
               iconPainter = rememberVectorPainter(Icons.Rounded.Info),
               label = strings.actionInfo,
               focusRequester = actionFocusRequesters.getOrNull(5),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onOpenStreamInfo()
@@ -579,6 +689,7 @@ fun BottomInfoBar(
               isHighlighted = isFavorite,
               highlightTint = BroadcastAmber,
               focusRequester = actionFocusRequesters.getOrNull(6),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onToggleFavorite()
@@ -591,6 +702,7 @@ fun BottomInfoBar(
               iconPainter = painterResource(R.drawable.ic_calendar),
               label = strings.actionEpg,
               focusRequester = actionFocusRequesters.getOrNull(7),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onOpenEpg()
@@ -613,6 +725,7 @@ fun BottomInfoBar(
               label = recLabel,
               isRecording = isRecordingActive,
               focusRequester = actionFocusRequesters.getOrNull(8),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onToggleRecord()
@@ -625,6 +738,7 @@ fun BottomInfoBar(
               iconPainter = rememberVectorPainter(Icons.Rounded.Settings),
               label = strings.actionSettings,
               focusRequester = actionFocusRequesters.getOrNull(9),
+              upFocusRequester = pillUpRequester,
               onClick = {
                 onUserInteraction()
                 onOpenSettings()
@@ -644,6 +758,7 @@ private fun BottomRecordActionPill(
   label: String,
   isRecording: Boolean,
   focusRequester: FocusRequester?,
+  upFocusRequester: FocusRequester? = null,
   onClick: () -> Unit,
   onFocused: () -> Unit,
 ) {
@@ -672,6 +787,7 @@ private fun BottomRecordActionPill(
       Modifier
         .heightIn(min = 48.dp)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .then(if (upFocusRequester != null) Modifier.focusProperties { up = upFocusRequester } else Modifier)
         .onFocusChanged {
           if (it.isFocused && !isFocused) {
             UiSoundEffects.playFocusTick()
@@ -716,6 +832,7 @@ private fun BottomActionPill(
   isHighlighted: Boolean = false,
   highlightTint: Color = Color.White,
   focusRequester: FocusRequester?,
+  upFocusRequester: FocusRequester? = null,
   onClick: () -> Unit,
   onFocused: () -> Unit,
 ) {
@@ -739,6 +856,7 @@ private fun BottomActionPill(
       Modifier
         .heightIn(min = 48.dp)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .then(if (upFocusRequester != null) Modifier.focusProperties { up = upFocusRequester } else Modifier)
         .onFocusChanged {
           if (it.isFocused && !isFocused) {
             UiSoundEffects.playFocusTick()

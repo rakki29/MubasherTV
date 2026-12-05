@@ -115,6 +115,7 @@ data class MubasherUiState(
   val epgMap: Map<String, ChannelEpg> = emptyMap(),
   val currentChannelEpg: ChannelEpg? = null,
   val selectedEpgProgram: Pair<Channel, EpgProgram>? = null,
+  val channelTimeshiftWindowsMs: Map<String, Long> = emptyMap(),
   val recordings: List<RecordingItem> = emptyList(),
   val scheduledRecordings: List<ScheduledRecording> = emptyList(),
   val dailyRules: List<DailyRecordingRule> = emptyList(),
@@ -200,6 +201,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   private var bottomBarHideJob: Job? = null
   private var sidebarHideJob: Job? = null
+  private var recordingControlsHideJob: Job? = null
+  private var isRecordingDeleteModalOpen: Boolean = false
   private var dvrSchedulerJob: Job? = null
   private var epgTickerJob: Job? = null
   private var updateDownloadJob: Job? = null
@@ -327,7 +330,24 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       try {
         playerManager.playbackProgress.collect { progress ->
-          _uiState.update { it.copy(playbackProgress = progress) }
+          _uiState.update { st ->
+            val currentChId = st.currentChannel?.id
+            val updatedWindows =
+              if (!progress.isLocalRecording && progress.dvrWindowMs > 60_000L && currentChId != null) {
+                val existing = st.channelTimeshiftWindowsMs[currentChId]
+                if (existing == null || kotlin.math.abs(existing - progress.dvrWindowMs) > 30_000L) {
+                  st.channelTimeshiftWindowsMs + (currentChId to progress.dvrWindowMs)
+                } else {
+                  st.channelTimeshiftWindowsMs
+                }
+              } else {
+                st.channelTimeshiftWindowsMs
+              }
+            st.copy(
+              playbackProgress = progress,
+              channelTimeshiftWindowsMs = updatedWindows,
+            )
+          }
         }
       } catch (t: Throwable) {
         AppLogger.logError("observePlayerState.playbackProgress", t)
@@ -841,10 +861,17 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun updateOsdTimeout(seconds: Int) {
-    val updated = _uiState.value.remotePreferences.copy(osdTimeoutSeconds = seconds.coerceIn(3, 30))
+    val sanitized = if (seconds <= 0) 0 else seconds.coerceIn(3, 30)
+    val updated = _uiState.value.remotePreferences.copy(osdTimeoutSeconds = sanitized)
     repository.saveRemotePreferences(updated)
     _uiState.update { it.copy(remotePreferences = updated) }
     resetOsdTimers()
+  }
+
+  fun updateShowPlayerTopIcons(show: Boolean) {
+    val updated = _uiState.value.remotePreferences.copy(showPlayerTopIcons = show)
+    repository.saveRemotePreferences(updated)
+    _uiState.update { it.copy(remotePreferences = updated) }
   }
 
   fun updateUiFocusSound(enabled: Boolean) {
@@ -1411,6 +1438,57 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     _uiState.update { it.copy(selectedEpgProgram = null) }
   }
 
+  fun playEpgProgramFromTimeshift(channel: Channel, program: EpgProgram) {
+    try {
+      sidebarHideJob?.cancel()
+      bottomBarHideJob?.cancel()
+      recordingControlsHideJob?.cancel()
+      val st = _uiState.value
+      val idx = st.channels.indexOfFirst { it.id == channel.id }
+      val targetIndex = if (idx >= 0) idx else st.currentIndex
+      val alreadyLiveSameChannel =
+        st.playingRecording == null &&
+          st.currentChannel?.id == channel.id &&
+          st.playbackStatus is PlaybackStatus.Playing &&
+          st.playbackProgress.dvrWindowMs > 60_000L
+      if (alreadyLiveSameChannel && playerManager.seekToEpochMillis(program.startMillis)) {
+        _uiState.update { cur ->
+          cur.copy(
+            isEpgScreenVisible = false,
+            selectedEpgProgram = null,
+            isSidebarVisible = false,
+            isPlaylistDrawerVisible = false,
+            activeDialog = OsdDialog.NONE,
+            isBottomBarVisible = true,
+            focusRequestTarget = OsdFocusTarget.NONE,
+          )
+        }
+        scheduleBottomBarAutoHide()
+        return
+      }
+      val chEpg = computeChannelEpg(channel, st.epgMap, st.language)
+      repository.saveLastChannelId(channel.id)
+      _uiState.update { cur ->
+        cur.copy(
+          currentIndex = targetIndex,
+          currentChannelEpg = chEpg,
+          playingRecording = null,
+          isEpgScreenVisible = false,
+          selectedEpgProgram = null,
+          isSidebarVisible = false,
+          isPlaylistDrawerVisible = false,
+          activeDialog = OsdDialog.NONE,
+          isBottomBarVisible = true,
+          focusRequestTarget = OsdFocusTarget.NONE,
+        )
+      }
+      playerManager.playChannelAtEpoch(channel, program.startMillis)
+      scheduleBottomBarAutoHide()
+    } catch (t: Throwable) {
+      AppLogger.logError("playEpgProgramFromTimeshift", t)
+    }
+  }
+
   fun setEpgTimeZoneMode(mode: EpgTimeZoneMode) {
     repository.saveEpgTimeZoneMode(mode)
     generatedEpgCache.clear()
@@ -1622,6 +1700,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun playRecording(item: RecordingItem) {
     bottomBarHideJob?.cancel()
     sidebarHideJob?.cancel()
+    recordingControlsHideJob?.cancel()
+    isRecordingDeleteModalOpen = false
     _uiState.update {
       it.copy(
         playingRecording = item,
@@ -1636,12 +1716,16 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       )
     }
     playerManager.playRecordedFile(item)
+    scheduleRecordingControlsAutoHide()
   }
 
   fun closeRecordingPlayer(reopenRecordingsSidebar: Boolean = true) {
+    recordingControlsHideJob?.cancel()
+    isRecordingDeleteModalOpen = false
     val state = _uiState.value
     val canReopenRecordings = reopenRecordingsSidebar && state.recordings.isNotEmpty()
-    playerManager.pausePlayer()
+    // Detach ExoPlayer from the local recording file and resume the last active channel cleanly.
+    state.currentChannel?.let { playerManager.playChannel(it) } ?: playerManager.pausePlayer()
     _uiState.update { st ->
       st.copy(
         playingRecording = null,
@@ -1661,20 +1745,24 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     if (canReopenRecordings) {
       scheduleSidebarAutoHide()
     } else {
-      state.currentChannel?.let { playerManager.playChannel(it) }
       scheduleBottomBarAutoHide()
     }
   }
 
   fun toggleRecordingControls() {
+    val nextVisible = !_uiState.value.isRecordingControlsVisible
     _uiState.update {
-      val next = !it.isRecordingControlsVisible
       it.copy(
-        isRecordingControlsVisible = next,
+        isRecordingControlsVisible = nextVisible,
         focusRequestTarget =
-          if (next) OsdFocusTarget.RECORDING_PLAYER_CONTROLS else OsdFocusTarget.NONE,
-        focusRequestId = if (next) it.focusRequestId + 1 else it.focusRequestId,
+          if (nextVisible) OsdFocusTarget.RECORDING_PLAYER_CONTROLS else OsdFocusTarget.NONE,
+        focusRequestId = if (nextVisible) it.focusRequestId + 1 else it.focusRequestId,
       )
+    }
+    if (nextVisible) {
+      scheduleRecordingControlsAutoHide()
+    } else {
+      recordingControlsHideJob?.cancel()
     }
   }
 
@@ -1685,6 +1773,26 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         focusRequestTarget = OsdFocusTarget.RECORDING_PLAYER_CONTROLS,
         focusRequestId = it.focusRequestId + 1,
       )
+    }
+    scheduleRecordingControlsAutoHide()
+  }
+
+  fun hideRecordingControls() {
+    recordingControlsHideJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isRecordingControlsVisible = false,
+        focusRequestTarget = OsdFocusTarget.NONE,
+      )
+    }
+  }
+
+  fun setRecordingDeleteModalOpen(open: Boolean) {
+    isRecordingDeleteModalOpen = open
+    if (open) {
+      recordingControlsHideJob?.cancel()
+    } else if (_uiState.value.playingRecording != null && _uiState.value.isRecordingControlsVisible) {
+      scheduleRecordingControlsAutoHide()
     }
   }
 
@@ -1704,19 +1812,23 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun deleteRecording(recordingId: String) {
-    val wasPlayingDeleted = _uiState.value.playingRecording?.id == recordingId
-    val updated = recordingRepository.deleteRecording(recordingId)
-    _uiState.update { st ->
-      val nextCategory =
-        if (st.selectedCategory == CategoryKeys.RECORDINGS && updated.isEmpty()) CategoryKeys.ALL
-        else st.selectedCategory
-      st.copy(
-        recordings = updated,
-        selectedCategory = nextCategory,
-      )
-    }
-    if (wasPlayingDeleted) {
-      closeRecordingPlayer(reopenRecordingsSidebar = updated.isNotEmpty())
+    val snapshot = _uiState.value
+    val wasPlayingDeleted = snapshot.playingRecording?.id == recordingId
+    isRecordingDeleteModalOpen = false
+    viewModelScope.launch {
+      val updated = withContext(Dispatchers.IO) { recordingRepository.deleteRecording(recordingId) }
+      _uiState.update { st ->
+        val nextCategory =
+          if (st.selectedCategory == CategoryKeys.RECORDINGS && updated.isEmpty()) CategoryKeys.ALL
+          else st.selectedCategory
+        st.copy(
+          recordings = updated,
+          selectedCategory = nextCategory,
+        )
+      }
+      if (wasPlayingDeleted) {
+        closeRecordingPlayer(reopenRecordingsSidebar = updated.isNotEmpty())
+      }
     }
   }
 
@@ -1773,7 +1885,13 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       state.isEpgScreenVisible -> closeEpgScreen()
       state.isPlaylistDrawerVisible -> focusChannelSidebarFromDrawer()
       state.isSidebarVisible -> hideSidebarAndDrawer()
-      state.playingRecording != null -> closeRecordingPlayer(reopenRecordingsSidebar = true)
+      state.playingRecording != null -> {
+        if (state.isRecordingControlsVisible) {
+          hideRecordingControls()
+        } else {
+          closeRecordingPlayer(reopenRecordingsSidebar = true)
+        }
+      }
       state.isBottomBarVisible -> hideBottomBar()
       else -> showExitConfirmation()
     }
@@ -1819,13 +1937,43 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   fun resetOsdTimers() {
     if (_uiState.value.isBottomBarVisible) scheduleBottomBarAutoHide()
     if (_uiState.value.isSidebarVisible) scheduleSidebarAutoHide()
+    if (_uiState.value.playingRecording != null && _uiState.value.isRecordingControlsVisible) {
+      scheduleRecordingControlsAutoHide()
+    }
+  }
+
+  private fun scheduleRecordingControlsAutoHide() {
+    recordingControlsHideJob?.cancel()
+    val timeoutSec = _uiState.value.remotePreferences.osdTimeoutSeconds
+    if (timeoutSec <= 0) return
+    recordingControlsHideJob =
+      viewModelScope.launch {
+        delay(timeoutSec * 1000L)
+        val s = _uiState.value
+        if (s.playingRecording != null &&
+          s.isRecordingControlsVisible &&
+          !isRecordingDeleteModalOpen &&
+          !s.isSettingsVisible &&
+          !s.isEpgScreenVisible &&
+          s.activeDialog == OsdDialog.NONE
+        ) {
+          _uiState.update {
+            it.copy(
+              isRecordingControlsVisible = false,
+              focusRequestTarget = OsdFocusTarget.NONE,
+            )
+          }
+        }
+      }
   }
 
   private fun scheduleBottomBarAutoHide() {
     bottomBarHideJob?.cancel()
+    val timeoutSec = _uiState.value.remotePreferences.osdTimeoutSeconds
+    if (timeoutSec <= 0) return
     bottomBarHideJob =
       viewModelScope.launch {
-        val timeoutMs = _uiState.value.remotePreferences.osdTimeoutSeconds * 1000L
+        val timeoutMs = timeoutSec * 1000L
         delay(timeoutMs)
         val s = _uiState.value
         if (s.activeDialog == OsdDialog.NONE &&
@@ -1972,7 +2120,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             it.copy(
               appUpdateState =
                 if (info.hasUpdate) AppUpdateState.Available(info)
-                else AppUpdateState.UpToDate(BuildConfig.VERSION_NAME),
+                else AppUpdateState.UpToDate(BuildConfig.VERSION_NAME, info.noReleasesPublished),
             )
           }
           if (info.hasUpdate) {

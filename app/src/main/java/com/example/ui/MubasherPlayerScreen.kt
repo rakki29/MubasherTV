@@ -272,8 +272,9 @@ fun MubasherPlayerScreen(
         modifier = Modifier.align(Alignment.Center),
       )
 
-      // 3. Subtle Live / REC Corner Badge when OSDs are hidden
-      if (!state.isSidebarVisible &&
+      // 3. Subtle Live / REC Corner Badge when OSDs are hidden (gated by Player Top Icons setting)
+      if (state.remotePreferences.showPlayerTopIcons &&
+        !state.isSidebarVisible &&
         !state.isBottomBarVisible &&
         !state.isEpgScreenVisible &&
         !state.isSettingsVisible &&
@@ -361,6 +362,7 @@ fun MubasherPlayerScreen(
         onOpenEpg = { viewModel.openEpgScreen() },
         onToggleRecord = { viewModel.toggleLiveRecording() },
         onOpenSettings = { viewModel.openSettingsScreen() },
+        onHideBottomBar = { viewModel.hideBottomBar() },
         onUserInteraction = { viewModel.resetOsdTimers() },
         modifier = Modifier.align(Alignment.BottomCenter),
       )
@@ -378,6 +380,7 @@ fun MubasherPlayerScreen(
           controlsVisible = state.isRecordingControlsVisible,
           playbackProgress = state.playbackProgress,
           epgTimeZoneMode = state.epgTimeZoneMode,
+          showTopIcons = state.remotePreferences.showPlayerTopIcons,
           primaryFocusRequester = recordingControlFocusRequester,
           onToggleControls = { viewModel.toggleRecordingControls() },
           onTogglePlayPause = { viewModel.togglePlayPause() },
@@ -385,6 +388,8 @@ fun MubasherPlayerScreen(
           onSeekTo = { posMs -> viewModel.seekPlaybackTo(posMs) },
           onDeleteRecording = { recId -> viewModel.deleteRecording(recId) },
           onBackToRecordings = { viewModel.closeRecordingPlayer(reopenRecordingsSidebar = true) },
+          onUserInteraction = { viewModel.resetOsdTimers() },
+          onDeleteModalVisibilityChanged = { isOpen -> viewModel.setRecordingDeleteModalOpen(isOpen) },
           modifier = Modifier.fillMaxSize(),
         )
       }
@@ -421,12 +426,16 @@ fun MubasherPlayerScreen(
         epgProvider = { ch -> viewModel.resolvedEpg(ch) },
         epgTimeZoneMode = state.epgTimeZoneMode,
         selectedProgram = state.selectedEpgProgram,
+        activeChannelId = state.currentChannel?.id,
+        activePlaybackProgress = state.playbackProgress,
+        channelTimeshiftWindowsMs = state.channelTimeshiftWindowsMs,
         recordings = state.recordings,
         scheduledRecordings = state.scheduledRecordings,
         dailyRules = state.dailyRules,
         onToggleTimeZone = { mode -> viewModel.setEpgTimeZoneMode(mode) },
         onSelectProgramDetails = { ch, prog -> viewModel.openEpgProgramDetails(ch, prog) },
         onCloseProgramDetails = { viewModel.closeEpgProgramDetails() },
+        onPlayTimeshiftProgram = { ch, prog -> viewModel.playEpgProgramFromTimeshift(ch, prog) },
         onScheduleRecord = { ch, prog -> viewModel.scheduleEpgRecording(ch, prog) },
         onCancelSchedule = { schedId -> viewModel.cancelScheduledRecording(schedId) },
         onToggleDailyRule = { ch, prog -> viewModel.toggleDailyRecordingRule(ch, prog) },
@@ -472,6 +481,7 @@ fun MubasherPlayerScreen(
         onUpdateUpDownAction = { action -> viewModel.updateUpDownAction(action) },
         onUpdateOkAction = { action -> viewModel.updateOkAction(action) },
         onUpdateOsdTimeout = { sec -> viewModel.updateOsdTimeout(sec) },
+        onUpdateShowPlayerTopIcons = { show -> viewModel.updateShowPlayerTopIcons(show) },
         onUpdateUiFocusSound = { enabled -> viewModel.updateUiFocusSound(enabled) },
         onRefreshPlaylist = { viewModel.refreshPlaylist(silent = false) },
         onOpenDebugLog = { viewModel.toggleDebugLog() },

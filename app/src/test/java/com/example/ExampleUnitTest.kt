@@ -17,6 +17,7 @@ import com.example.model.EpgTimeZoneMode
 import com.example.model.PlaylistData
 import com.example.model.RecordingItem
 import com.example.model.RecordingRetentionPolicy
+import com.example.model.RemotePreferences
 import com.example.model.ScheduledRecording
 import com.example.network.ChannelSourceOverride
 import com.example.network.DohProvider
@@ -29,13 +30,16 @@ import com.example.network.NetworkRuntimeConfig
 import com.example.player.FranceTntStreamResolver
 import com.example.player.HlsDvrRecorder
 import com.example.player.MoroccanPartnerResolver
+import com.example.player.MubasherPlayerManager
 import com.example.player.NewsStreamResolver
+import com.example.player.PlaybackProgressState
 import com.example.player.PlaybackStatus
 import com.example.player.SnrtStreamResolver
 import com.example.player.SnrtTokenStore
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.MubasherViewModel
+import com.example.ui.components.isProgramWithinTimeshift
 import com.example.util.AppUpdateChecker
 import com.example.util.UiSoundEffects
 import org.junit.Assert.assertEquals
@@ -553,13 +557,22 @@ class ExampleUnitTest {
       ).first,
     )
 
+    assertTrue(
+      MoroccanPartnerResolver.isStalePartnerUrl(
+        MoroccanPartnerResolver.KEY_2M,
+        "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+      )
+    )
+
     val m3u =
       """
       #EXTM3U
       #EXTINF:-1 tvg-id="2M.ma",2M Monde
       http://185.9.2.18/chid_218/index.m3u8
-      #EXTINF:-1 tvg-id="2M.ma",2M Monde Official
+      #EXTINF:-1 tvg-id="2M.ma",2M Monde Redge Stale
       https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8
+      #EXTINF:-1 tvg-id="2M.ma",2M Monde Official
+      ${MoroccanPartnerResolver.CANONICAL_2M_GLOBECAST_EDS}
       #EXTINF:-1 tvg-id="Medi1TV.ma",Medi1 TV
       https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8
       """.trimIndent()
@@ -782,7 +795,7 @@ class ExampleUnitTest {
     // Moroccan & Arabic News streams must remain direct when proxyFranceTntOnly = true
     assertFalse(
       NetworkRuntimeConfig.shouldProxyUrl(
-        "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+        MoroccanPartnerResolver.CANONICAL_2M_GLOBECAST_EDS,
         prefs,
       )
     )
@@ -981,7 +994,7 @@ class ExampleUnitTest {
       // Even while watching France 2, background Moroccan/News/Logo/DoH/GitHub/LAN requests stay DIRECT
       listOf(
         "https://cdn.live.easybroadcast.io/abr_corp/73_aloula_w1dqfwm/playlist_dvr.m3u8",
-        "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+        MoroccanPartnerResolver.CANONICAL_2M_GLOBECAST_EDS,
         "https://live-hls-web-aja.getaj.net/AJA/index.m3u8",
         "https://live.france24.com/hls/live/2037222/F24_AR_HI_HLS/master.m3u8",
         "https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320",
@@ -1015,7 +1028,7 @@ class ExampleUnitTest {
       // GitHub API release checks always bypass user proxy
       assertEquals(
         java.net.Proxy.NO_PROXY,
-        DynamicNetworkProxySelector.select(java.net.URI("https://api.github.com/repos/rakkikhalid-eng/MubasherTV/releases/latest"))[0],
+        DynamicNetworkProxySelector.select(java.net.URI("https://api.github.com/repos/rakki29/MubasherTV/releases/latest"))[0],
       )
 
       // 3. When proxyFranceTntOnly = false with SOCKS5, non-France channels also use SOCKS proxy
@@ -1083,11 +1096,11 @@ class ExampleUnitTest {
         "tag_name": "v1.2",
         "name": "Mubasher TV v1.2",
         "body": "Bug fixes and TNT improvements",
-        "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.2",
+        "html_url": "https://github.com/rakki29/MubasherTV/releases/tag/v1.2",
         "assets": [
           {
             "name": "MubasherTV-v1.2.apk",
-            "browser_download_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.2/MubasherTV-v1.2.apk"
+            "browser_download_url": "https://github.com/rakki29/MubasherTV/releases/download/v1.2/MubasherTV-v1.2.apk"
           }
         ]
       }
@@ -1096,7 +1109,7 @@ class ExampleUnitTest {
     assertEquals("1.2", info.latestVersion)
     assertTrue(info.hasUpdate)
     assertEquals(
-      "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.2/MubasherTV-v1.2.apk",
+      "https://github.com/rakki29/MubasherTV/releases/download/v1.2/MubasherTV-v1.2.apk",
       info.downloadUrl,
     )
   }
@@ -1442,11 +1455,11 @@ class ExampleUnitTest {
         "tag_name": "v1.3",
         "name": "Mubasher TV 1.3",
         "body": "Bug fixes",
-        "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.3",
+        "html_url": "https://github.com/rakki29/MubasherTV/releases/tag/v1.3",
         "assets": [
           {
             "name": "MubasherTV-v1.3.apk",
-            "browser_download_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.3/MubasherTV-v1.3.apk"
+            "browser_download_url": "https://github.com/rakki29/MubasherTV/releases/download/v1.3/MubasherTV-v1.3.apk"
           }
         ]
       }
@@ -1455,21 +1468,21 @@ class ExampleUnitTest {
     val apkInfo = AppUpdateChecker.parseLatestReleaseJson(withApkJson, "1.2")
     assertTrue(apkInfo.hasUpdate)
     assertTrue(apkInfo.isDirectApk)
-    assertEquals("https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.3/MubasherTV-v1.3.apk", apkInfo.downloadUrl)
+    assertEquals("https://github.com/rakki29/MubasherTV/releases/download/v1.3/MubasherTV-v1.3.apk", apkInfo.downloadUrl)
 
     val withoutApkJson =
       """
       {
         "tag_name": "v1.3",
         "name": "Mubasher TV 1.3",
-        "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.3",
+        "html_url": "https://github.com/rakki29/MubasherTV/releases/tag/v1.3",
         "assets": []
       }
       """.trimIndent()
     val htmlInfo = AppUpdateChecker.parseLatestReleaseJson(withoutApkJson, "1.2")
     assertTrue(htmlInfo.hasUpdate)
     assertFalse(htmlInfo.isDirectApk)
-    assertEquals("https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.3", htmlInfo.downloadUrl)
+    assertEquals("https://github.com/rakki29/MubasherTV/releases/tag/v1.3", htmlInfo.downloadUrl)
   }
 
   @Test
@@ -1716,11 +1729,11 @@ class ExampleUnitTest {
           "tag_name": "v1.4",
           "name": "Mubasher TV v1.4",
           "draft": false,
-          "html_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/tag/v1.4",
+          "html_url": "https://github.com/rakki29/MubasherTV/releases/tag/v1.4",
           "assets": [
             {
               "name": "MubasherTV-v1.4.apk",
-              "browser_download_url": "https://github.com/rakkikhalid-eng/MubasherTV/releases/download/v1.4/MubasherTV-v1.4.apk"
+              "browser_download_url": "https://github.com/rakki29/MubasherTV/releases/download/v1.4/MubasherTV-v1.4.apk"
             }
           ]
         }
@@ -1731,5 +1744,130 @@ class ExampleUnitTest {
     assertEquals("1.4", parsed?.latestVersion)
     assertTrue(parsed?.hasUpdate == true)
     assertTrue(parsed?.isDirectApk == true)
+  }
+
+  @Test
+  fun appUpdateCheckerHandlesEmptyReleasesArrayGracefully() {
+    val emptyParsed = AppUpdateChecker.parseReleaseListJson("[]", currentVersion = "1.5")
+    assertNotNull(emptyParsed)
+    assertFalse(emptyParsed?.hasUpdate == true)
+    assertTrue(emptyParsed?.noReleasesPublished == true)
+    assertEquals(AppUpdateChecker.GITHUB_RELEASES_PAGE_URL, emptyParsed?.downloadUrl)
+  }
+
+  @Test
+  fun timeshiftHelpersCalculateSeekPositionAndFormatDynamicWindow() {
+    // Insufficient window (<= 60s) or invalid start returns null
+    assertNull(MubasherPlayerManager.calculateTimeshiftSeekPositionMs(1_000_000L, 45_000L, 1_010_000L))
+    assertNull(MubasherPlayerManager.calculateTimeshiftSeekPositionMs(0L, 3_600_000L, 1_010_000L))
+
+    val windowStart = 1_000_000_000L
+    val duration2h = 7_200_000L
+    // Future target beyond windowEnd returns null
+    assertNull(
+      MubasherPlayerManager.calculateTimeshiftSeekPositionMs(
+        windowStart,
+        duration2h,
+        windowStart + duration2h + 60_000L,
+      )
+    )
+    // Target earlier than windowStart clamps to 0L
+    assertEquals(
+      0L,
+      MubasherPlayerManager.calculateTimeshiftSeekPositionMs(windowStart, duration2h, windowStart - 120_000L),
+    )
+    // Exact offset inside DVR window
+    assertEquals(
+      1_800_000L,
+      MubasherPlayerManager.calculateTimeshiftSeekPositionMs(windowStart, duration2h, windowStart + 1_800_000L),
+    )
+
+    // Dynamic duration label formatting
+    assertEquals("45m", MubasherPlayerManager.formatTimeshiftDurationLabel(45L * 60_000L, AppLanguage.ENGLISH))
+    assertEquals("45د", MubasherPlayerManager.formatTimeshiftDurationLabel(45L * 60_000L, AppLanguage.ARABIC))
+    assertEquals("2h", MubasherPlayerManager.formatTimeshiftDurationLabel(2L * 3_600_000L, AppLanguage.ENGLISH))
+    assertEquals("2س", MubasherPlayerManager.formatTimeshiftDurationLabel(2L * 3_600_000L, AppLanguage.ARABIC))
+    assertEquals("2h 30m", MubasherPlayerManager.formatTimeshiftDurationLabel(150L * 60_000L, AppLanguage.ENGLISH))
+    assertEquals("2س 30د", MubasherPlayerManager.formatTimeshiftDurationLabel(150L * 60_000L, AppLanguage.ARABIC))
+  }
+
+  @Test
+  fun isProgramWithinTimeshiftEvaluatesActiveAndCachedChannelWindows() {
+    val ch = Channel(1, "snrt_al_aoula", "الأولى", "Al Aoula", "", "https://example.com/aoula.m3u8", epgId = "AlAoula.ma")
+    val now = 1_700_000_000_000L
+    val twoHoursMs = 2L * 3_600_000L
+    val activeProgress =
+      PlaybackProgressState(
+        dvrWindowMs = twoHoursMs,
+        windowStartEpochMs = now - twoHoursMs,
+      )
+
+    val eligiblePast = EpgProgram("snrt_al_aoula", "Past Show", "Desc", now - 3_600_000L, now - 1_800_000L)
+    val expiredPast = EpgProgram("snrt_al_aoula", "Old Show", "Desc", now - 4L * 3_600_000L, now - 3L * 3_600_000L)
+    val futureProgram = EpgProgram("snrt_al_aoula", "Upcoming", "Desc", now + 1_800_000L, now + 3_600_000L)
+
+    assertTrue(
+      isProgramWithinTimeshift(
+        channel = ch,
+        program = eligiblePast,
+        nowMillis = now,
+        activeChannelId = "snrt_al_aoula",
+        activePlaybackProgress = activeProgress,
+        channelTimeshiftWindowsMs = emptyMap(),
+      )
+    )
+    assertFalse(
+      isProgramWithinTimeshift(
+        channel = ch,
+        program = expiredPast,
+        nowMillis = now,
+        activeChannelId = "snrt_al_aoula",
+        activePlaybackProgress = activeProgress,
+        channelTimeshiftWindowsMs = emptyMap(),
+      )
+    )
+    assertFalse(
+      isProgramWithinTimeshift(
+        channel = ch,
+        program = futureProgram,
+        nowMillis = now,
+        activeChannelId = "snrt_al_aoula",
+        activePlaybackProgress = activeProgress,
+        channelTimeshiftWindowsMs = emptyMap(),
+      )
+    )
+
+    // Non-active channel uses cached per-channel DVR window
+    assertTrue(
+      isProgramWithinTimeshift(
+        channel = ch,
+        program = eligiblePast,
+        nowMillis = now,
+        activeChannelId = "ma_2m",
+        activePlaybackProgress = PlaybackProgressState(),
+        channelTimeshiftWindowsMs = mapOf("snrt_al_aoula" to twoHoursMs),
+      )
+    )
+    assertFalse(
+      isProgramWithinTimeshift(
+        channel = ch,
+        program = eligiblePast,
+        nowMillis = now,
+        activeChannelId = "ma_2m",
+        activePlaybackProgress = PlaybackProgressState(),
+        channelTimeshiftWindowsMs = emptyMap(),
+      )
+    )
+  }
+
+  @Test
+  fun remotePreferencesSupportsAlwaysVisibleOsdAndTopIconsToggle() {
+    val defaults = RemotePreferences()
+    assertEquals(7, defaults.osdTimeoutSeconds)
+    assertTrue(defaults.showPlayerTopIcons)
+
+    val custom = RemotePreferences(osdTimeoutSeconds = 0, showPlayerTopIcons = false)
+    assertEquals(0, custom.osdTimeoutSeconds)
+    assertFalse(custom.showPlayerTopIcons)
   }
 }

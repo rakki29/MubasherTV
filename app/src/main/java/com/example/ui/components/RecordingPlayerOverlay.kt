@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,12 +55,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -101,6 +108,7 @@ fun RecordingPlayerOverlay(
   controlsVisible: Boolean,
   playbackProgress: PlaybackProgressState,
   epgTimeZoneMode: EpgTimeZoneMode,
+  showTopIcons: Boolean = true,
   primaryFocusRequester: FocusRequester,
   onToggleControls: () -> Unit,
   onTogglePlayPause: () -> Unit,
@@ -108,6 +116,8 @@ fun RecordingPlayerOverlay(
   onSeekTo: (Long) -> Unit,
   onDeleteRecording: (String) -> Unit,
   onBackToRecordings: () -> Unit,
+  onUserInteraction: () -> Unit = {},
+  onDeleteModalVisibilityChanged: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   if (recording == null) return
@@ -117,6 +127,11 @@ fun RecordingPlayerOverlay(
   val language = LocalAppLanguage.current
   var thumbnailPath by remember(recording.id) { mutableStateOf<String?>(null) }
   var showDeleteConfirm by remember(recording.id) { mutableStateOf(false) }
+  val seekBarFocusRequester = remember { FocusRequester() }
+
+  LaunchedEffect(showDeleteConfirm) {
+    onDeleteModalVisibilityChanged(showDeleteConfirm)
+  }
 
   LaunchedEffect(recording.id, recording.filePath) {
     thumbnailPath =
@@ -194,63 +209,69 @@ fun RecordingPlayerOverlay(
               )
             ),
       ) {
-        // Top Header Bar: Recording Badge + Channel Logo + Back Button
-        Row(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .align(Alignment.TopCenter)
-              .windowInsetsPadding(WindowInsets.safeDrawing)
-              .padding(horizontal = 18.dp, vertical = 14.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // Top Header Bar: Recording Badge + Channel Logo + Back Button (gated by Player Top Icons setting)
+        if (showTopIcons) {
           Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier =
               Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(BroadcastSurfaceGlass)
-                .border(1.dp, BroadcastBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Box(
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
               modifier =
                 Modifier
-                  .clip(RoundedCornerShape(6.dp))
-                  .background(BroadcastAmber)
-                  .padding(horizontal = 7.dp, vertical = 2.dp),
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(BroadcastSurfaceGlass)
+                  .border(1.dp, BroadcastBorder, RoundedCornerShape(14.dp))
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
+              Box(
+                modifier =
+                  Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(BroadcastAmber)
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+              ) {
+                Text(
+                  text = strings.playingRecordingBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color(0xFF090A0D),
+                  fontWeight = FontWeight.ExtraBold,
+                )
+              }
               Text(
-                text = strings.playingRecordingBadge,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF090A0D),
-                fontWeight = FontWeight.ExtraBold,
+                text = channelName,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = EpgTimeFormatter.formatDateTime(recording.startMillis, epgTimeZoneMode),
+                style = MaterialTheme.typography.labelMedium,
+                color = BroadcastTextSecondary,
               )
             }
-            Text(
-              text = channelName,
-              style = MaterialTheme.typography.titleMedium,
-              color = Color.White,
-              fontWeight = FontWeight.Bold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = EpgTimeFormatter.formatDateTime(recording.startMillis, epgTimeZoneMode),
-              style = MaterialTheme.typography.labelMedium,
-              color = BroadcastTextSecondary,
+
+            RecordingControlPill(
+              testTag = "recording_top_back_button",
+              iconPainter = rememberVectorPainter(Icons.Rounded.Close),
+              label = strings.recPlayerBackToList,
+              focusRequester = null,
+              onFocused = onUserInteraction,
+              onClick = {
+                onUserInteraction()
+                onBackToRecordings()
+              },
             )
           }
-
-          RecordingControlPill(
-            testTag = "recording_top_back_button",
-            iconPainter = rememberVectorPainter(Icons.Rounded.Close),
-            label = strings.recPlayerBackToList,
-            focusRequester = null,
-            onClick = onBackToRecordings,
-          )
         }
 
         // Bottom Standalone Recording Player Controls Card
@@ -367,20 +388,74 @@ fun RecordingPlayerOverlay(
               }
             }
 
-            // Seekbar + Elapsed / Total Time
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Remote-Focusable Seekbar + Elapsed / Total Time
+            var isSeekFocused by remember { mutableStateOf(false) }
+            Column(
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(
+                    if (isSeekFocused) Color.White.copy(alpha = 0.14f) else Color.Transparent
+                  )
+                  .border(
+                    width = if (isSeekFocused) 1.5.dp else 0.dp,
+                    color = if (isSeekFocused) BroadcastAmber else Color.Transparent,
+                    shape = RoundedCornerShape(12.dp),
+                  )
+                  .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
               Slider(
                 value = sliderFraction,
                 onValueChange = { fraction ->
+                  onUserInteraction()
                   onSeekTo((fraction * totalMs).toLong().coerceIn(0L, totalMs))
                 },
                 colors =
                   SliderDefaults.colors(
-                    thumbColor = Color.White,
+                    thumbColor = if (isSeekFocused) BroadcastAmber else Color.White,
                     activeTrackColor = BroadcastAmber,
                     inactiveTrackColor = BroadcastBorder,
                   ),
-                modifier = Modifier.fillMaxWidth().height(28.dp).testTag("recording_seek_slider"),
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .focusRequester(seekBarFocusRequester)
+                    .focusProperties { down = primaryFocusRequester }
+                    .onFocusChanged {
+                      if (it.isFocused && !isSeekFocused) {
+                        UiSoundEffects.playFocusTick()
+                      }
+                      isSeekFocused = it.isFocused
+                      if (it.isFocused) onUserInteraction()
+                    }
+                    .onPreviewKeyEvent { event ->
+                      if (event.type == KeyEventType.KeyDown) {
+                        when (event.key) {
+                          Key.DirectionLeft -> {
+                            onUserInteraction()
+                            onSeekBy(-15_000L)
+                            true
+                          }
+                          Key.DirectionRight -> {
+                            onUserInteraction()
+                            onSeekBy(15_000L)
+                            true
+                          }
+                          Key.DirectionDown -> {
+                            runCatching { primaryFocusRequester.requestFocus() }
+                            true
+                          }
+                          else -> false
+                        }
+                      } else {
+                        false
+                      }
+                    }
+                    .focusable()
+                    .testTag("recording_seek_slider"),
               )
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -389,7 +464,7 @@ fun RecordingPlayerOverlay(
                 Text(
                   text = formatRecordingDuration(positionMs),
                   style = MaterialTheme.typography.labelSmall,
-                  color = BroadcastTextPrimary,
+                  color = if (isSeekFocused) BroadcastAmber else BroadcastTextPrimary,
                   fontWeight = FontWeight.SemiBold,
                 )
                 Text(
@@ -411,7 +486,12 @@ fun RecordingPlayerOverlay(
                 iconPainter = painterResource(R.drawable.ic_fast_rewind),
                 label = strings.recPlayerRewind15s,
                 focusRequester = null,
-                onClick = { onSeekBy(-15_000L) },
+                upFocusRequester = seekBarFocusRequester,
+                onFocused = onUserInteraction,
+                onClick = {
+                  onUserInteraction()
+                  onSeekBy(-15_000L)
+                },
               )
               RecordingControlPill(
                 testTag = "recording_play_pause_button",
@@ -421,14 +501,24 @@ fun RecordingPlayerOverlay(
                 label = if (isPlaying) strings.actionPause else strings.actionPlay,
                 isHighlighted = true,
                 focusRequester = primaryFocusRequester,
-                onClick = onTogglePlayPause,
+                upFocusRequester = seekBarFocusRequester,
+                onFocused = onUserInteraction,
+                onClick = {
+                  onUserInteraction()
+                  onTogglePlayPause()
+                },
               )
               RecordingControlPill(
                 testTag = "recording_forward_button",
                 iconPainter = painterResource(R.drawable.ic_fast_forward),
                 label = strings.recPlayerForward15s,
                 focusRequester = null,
-                onClick = { onSeekBy(15_000L) },
+                upFocusRequester = seekBarFocusRequester,
+                onFocused = onUserInteraction,
+                onClick = {
+                  onUserInteraction()
+                  onSeekBy(15_000L)
+                },
               )
               Spacer(modifier = Modifier.weight(1f))
               RecordingControlPill(
@@ -437,14 +527,24 @@ fun RecordingPlayerOverlay(
                 label = strings.actionDelete,
                 highlightTint = BroadcastCrimson,
                 focusRequester = null,
-                onClick = { showDeleteConfirm = true },
+                upFocusRequester = seekBarFocusRequester,
+                onFocused = onUserInteraction,
+                onClick = {
+                  onUserInteraction()
+                  showDeleteConfirm = true
+                },
               )
               RecordingControlPill(
                 testTag = "recording_back_to_list_button",
                 iconPainter = painterResource(R.drawable.ic_playlist_play),
                 label = strings.recPlayerBackToList,
                 focusRequester = null,
-                onClick = onBackToRecordings,
+                upFocusRequester = seekBarFocusRequester,
+                onFocused = onUserInteraction,
+                onClick = {
+                  onUserInteraction()
+                  onBackToRecordings()
+                },
               )
             }
           }
@@ -452,7 +552,7 @@ fun RecordingPlayerOverlay(
       }
     }
 
-    if (!controlsVisible && !showDeleteConfirm) {
+    if (showTopIcons && !controlsVisible && !showDeleteConfirm) {
       Box(
         modifier =
           Modifier
@@ -529,7 +629,6 @@ fun RecordingPlayerOverlay(
               onClick = {
                 showDeleteConfirm = false
                 onDeleteRecording(recording.id)
-                onBackToRecordings()
               },
               colors = ButtonDefaults.buttonColors(containerColor = BroadcastCrimson, contentColor = Color.White),
               modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("recording_confirm_delete_btn"),
@@ -551,6 +650,8 @@ private fun RecordingControlPill(
   isHighlighted: Boolean = false,
   highlightTint: Color = Color.White,
   focusRequester: FocusRequester?,
+  upFocusRequester: FocusRequester? = null,
+  onFocused: () -> Unit = {},
   onClick: () -> Unit,
 ) {
   var isFocused by remember { mutableStateOf(false) }
@@ -578,11 +679,13 @@ private fun RecordingControlPill(
       Modifier
         .minimumInteractiveComponentSize()
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .then(if (upFocusRequester != null) Modifier.focusProperties { up = upFocusRequester } else Modifier)
         .onFocusChanged {
           if (it.isFocused && !isFocused) {
             UiSoundEffects.playFocusTick()
           }
           isFocused = it.isFocused
+          if (it.isFocused) onFocused()
         }
         .testTag(testTag),
   ) {
