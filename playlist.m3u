@@ -34,7 +34,7 @@ https://cdn.live.easybroadcast.io/abr_corp/73_arrabia_hthcj4p/playlist_dvr.m3u8
 #EXTINF:-1 tvg-id="Assadissa.ma" tvg-name="السادسة (Assadissa)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/7/7e/Assadissa.png" group-title="SNRT Maroc",السادسة (Assadissa)
 https://cdn.live.easybroadcast.io/abr_corp/73_assadissa_7b7u5n1/playlist_dvr.m3u8
 #EXTINF:-1 tvg-id="2M.ma" tvg-name="دوزيم 2M (2M TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/2M_TV_logo.png?width=320" group-title="SNRT Maroc",دوزيم 2M (2M TV)
-https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8
+https://cdn-globecast.akamaized.net/live/eds/2m_monde/hls_video_ts_tuhawxpiemz257adfc/2m_monde.m3u8
 #EXTINF:-1 tvg-id="Medi1TV.ma" tvg-name="ميدي 1 تيفي (Medi1 TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Medi_1_TV_logo.png?width=320" group-title="SNRT Maroc",ميدي 1 تيفي (Medi1 TV)
 https://cdn.live.easybroadcast.io/abr_corp/83_medi1tv-arabic_g90v4ec/playlist.m3u8
 #EXTINF:-1 tvg-id="France24French.fr" tvg-name="فرانس 24 (فرنسية) (France 24 Français)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/250px-France_24_logo_%282013%29.svg.png" group-title="France TNT",فرانس 24 (فرنسية) (France 24 Français)
