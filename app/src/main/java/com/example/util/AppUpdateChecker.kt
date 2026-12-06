@@ -730,6 +730,9 @@ object AppUpdateChecker {
       val installedInfo = pm.getPackageInfo(context.packageName, flags)
       val installedHashes = extractCertSha256Set(installedInfo)
       val archiveHashes = extractCertSha256Set(archiveInfo)
+      AppLogger.log(
+        "APK cert check: installed=${installedHashes.map { it.take(12) }} archive=${archiveHashes.map { it.take(12) }}"
+      )
       if (installedHashes.isNotEmpty() &&
         archiveHashes.isNotEmpty() &&
         (installedHashes intersect archiveHashes).isEmpty()

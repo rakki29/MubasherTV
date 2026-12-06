@@ -48,17 +48,64 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Prepare debug.keystore
+        env:
+          CANONICAL_DEBUG_KEYSTORE_B64: >-
+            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
+            R5cEFLvjUIEdG6ix4Up20NE8A4bICAdsAgInEA==
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               base64 -d debug.keystore.base64 > debug.keystore
             else
-              keytool -genkeypair -v -keystore debug.keystore \
-                -storepass android -alias androiddebugkey -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+              printf '%s' "$CANONICAL_DEBUG_KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > debug.keystore
             fi
           fi
+          keytool -list -v -keystore debug.keystore -storepass android | grep -E "Alias|SHA256"
 
       - name: Validate playlist assets
         run: |
@@ -76,11 +123,17 @@ jobs:
       - name: Prepare MubasherTV-debug.apk artifact
         run: |
           mkdir -p build_artifacts
-          APP_VERSION="$(python3 -c "import re; s=open('app/build.gradle.kts', encoding='utf-8').read(); m=re.search(r'versionName\\s*=\\s*\"([^\"]+)\"', s); print(m.group(1) if m else '1.5')")"
+          APP_VERSION="$(python3 -c "import re; s=open('app/build.gradle.kts', encoding='utf-8').read(); m=re.search(r'versionName\\s*=\\s*\"([^\"]+)\"', s); print(m.group(1) if m else '1.8')")"
           echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           APK_FILE="$(find app/build/outputs/apk/debug -maxdepth 2 -name '*.apk' ! -name '*-unaligned.apk' | head -n 1)"
           if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
             echo "Error: Debug APK was not generated under app/build/outputs/apk/debug" >&2
+            exit 1
+          fi
+          CERT_SHA256="$("$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --print-certs "$APK_FILE" | awk -F': ' '/SHA-256 digest/{print $2; exit}')"
+          EXPECTED_CERT="880dda8e2a5b6cc9bfa84268e63025e3db08eb98dec6559c000781bed2da0fa6"
+          if [ "$CERT_SHA256" != "$EXPECTED_CERT" ]; then
+            echo "Error: Unexpected APK signing certificate $CERT_SHA256 (expected $EXPECTED_CERT)" >&2
             exit 1
           fi
           cp "$APK_FILE" build_artifacts/MubasherTV-debug.apk
@@ -91,7 +144,8 @@ jobs:
             echo "- **Source:** \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA}\`)"
             echo "- **Artifact:** \`MubasherTV-v${APP_VERSION}.apk\`"
             echo "- **Size:** $(du -h build_artifacts/MubasherTV-debug.apk | cut -f1)"
-            echo "- **SHA-256:** \`$(sha256sum build_artifacts/MubasherTV-debug.apk | awk '{print $1}')\`"
+            echo "- **APK SHA-256:** \`$(sha256sum build_artifacts/MubasherTV-debug.apk | awk '{print $1}')\`"
+            echo "- **Signing Cert SHA-256:** \`${CERT_SHA256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload MubasherTV-debug.apk
