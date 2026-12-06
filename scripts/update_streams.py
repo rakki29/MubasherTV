@@ -55,8 +55,6 @@ def referer_for_url(url: str) -> str | None:
         return "https://fr.euronews.com/"
     if "dailymotion" in lower or "dmxleo" in lower or "dmcdn" in lower:
         return "https://www.dailymotion.com/"
-    if "live-kto" in lower:
-        return "https://www.ktotv.com/"
     if "lequipe" in lower:
         return "https://www.lequipe.fr/"
     if "bfm" in lower:

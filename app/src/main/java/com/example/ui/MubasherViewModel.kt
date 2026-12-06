@@ -62,6 +62,9 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -209,6 +212,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   private var sidebarHideJob: Job? = null
   private var recordingControlsHideJob: Job? = null
   private var isRecordingDeleteModalOpen: Boolean = false
+  @Volatile private var stoppedInBackground: Boolean = false
   private var dvrSchedulerJob: Job? = null
   private var epgTickerJob: Job? = null
   private var updateDownloadJob: Job? = null
@@ -340,7 +344,10 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           _uiState.update { st ->
             val currentChId = st.currentChannel?.id
             val updatedWindows =
-              if (!progress.isLocalRecording && progress.dvrWindowMs > 60_000L && currentChId != null) {
+              if (!progress.isLocalRecording &&
+                progress.dvrWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS &&
+                currentChId != null
+              ) {
                 val existing = st.channelTimeshiftWindowsMs[currentChId]
                 if (existing == null || kotlin.math.abs(existing - progress.dvrWindowMs) > 30_000L) {
                   st.channelTimeshiftWindowsMs + (currentChId to progress.dvrWindowMs)
@@ -581,10 +588,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
                 .distinctBy { it.lowercase() }
             val availableCats =
               listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, CategoryKeys.RECORDINGS) + groups
-            val restoredCat = resolveRestoredCategory(snap.selectedCategory, availableCats)
-            val idx =
-              snap.playlistData.channels.indexOfFirst { it.id == snap.lastChannelId }
-                .takeIf { it >= 0 } ?: 0
+            val restoredCat = CategoryKeys.ALL
+            val idx = resolveInitialStartupChannelIndex(snap.playlistData.channels)
             val ch = snap.playlistData.channels.getOrNull(idx)
             val epg =
               ch?.let { computeChannelEpg(it, cachedEpg, snap.language, snap.epgTimeZoneMode) }
@@ -646,6 +651,10 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         // Let the player acquire buffer & first video frame before syncing remote Gist M3U
         delay(650L)
         refreshPlaylist(silent = true)
+
+        viewModelScope.launch(Dispatchers.IO) {
+          prewarmMoroccanAndQuickChannels()
+        }
 
         viewModelScope.launch(Dispatchers.IO) {
           val channels = _uiState.value.channels
@@ -860,26 +869,70 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           }
         }
 
-        // Pre-warm dynamic channels in background so switching to 2M / Medi1 TV / France TNT opens instantaneously
+        // Pre-warm dynamic channels & DVR timeshift windows in background for instant zapping
         launch(Dispatchers.IO) {
-          val client = App.sharedClient(appContext)
-          val prewarmIds = setOf("ma_2m", "ma_medi1tv", "fr_franceinfo", "fr_bfmtv", "fr_cnews")
-          _uiState.value.channels
-            .filter { it.id in prewarmIds }
-            .forEach { ch ->
-              runCatching {
-                when {
-                  com.example.player.MoroccanPartnerResolver.needsDynamicResolution(ch) ->
-                    com.example.player.MoroccanPartnerResolver.resolveStream(ch, client, forceRefresh = false)
-                  com.example.player.FranceTntStreamResolver.needsDynamicResolution(ch) ->
-                    com.example.player.FranceTntStreamResolver.resolveStream(ch, client, forceRefresh = false)
-                }
-              }
-            }
+          prewarmMoroccanAndQuickChannels()
         }
       } catch (t: Throwable) {
         AppLogger.logError("syncSnrtSourcesInBackground", t)
       }
+    }
+  }
+
+  private suspend fun prewarmMoroccanAndQuickChannels() {
+    val client = App.sharedClient(appContext)
+    val moroccanAndQuickChannels =
+      _uiState.value.channels.filter { ch ->
+        SnrtStreamResolver.isSnrtOrEasyBroadcast(ch) ||
+          MoroccanPartnerResolver.needsDynamicResolution(ch) ||
+          ch.id == "fr_franceinfo" ||
+          ch.id == "fr_bfmtv" ||
+          ch.id == "fr_cnews"
+      }
+    coroutineScope {
+      moroccanAndQuickChannels.map { ch ->
+        async(Dispatchers.IO) {
+          runCatching {
+            when {
+              SnrtStreamResolver.isSnrtOrEasyBroadcast(ch) -> {
+                val resolved = SnrtStreamResolver.resolveStream(ch, client, forceRefresh = false)
+                val targetUrl = resolved.primaryUrl.ifBlank { ch.streamUrl }
+                if (targetUrl.contains("playlist_dvr", ignoreCase = true) ||
+                  targetUrl.contains("easybroadcast.io", ignoreCase = true)
+                ) {
+                  val windowMs = SnrtStreamResolver.probeDvrWindowMs(targetUrl, client)
+                  if (SnrtStreamResolver.isRealTimeshiftWindow(windowMs)) {
+                    _uiState.update { st ->
+                      st.copy(channelTimeshiftWindowsMs = st.channelTimeshiftWindowsMs + (ch.id to windowMs))
+                    }
+                  }
+                }
+              }
+              MoroccanPartnerResolver.needsDynamicResolution(ch) -> {
+                val resolved = MoroccanPartnerResolver.resolveStream(ch, client, forceRefresh = false)
+                val targetUrl = resolved.primaryUrl.ifBlank { ch.streamUrl }
+                if (targetUrl.contains("playlist_dvr", ignoreCase = true)) {
+                  val windowMs =
+                    SnrtStreamResolver.probeDvrWindowMs(
+                      streamUrl = targetUrl,
+                      client = client,
+                      referer = MoroccanPartnerResolver.REFERER_MEDI1TV,
+                      origin = MoroccanPartnerResolver.ORIGIN_MEDI1TV,
+                    )
+                  if (SnrtStreamResolver.isRealTimeshiftWindow(windowMs)) {
+                    _uiState.update { st ->
+                      st.copy(channelTimeshiftWindowsMs = st.channelTimeshiftWindowsMs + (ch.id to windowMs))
+                    }
+                  }
+                }
+              }
+              FranceTntStreamResolver.needsDynamicResolution(ch) -> {
+                FranceTntStreamResolver.resolveStream(ch, client, forceRefresh = false)
+              }
+            }
+          }
+        }
+      }.awaitAll()
     }
   }
 
@@ -1550,7 +1603,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         st.playingRecording == null &&
           st.currentChannel?.id == channel.id &&
           st.playbackStatus is PlaybackStatus.Playing &&
-          st.playbackProgress.dvrWindowMs > 60_000L
+          st.playbackProgress.dvrWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS
       if (alreadyLiveSameChannel && playerManager.seekToEpochMillis(program.startMillis)) {
         _uiState.update { cur ->
           cur.copy(
@@ -1586,6 +1639,57 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       scheduleBottomBarAutoHide()
     } catch (t: Throwable) {
       AppLogger.logError("playEpgProgramFromTimeshift", t)
+    }
+  }
+
+  fun getTimeshiftProgramsForChannel(
+    channel: Channel,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): List<EpgProgram> {
+    val st = _uiState.value
+    val windowMs =
+      if (channel.id == st.currentChannel?.id &&
+        st.playbackProgress.dvrWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS
+      ) {
+        st.playbackProgress.dvrWindowMs
+      } else {
+        st.channelTimeshiftWindowsMs[channel.id] ?: 0L
+      }
+    if (windowMs < AppConstants.MIN_TIMESHIFT_WINDOW_MS) return emptyList()
+    val windowStart =
+      if (channel.id == st.currentChannel?.id && st.playbackProgress.windowStartEpochMs > 0L) {
+        st.playbackProgress.windowStartEpochMs
+      } else {
+        nowMillis - windowMs
+      }
+    val epg = computeChannelEpg(channel, st.epgMap, st.language, st.epgTimeZoneMode, nowMillis)
+    return epg.upcoming
+      .filter { prog -> prog.startMillis < nowMillis && prog.endMillis > windowStart }
+      .distinctBy { "${it.startMillis}_${it.title}" }
+      .sortedByDescending { it.startMillis }
+  }
+
+  fun onAppBackgrounded() {
+    if (stoppedInBackground) return
+    stoppedInBackground = true
+    bottomBarHideJob?.cancel()
+    sidebarHideJob?.cancel()
+    recordingControlsHideJob?.cancel()
+    playerManager.stopForBackground()
+  }
+
+  fun onAppForegrounded() {
+    val state = _uiState.value
+    val resumeChannel =
+      shouldResumeOnForeground(
+        wasStoppedInBackground = stoppedInBackground,
+        isPlayingLocalRecording = state.playingRecording != null,
+        currentChannel = state.currentChannel,
+      )
+    stoppedInBackground = false
+    if (resumeChannel != null) {
+      playerManager.playChannel(resumeChannel)
+      resetOsdTimers()
     }
   }
 
@@ -2428,5 +2532,15 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       val targetId = pool[nextScopedIndex].id
       return allChannels.indexOfFirst { it.id == targetId }.takeIf { it >= 0 } ?: 0
     }
+
+    fun resolveInitialStartupChannelIndex(channels: List<Channel>): Int =
+      channels.indexOfFirst { it.id == "aljazeera_ar" }.takeIf { it >= 0 } ?: 0
+
+    fun shouldResumeOnForeground(
+      wasStoppedInBackground: Boolean,
+      isPlayingLocalRecording: Boolean,
+      currentChannel: Channel?,
+    ): Channel? =
+      if (wasStoppedInBackground && !isPlayingLocalRecording) currentChannel else null
   }
 }

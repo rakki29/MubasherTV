@@ -245,7 +245,7 @@ class ExampleUnitTest {
     assertTrue(CategoryKeys.NEWS in state.availableCategories)
     assertTrue(CategoryKeys.SNRT_MAROC in state.availableCategories)
     assertTrue(CategoryKeys.FRANCE_TNT in state.availableCategories)
-    assertEquals(5, state.sidebarChannels.size)
+    assertEquals(6, state.sidebarChannels.size)
     assertTrue(
       state.sidebarChannels.none {
         it.id.startsWith("snrt_") || it.id.startsWith("ma_") || it.id.startsWith("fr_")
@@ -261,7 +261,8 @@ class ExampleUnitTest {
     assertTrue(snrtOnlyState.sidebarChannels.any { it.id == "ma_medi1tv" })
 
     val franceOnlyState = state.copy(selectedCategory = CategoryKeys.FRANCE_TNT)
-    assertEquals(26, franceOnlyState.sidebarChannels.size)
+    assertEquals(25, franceOnlyState.sidebarChannels.size)
+    assertFalse(franceOnlyState.sidebarChannels.any { it.id == "fr_kto" })
     assertTrue(
       franceOnlyState.sidebarChannels.all { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
     )
@@ -612,11 +613,11 @@ class ExampleUnitTest {
     assertEquals(FranceTntStreamResolver.KEY_BFM_BUSINESS, FranceTntStreamResolver.canonicalKeyFor(bfmBusiness))
     assertTrue(bfmBusiness.logoUrl.contains("Logo_BFM_Business_2020.svg"))
 
-    // Verify all 26 French logos use valid Wikimedia Commons / fr.wikipedia URLs
-    assertEquals(26, PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.size)
+    // Verify all 25 French logos use valid Wikimedia Commons / fr.wikipedia URLs (KTO removed)
+    assertEquals(25, PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.size)
     PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.forEach { ch ->
       assertTrue("Missing logo for ${ch.id}", ch.logoUrl.startsWith("https://"))
-      if (ch.id != "fr_euronews" && ch.id != "fr_france24" && ch.id != "fr_kto") {
+      if (ch.id != "fr_euronews" && ch.id != "fr_france24") {
         assertTrue("Expected verified SVG thumbnail URL for ${ch.id}", ch.logoUrl.contains(".svg?width="))
       }
     }
@@ -737,7 +738,7 @@ class ExampleUnitTest {
     assertEquals(9, marocOrdered.size)
 
     val franceOrdered = reordered.filter { it.category == PlaylistRepository.CATEGORY_FRANCE_TNT }
-    assertEquals(26, franceOrdered.size)
+    assertEquals(25, franceOrdered.size)
   }
 
   @Test
@@ -1558,7 +1559,7 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun all26FrenchChannelsCoveredAcross5SettingsGroupsAndRedgeBypassWorks() {
+  fun all25FrenchChannelsCoveredAcross5SettingsGroupsAndRedgeBypassWorks() {
     val groupedKeys =
       FranceTntStreamResolver.FRANCE_TV_GROUP_KEYS +
         FranceTntStreamResolver.TF1_GROUP_KEYS +
@@ -1566,8 +1567,8 @@ class ExampleUnitTest {
         FranceTntStreamResolver.NEWS_INFO_GROUP_KEYS +
         FranceTntStreamResolver.CULTURE_SPORTS_GROUP_KEYS
 
-    assertEquals(26, groupedKeys.size)
-    assertEquals(26, groupedKeys.distinct().size)
+    assertEquals(25, groupedKeys.size)
+    assertEquals(25, groupedKeys.distinct().size)
     val builtInKeys =
       PlaylistRepository.BUILT_IN_FRANCE_TNT_CHANNELS.mapNotNull { FranceTntStreamResolver.canonicalKeyFor(it) }
     assertEquals(builtInKeys.toSet(), groupedKeys.toSet())
@@ -2006,5 +2007,128 @@ class ExampleUnitTest {
     assertEquals("0 KB", LogoCacheManager.formatStorageSize(0L))
     assertEquals("512 KB", LogoCacheManager.formatStorageSize(512L * 1024L))
     assertEquals("2.0 MB", LogoCacheManager.formatStorageSize(2L * 1024L * 1024L))
+  }
+
+  @Test
+  fun startupChannelAlwaysDefaultsToAlJazeeraAndHandlesBackgroundLifecycle() {
+    val list = PlaylistRepository.INSTANT_FALLBACK_CHANNELS
+    assertEquals(0, MubasherViewModel.resolveInitialStartupChannelIndex(list))
+    assertEquals("aljazeera_now", list[1].id)
+
+    val rotated = listOf(list[2], list[3], list[0], list[1])
+    assertEquals(2, MubasherViewModel.resolveInitialStartupChannelIndex(rotated))
+
+    val activeCh = list[0]
+    assertEquals(
+      activeCh,
+      MubasherViewModel.shouldResumeOnForeground(
+        wasStoppedInBackground = true,
+        isPlayingLocalRecording = false,
+        currentChannel = activeCh,
+      ),
+    )
+    assertNull(
+      MubasherViewModel.shouldResumeOnForeground(
+        wasStoppedInBackground = false,
+        isPlayingLocalRecording = false,
+        currentChannel = activeCh,
+      ),
+    )
+    assertNull(
+      MubasherViewModel.shouldResumeOnForeground(
+        wasStoppedInBackground = true,
+        isPlayingLocalRecording = true,
+        currentChannel = activeCh,
+      ),
+    )
+  }
+
+  @Test
+  fun snrtTimeshiftFilterRejectsOneMinuteLiveBuffersAndParsesDvrDuration() {
+    assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(0L))
+    assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(60_000L))
+    assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(120_000L))
+    assertTrue(SnrtStreamResolver.isRealTimeshiftWindow(AppConstants.MIN_TIMESHIFT_WINDOW_MS))
+    assertTrue(SnrtStreamResolver.isRealTimeshiftWindow(6L * 3_600_000L))
+
+    val mediaPlaylist =
+      """
+      #EXTM3U
+      #EXT-X-VERSION:3
+      #EXT-X-TARGETDURATION:10
+      #EXTINF:10.0,
+      seg1.ts
+      #EXTINF:10.0,
+      seg2.ts
+      #EXTINF:10.0,
+      seg3.ts
+      """.trimIndent()
+    assertEquals(30_000L, SnrtStreamResolver.parseHlsDvrWindowMs(mediaPlaylist))
+
+    val dvrManifest =
+      buildString {
+        appendLine("#EXTM3U")
+        appendLine("#EXT-X-TARGETDURATION:10")
+        repeat(24) { idx ->
+          appendLine("#EXTINF:10.0,")
+          appendLine("seg_$idx.ts")
+        }
+      }
+    val dvrMs = SnrtStreamResolver.parseHlsDvrWindowMs(dvrManifest)
+    assertEquals(240_000L, dvrMs)
+    assertTrue(SnrtStreamResolver.isRealTimeshiftWindow(dvrMs))
+  }
+
+  @Test
+  fun leFigaro2mParserCalibratesProgramsToMoroccoGmtAnchors() {
+    // 2026-01-15 13:00:00 UTC/GMT; Figaro HTML shows Paris winter time (CET = UTC+1)
+    // and anchors: 12:45 الأخبار العربية, 20:00 Info Soir, 20:45 المسائية (GMT).
+    val nowGmt = 1768482000000L
+    val figaroHtml =
+      """
+      <section>
+        <div class="program-card">
+          <span class="time">13:45</span>
+          <h3 class="program-title">الأخبار العربية</h3>
+          <span class="genre">Information</span>
+        </div>
+        <div class="program-card">
+          <span class="time">21:00</span>
+          <h3 class="program-title">Info Soir</h3>
+          <span class="genre">Information</span>
+        </div>
+        <div class="program-card">
+          <span class="time">21:45</span>
+          <h3 class="program-title">المسائية</h3>
+          <span class="genre">Information</span>
+        </div>
+      </section>
+      """.trimIndent()
+
+    val parsed = MoroccanEpgProvider.parseLeFigaro2mHtml(figaroHtml, "2M.ma", nowGmt)
+    assertNotNull(parsed)
+    val byTitle = parsed!!.upcoming.associateBy { it.title }
+    assertEquals("12:45", EpgTimeFormatter.formatTime(byTitle["الأخبار العربية"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("20:00", EpgTimeFormatter.formatTime(byTitle["Info Soir"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("20:45", EpgTimeFormatter.formatTime(byTitle["المسائية"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+
+    // Also confirm direct calibration repairs shifted +1h GMT feeds using those exact anchors
+    val shiftedInput =
+      byTitle.values.map {
+        it.copy(startMillis = it.startMillis + 3_600_000L, endMillis = it.endMillis + 3_600_000L)
+      }
+    val recalibrated = MoroccanEpgProvider.calibrate2mProgramsToMoroccoGmt(shiftedInput).associateBy { it.title }
+    assertEquals("12:45", EpgTimeFormatter.formatTime(recalibrated["الأخبار العربية"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("20:00", EpgTimeFormatter.formatTime(recalibrated["Info Soir"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("20:45", EpgTimeFormatter.formatTime(recalibrated["المسائية"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+  }
+
+  @Test
+  fun dvrAlarmSchedulerComputesFuturePreRollTriggerTime() {
+    val now = 1_768_480_000_000L
+    // Already-past trigger (missed while box was off) clamps to now + 1500ms for immediate boot/alarm catch-up
+    assertEquals(now + 1_500L, DvrAlarmScheduler.computeAlarmTriggerTimeMs(now - 30_000L, now))
+    // Upcoming future trigger stays exact
+    assertEquals(now + 120_000L, DvrAlarmScheduler.computeAlarmTriggerTimeMs(now + 120_000L, now))
   }
 }

@@ -4,6 +4,8 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import com.example.MainActivity
 import com.example.config.AppConstants
 import com.example.data.PlaylistRepository
 import com.example.data.RecordingRepository
@@ -34,7 +36,13 @@ object DvrAlarmScheduler {
   const val ACTION_DVR_STATE_CHANGED = "com.example.action.DVR_STATE_CHANGED"
   const val KEY_TRIGGERED_DAILY_JSON = "dvr_triggered_daily_keys"
   private const val ALARM_REQUEST_CODE = 7401
+  private const val ALARM_SHOW_REQUEST_CODE = 7402
   private const val MAX_STORED_DAILY_KEYS = 40
+
+  fun computeAlarmTriggerTimeMs(
+    scheduledTriggerMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Long = maxOf(scheduledTriggerMs, nowMs + 1_500L)
 
   fun dayStampFor(nowMillis: Long, timeZoneMode: EpgTimeZoneMode): String {
     val cal =
@@ -158,34 +166,84 @@ object DvrAlarmScheduler {
     return candidates.minByOrNull { it.triggerAtMillis }
   }
 
-  fun syncAlarms(context: Context) {
+  fun syncAlarms(
+    context: Context,
+    immediateDelayMs: Long? = null,
+  ) {
     try {
       val appCtx = context.applicationContext
       val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
       val pendingIntent = buildAlarmPendingIntent(appCtx)
 
-      val recRepo = RecordingRepository(appCtx)
-      val tzMode = PlaylistRepository(appCtx).getEpgTimeZoneMode()
       val now = System.currentTimeMillis()
-      val scheduled = recRepo.getScheduledRecordings()
-      val dailyRules = recRepo.getDailyRules()
-      val triggeredKeys = getTriggeredDailyKeys(appCtx)
+      val wakeAt =
+        if (immediateDelayMs != null) {
+          now + immediateDelayMs.coerceAtLeast(1_000L)
+        } else {
+          val recRepo = RecordingRepository(appCtx)
+          val tzMode = PlaylistRepository(appCtx).getEpgTimeZoneMode()
+          val scheduled = recRepo.getScheduledRecordings()
+          val dailyRules = recRepo.getDailyRules()
+          val triggeredKeys = getTriggeredDailyKeys(appCtx)
 
-      val next = computeNextTrigger(scheduled, dailyRules, tzMode, now, triggeredKeys)
-      if (next == null) {
-        alarmManager.cancel(pendingIntent)
-        return
-      }
+          val next = computeNextTrigger(scheduled, dailyRules, tzMode, now, triggeredKeys)
+          if (next == null) {
+            alarmManager.cancel(pendingIntent)
+            return
+          }
 
-      val hasEnabledDaily = dailyRules.any { it.enabled }
-      val maxWakeInterval = now + 30L * 60L * 1000L
-      val rawTriggerAt = maxOf(next.triggerAtMillis, now + 10_000L)
-      val wakeAt = if (hasEnabledDaily) minOf(rawTriggerAt, maxWakeInterval) else rawTriggerAt
+          val hasEnabledDaily = dailyRules.any { it.enabled }
+          val maxWakeInterval = now + 30L * 60L * 1000L
+          val rawTriggerAt = computeAlarmTriggerTimeMs(next.triggerAtMillis, now)
+          if (hasEnabledDaily) minOf(rawTriggerAt, maxWakeInterval) else rawTriggerAt
+        }
 
-      alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAt, pendingIntent)
-      AppLogger.log("DvrAlarmScheduler armed wakeup in ${(wakeAt - now) / 1000L}s")
+      scheduleWakeAlarm(appCtx, alarmManager, wakeAt, pendingIntent)
+      AppLogger.log("DvrAlarmScheduler armed AlarmClock wakeup in ${(wakeAt - now) / 1000L}s")
     } catch (t: Throwable) {
       AppLogger.logError("DvrAlarmScheduler.syncAlarms", t)
+    }
+  }
+
+  fun scheduleRetryIn(
+    context: Context,
+    delayMs: Long = 30_000L,
+  ) {
+    syncAlarms(context, immediateDelayMs = delayMs)
+  }
+
+  private fun scheduleWakeAlarm(
+    context: Context,
+    alarmManager: AlarmManager,
+    wakeAtMillis: Long,
+    pendingIntent: PendingIntent,
+  ) {
+    val showIntent =
+      PendingIntent.getActivity(
+        context,
+        ALARM_SHOW_REQUEST_CODE,
+        Intent(context, MainActivity::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+    try {
+      alarmManager.setAlarmClock(
+        AlarmManager.AlarmClockInfo(wakeAtMillis, showIntent),
+        pendingIntent,
+      )
+    } catch (_: SecurityException) {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAtMillis, pendingIntent)
+        } else {
+          alarmManager.setExact(AlarmManager.RTC_WAKEUP, wakeAtMillis, pendingIntent)
+        }
+      } catch (_: Throwable) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAtMillis, pendingIntent)
+        } else {
+          alarmManager.set(AlarmManager.RTC_WAKEUP, wakeAtMillis, pendingIntent)
+        }
+      }
     }
   }
 

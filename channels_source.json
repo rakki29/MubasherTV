@@ -16,6 +16,19 @@
     },
     {
       "number": 2,
+      "id": "aljazeera_now",
+      "name_ar": "الجزيرة الآن",
+      "name_en": "Al Jazeera Now",
+      "logo_url": "https://upload.wikimedia.org/wikipedia/ar/thumb/7/71/Aljazeera.svg/240px-Aljazeera.svg.png",
+      "stream_url": "https://live-hls-web-ajm.getaj.net/AJM/index.m3u8",
+      "backup_stream_url": "https://live-hls-web-ajm24-fa.getaj.net/AJM24/index.m3u8",
+      "program_title": "البث المباشر للأخبار العاجلة",
+      "epg_id": "AlJazeeraMubasher.qa",
+      "category": "News",
+      "country": "QA"
+    },
+    {
+      "number": 3,
       "id": "alarabiya",
       "name_ar": "العربية",
       "name_en": "Al Arabiya",
@@ -28,7 +41,7 @@
       "country": "SA"
     },
     {
-      "number": 3,
+      "number": 4,
       "id": "alhadath",
       "name_ar": "الحدث",
       "name_en": "Al Hadath",
@@ -41,7 +54,7 @@
       "country": "SA"
     },
     {
-      "number": 4,
+      "number": 5,
       "id": "skynews_arabia",
       "name_ar": "سكاي نيوز عربية",
       "name_en": "Sky News Arabia",
@@ -54,7 +67,7 @@
       "country": "AE"
     },
     {
-      "number": 5,
+      "number": 6,
       "id": "france24_ar",
       "name_ar": "فرانس 24",
       "name_en": "France 24 Arabic",
@@ -67,7 +80,7 @@
       "country": "FR"
     },
     {
-      "number": 6,
+      "number": 7,
       "id": "bbc_arabic",
       "name_ar": "بي بي سي عربي",
       "name_en": "BBC News Arabic",
@@ -80,7 +93,7 @@
       "country": "UK"
     },
     {
-      "number": 7,
+      "number": 8,
       "id": "asharq_news",
       "name_ar": "الشرق للأخبار",
       "name_en": "Asharq News",
@@ -93,7 +106,7 @@
       "country": "AE"
     },
     {
-      "number": 8,
+      "number": 9,
       "id": "alaraby_tv",
       "name_ar": "التلفزيون العربي",
       "name_en": "Al Araby TV",
@@ -106,7 +119,7 @@
       "country": "QA"
     },
     {
-      "number": 9,
+      "number": 10,
       "id": "alghad_tv",
       "name_ar": "قناة الغد",
       "name_en": "Al Ghad TV",
@@ -119,7 +132,7 @@
       "country": "EG"
     },
     {
-      "number": 10,
+      "number": 11,
       "id": "almayadeen",
       "name_ar": "الميادين",
       "name_en": "Al Mayadeen",
@@ -132,7 +145,7 @@
       "country": "LB"
     },
     {
-      "number": 11,
+      "number": 12,
       "id": "snrt_al_aoula",
       "name_ar": "الأولى",
       "name_en": "Al Aoula",
@@ -145,7 +158,7 @@
       "country": "MA"
     },
     {
-      "number": 12,
+      "number": 13,
       "id": "snrt_laayoune",
       "name_ar": "العيون",
       "name_en": "Laayoune TV",
@@ -158,7 +171,7 @@
       "country": "MA"
     },
     {
-      "number": 13,
+      "number": 14,
       "id": "snrt_al_maghribia",
       "name_ar": "المغربية",
       "name_en": "Al Maghribia",
@@ -171,7 +184,7 @@
       "country": "MA"
     },
     {
-      "number": 14,
+      "number": 15,
       "id": "snrt_arryadia",
       "name_ar": "الرياضية",
       "name_en": "Arryadia",
@@ -184,7 +197,7 @@
       "country": "MA"
     },
     {
-      "number": 15,
+      "number": 16,
       "id": "snrt_tamazight",
       "name_ar": "تمازيغت",
       "name_en": "Tamazight",
@@ -197,7 +210,7 @@
       "country": "MA"
     },
     {
-      "number": 16,
+      "number": 17,
       "id": "snrt_athaqafia",
       "name_ar": "الثقافية",
       "name_en": "Athaqafia",
@@ -210,7 +223,7 @@
       "country": "MA"
     },
     {
-      "number": 17,
+      "number": 18,
       "id": "snrt_assadissa",
       "name_ar": "السادسة",
       "name_en": "Assadissa",
@@ -223,7 +236,7 @@
       "country": "MA"
     },
     {
-      "number": 18,
+      "number": 19,
       "id": "ma_2m",
       "name_ar": "دوزيم 2M",
       "name_en": "2M TV",
@@ -236,7 +249,7 @@
       "country": "MA"
     },
     {
-      "number": 19,
+      "number": 20,
       "id": "ma_medi1tv",
       "name_ar": "ميدي 1 تيفي",
       "name_en": "Medi1 TV",
@@ -249,7 +262,7 @@
       "country": "MA"
     },
     {
-      "number": 20,
+      "number": 21,
       "id": "fr_france24",
       "name_ar": "فرانس 24 (فرنسية)",
       "name_en": "France 24 Français",
@@ -262,7 +275,7 @@
       "country": "FR"
     },
     {
-      "number": 21,
+      "number": 22,
       "id": "fr_arte",
       "name_ar": "آرتي (ARTE الفرنسية)",
       "name_en": "ARTE Français",
@@ -275,7 +288,7 @@
       "country": "FR"
     },
     {
-      "number": 22,
+      "number": 23,
       "id": "fr_tv5monde_fbs",
       "name_ar": "TV5 موند (فرنسا بلجيكا سويسرا)",
       "name_en": "TV5Monde FBS",
@@ -288,7 +301,7 @@
       "country": "FR"
     },
     {
-      "number": 23,
+      "number": 24,
       "id": "fr_tv5monde_info",
       "name_ar": "TV5 موند إخبارية",
       "name_en": "TV5Monde Info",
@@ -301,7 +314,7 @@
       "country": "FR"
     },
     {
-      "number": 24,
+      "number": 25,
       "id": "fr_franceinfo",
       "name_ar": "فرانس أنفو (franceinfo:)",
       "name_en": "franceinfo:",
@@ -314,7 +327,7 @@
       "country": "FR"
     },
     {
-      "number": 25,
+      "number": 26,
       "id": "fr_bfmtv",
       "name_ar": "بي إف إم تيفي (BFMTV)",
       "name_en": "BFMTV",
@@ -327,7 +340,7 @@
       "country": "FR"
     },
     {
-      "number": 26,
+      "number": 27,
       "id": "fr_cnews",
       "name_ar": "سي نيوز (CNEWS)",
       "name_en": "CNEWS",
@@ -340,7 +353,7 @@
       "country": "FR"
     },
     {
-      "number": 27,
+      "number": 28,
       "id": "fr_euronews",
       "name_ar": "يورونيوز (فرنسية)",
       "name_en": "Euronews Français",
@@ -353,7 +366,7 @@
       "country": "FR"
     },
     {
-      "number": 28,
+      "number": 29,
       "id": "fr_bfmbusiness",
       "name_ar": "بي إف إم بزنس (BFM Business)",
       "name_en": "BFM Business",
@@ -362,19 +375,6 @@
       "backup_stream_url": "",
       "program_title": "Économie, bourse et entreprises en direct",
       "epg_id": "BFMBusiness.fr",
-      "category": "France TNT",
-      "country": "FR"
-    },
-    {
-      "number": 29,
-      "id": "fr_kto",
-      "name_ar": "قناة كاتو (KTO)",
-      "name_en": "KTO TV",
-      "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/KTO_t%C3%A9l%C3%A9vision_catholique_-_logo_2022.png?width=320",
-      "stream_url": "https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8",
-      "backup_stream_url": "",
-      "program_title": "Magazines, culture et spiritualité",
-      "epg_id": "KTOTV.fr",
       "category": "France TNT",
       "country": "FR"
     },

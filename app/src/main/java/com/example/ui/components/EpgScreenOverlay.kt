@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.config.AppConstants
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.model.Channel
@@ -152,7 +153,7 @@ fun EpgScreenOverlay(
   val inspectedEpg = inspectedChannel?.let(epgProvider)
   val inspectedWindowMs =
     inspectedChannel?.let { ch ->
-      if (ch.id == activeChannelId && activePlaybackProgress.dvrWindowMs > 60_000L) {
+      if (ch.id == activeChannelId && activePlaybackProgress.dvrWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS) {
         activePlaybackProgress.dvrWindowMs
       } else {
         channelTimeshiftWindowsMs[ch.id] ?: 0L
@@ -209,7 +210,7 @@ fun EpgScreenOverlay(
                 overflow = TextOverflow.Ellipsis,
               )
               val tsSuffix =
-                if (inspectedWindowMs > 60_000L) {
+                if (inspectedWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS) {
                   " • ${strings.timeshiftDynamicBadge(MubasherPlayerManager.formatTimeshiftDurationLabel(inspectedWindowMs, language))}"
                 } else {
                   ""
@@ -610,7 +611,7 @@ private fun EpgSchedulePane(
             overflow = TextOverflow.Ellipsis,
           )
           val paneSub =
-            if (timeshiftWindowMs > 60_000L) {
+            if (timeshiftWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS) {
               val durLabel = MubasherPlayerManager.formatTimeshiftDurationLabel(timeshiftWindowMs, language)
               "${strings.epgScheduleHeader} • 24h • ${strings.timeshiftDynamicBadge(durLabel)}"
             } else {
@@ -1152,12 +1153,12 @@ internal fun isProgramWithinTimeshift(
   channelTimeshiftWindowsMs: Map<String, Long>,
 ): Boolean {
   val windowMs =
-    if (channel.id == activeChannelId && activePlaybackProgress.dvrWindowMs > 60_000L) {
+    if (channel.id == activeChannelId && activePlaybackProgress.dvrWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS) {
       activePlaybackProgress.dvrWindowMs
     } else {
       channelTimeshiftWindowsMs[channel.id] ?: 0L
     }
-  if (windowMs <= 60_000L) return false
+  if (windowMs < AppConstants.MIN_TIMESHIFT_WINDOW_MS) return false
   val windowStart =
     if (channel.id == activeChannelId && activePlaybackProgress.windowStartEpochMs > 0L) {
       activePlaybackProgress.windowStartEpochMs

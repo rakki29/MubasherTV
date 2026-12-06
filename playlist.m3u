@@ -1,6 +1,8 @@
 #EXTM3U
 #EXTINF:-1 tvg-id="AlJazeera.qa" tvg-name="الجزيرة (Al Jazeera Arabic)" tvg-logo="https://upload.wikimedia.org/wikipedia/ar/thumb/7/71/Aljazeera.svg/240px-Aljazeera.svg.png" group-title="News",الجزيرة (Al Jazeera Arabic)
 https://live-hls-web-aja.getaj.net/AJA/index.m3u8
+#EXTINF:-1 tvg-id="AlJazeeraMubasher.qa" tvg-name="الجزيرة الآن (Al Jazeera Now)" tvg-logo="https://upload.wikimedia.org/wikipedia/ar/thumb/7/71/Aljazeera.svg/240px-Aljazeera.svg.png" group-title="News",الجزيرة الآن (Al Jazeera Now)
+https://live-hls-web-ajm.getaj.net/AJM/index.m3u8
 #EXTINF:-1 tvg-id="AlArabiya.ae" tvg-name="العربية (Al Arabiya)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Al-Arabiya_new_logo.svg/250px-Al-Arabiya_new_logo.svg.png" group-title="News",العربية (Al Arabiya)
 https://live.alarabiya.net/alarabiapublish/alarabiya.smil/playlist.m3u8
 #EXTINF:-1 tvg-id="AlHadath.ae" tvg-name="الحدث (Al Hadath)" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Al_Hadath_TV_logo_2023.svg/250px-Al_Hadath_TV_logo_2023.svg.png" group-title="News",الحدث (Al Hadath)
@@ -55,8 +57,6 @@ https://hls-m010.live-lv3.canalplus-cdn.net/live/disk/cnews-clair-hd/ios-v3-hd-c
 https://euronews.alteox.app/hls/fr_stream.m3u8
 #EXTINF:-1 tvg-id="BFMBusiness.fr" tvg-name="بي إف إم بزنس (BFM Business) (BFM Business)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo_BFM_Business_2020.svg?width=320" group-title="France TNT",بي إف إم بزنس (BFM Business) (BFM Business)
 https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE$BFM_BUSINESS/index.m3u8
-#EXTINF:-1 tvg-id="KTOTV.fr" tvg-name="قناة كاتو (KTO) (KTO TV)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/KTO_t%C3%A9l%C3%A9vision_catholique_-_logo_2022.png?width=320" group-title="France TNT",قناة كاتو (KTO) (KTO TV)
-https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8
 #EXTINF:-1 tvg-id="LEquipe.fr" tvg-name="ليكيب الرياضية (L'Équipe) (L'Équipe)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/Logo-lequipe.svg?width=320" group-title="France TNT",ليكيب الرياضية (L'Équipe) (L'Équipe)
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lequipe/lequipe-dm.m3u8
 #EXTINF:-1 tvg-id="France2.fr" tvg-name="فرانس 2 (France 2) (France 2)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/France_2_2018.svg?width=320" group-title="France TNT",فرانس 2 (France 2) (France 2)

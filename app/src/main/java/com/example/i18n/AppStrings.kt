@@ -281,6 +281,9 @@ interface AppStrings {
   val settingsLogoCacheStatus: (Int, Int, String) -> String
   val toastLogosCached: (Int) -> String
   val toastLogosCleared: String
+  val sidebarTimeshiftProgramsTitle: String
+  val sidebarTimeshiftEmpty: String
+  val sidebarTimeshiftOpenDesc: (String) -> String
 }
 
 object AppStringsProvider {
@@ -589,6 +592,9 @@ private object EnglishStrings : AppStrings {
   }
   override val toastLogosCached: (Int) -> String = { count -> "Saved $count channel logos on device" }
   override val toastLogosCleared = "Saved channel logos cleared"
+  override val sidebarTimeshiftProgramsTitle = "Timeshift Programs"
+  override val sidebarTimeshiftEmpty = "No programs in the timeshift buffer yet."
+  override val sidebarTimeshiftOpenDesc: (String) -> String = { name -> "Timeshift programs for $name" }
 }
 
 private object ArabicStrings : AppStrings {
@@ -885,6 +891,9 @@ private object ArabicStrings : AppStrings {
   }
   override val toastLogosCached: (Int) -> String = { count -> "تم حفظ $count لوغو داخل الجهاز" }
   override val toastLogosCleared = "تم مسح اللوغوهات المحفوظة"
+  override val sidebarTimeshiftProgramsTitle = "برامج التايم شيفت المتاحة"
+  override val sidebarTimeshiftEmpty = "لا توجد برامج سابقة ضمن مدة التايم شيفت حالياً."
+  override val sidebarTimeshiftOpenDesc: (String) -> String = { name -> "برامج التايم شيفت لقناة $name" }
 }
 
 private object FrenchStrings : AppStrings {
@@ -1181,4 +1190,7 @@ private object FrenchStrings : AppStrings {
   }
   override val toastLogosCached: (Int) -> String = { count -> "$count logos enregistrés sur l'appareil" }
   override val toastLogosCleared = "Logos enregistrés effacés"
+  override val sidebarTimeshiftProgramsTitle = "Programmes en Timeshift"
+  override val sidebarTimeshiftEmpty = "Aucun programme dans le buffer Timeshift pour le moment."
+  override val sidebarTimeshiftOpenDesc: (String) -> String = { name -> "Programmes Timeshift de $name" }
 }

@@ -95,8 +95,6 @@ class App : Application(), ImageLoaderFactory {
             host.endsWith("euronews.com") ||
             host.endsWith("alteox.app") ||
             host.endsWith("lequipe.fr") ||
-            host.endsWith("ktotv.com") ||
-            urlStr.contains("live-kto", ignoreCase = true) ||
             host.endsWith("tf1.fr") ||
             host.endsWith("tf1info.fr") ||
             host.endsWith("tf1plus.fr") ||
@@ -189,7 +187,6 @@ class App : Application(), ImageLoaderFactory {
             host.endsWith("ftven.fr") ||
             urlStr.contains("France_Info", ignoreCase = true) ||
             urlStr.contains("frinfo", ignoreCase = true)
-        val needsKtoHeaders = host.endsWith("ktotv.com") || urlStr.contains("live-kto", ignoreCase = true)
         val needsLequipeHeaders = host.endsWith("lequipe.fr")
         val needsEuronewsHeaders = host.endsWith("euronews.com") || host.endsWith("alteox.app")
         val needsTf1Headers =
@@ -259,10 +256,6 @@ class App : Application(), ImageLoaderFactory {
             needsFranceInfoHeaders -> {
               builder.header("Referer", "https://www.francetvinfo.fr/")
               builder.header("Origin", "https://www.francetvinfo.fr")
-            }
-            needsKtoHeaders -> {
-              builder.header("Referer", "https://www.ktotv.com/")
-              builder.header("Origin", "https://www.ktotv.com")
             }
             needsLequipeHeaders -> {
               builder.header("Referer", "https://www.lequipe.fr/")

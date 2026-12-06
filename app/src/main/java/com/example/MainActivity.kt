@@ -192,7 +192,8 @@ class MainActivity : ComponentActivity() {
         // While Bottom InfoBar quick actions are actively focused, DPAD_UP moves to the timeshift
         // seekbar when available (or dismisses the BottomBar otherwise).
         val hasDvrTimeshift =
-          state.playbackProgress.isSeekable && state.playbackProgress.durationMs > 60_000L
+          state.playbackProgress.isSeekable &&
+            state.playbackProgress.durationMs >= com.example.config.AppConstants.MIN_TIMESHIFT_WINDOW_MS
         if (isBottomActionsFocused) {
           viewModel.resetOsdTimers()
           if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !hasDvrTimeshift) {

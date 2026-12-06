@@ -30,15 +30,21 @@ class PlaylistRepositoryTest {
     assertEquals("https://xmltvfr.fr/xmltv/xmltv_tnt.xml.gz", playlist.epgUrl)
     assertEquals("aljazeera_ar", playlist.channels[0].id)
     assertEquals("الجزيرة", playlist.channels[0].nameAr)
-    assertEquals("snrt_al_aoula", playlist.channels[10].id)
-    assertEquals("ma_2m", playlist.channels[17].id)
-    assertEquals("fr_france24", playlist.channels[19].id)
-    assertEquals("fr_euronews", playlist.channels[26].id)
+    assertEquals("aljazeera_now", playlist.channels[1].id)
+    assertEquals("الجزيرة الآن", playlist.channels[1].nameAr)
+    assertEquals("snrt_al_aoula", playlist.channels[11].id)
+    assertEquals("ma_2m", playlist.channels[18].id)
+    assertEquals("fr_france24", playlist.channels[20].id)
+    assertEquals("fr_euronews", playlist.channels[27].id)
     assertEquals("fr_france5", playlist.channels[32].id)
     assertEquals("fr_tf1", playlist.channels[33].id)
     assertEquals("fr_m6", playlist.channels[34].id)
     assertEquals("fr_cstar", playlist.channels[44].id)
-    assertFalse(playlist.channels.any { it.id == "fr_lcp" || it.id == "fr_publicsenat" })
+    assertFalse(
+      playlist.channels.any {
+        it.id == "fr_lcp" || it.id == "fr_publicsenat" || it.id == "fr_kto"
+      }
+    )
   }
 
   @Test

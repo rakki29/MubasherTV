@@ -66,6 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -113,9 +116,20 @@ fun MubasherPlayerScreen(
   val bottomActionFocusRequesters = remember { List(10) { FocusRequester() } }
   val recordingControlFocusRequester = remember { FocusRequester() }
 
-  DisposableEffect(Unit) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner, viewModel) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        when (event) {
+          Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+          Lifecycle.Event.ON_START -> viewModel.onAppForegrounded()
+          else -> Unit
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
-      viewModel.playerManager.pausePlayer()
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      viewModel.onAppBackgrounded()
     }
   }
 
@@ -405,7 +419,11 @@ fun MubasherPlayerScreen(
         programTitleProvider = { ch ->
           viewModel.fastProgramTitle(ch, strings.defaultCurrentProgram)
         },
+        timeshiftProgramsProvider = { ch ->
+          viewModel.getTimeshiftProgramsForChannel(ch)
+        },
         onSelectChannelId = { chId -> viewModel.selectChannelById(chId, closeMenus = true) },
+        onPlayTimeshiftProgram = { ch, prog -> viewModel.playEpgProgramFromTimeshift(ch, prog) },
         onPlayRecording = { rec -> viewModel.playRecording(rec) },
         onDeleteRecording = { recId -> viewModel.deleteRecording(recId) },
         onSecondDpadLeft = { viewModel.openPlaylistDrawer() },

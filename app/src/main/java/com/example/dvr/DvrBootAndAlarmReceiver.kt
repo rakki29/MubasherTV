@@ -3,6 +3,8 @@ package com.example.dvr
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.example.data.PlaylistRepository
 import com.example.data.RecordingRepository
@@ -21,11 +23,22 @@ class DvrBootAndAlarmReceiver : BroadcastReceiver() {
         action == ACTION_QUICKBOOT_POWERON ||
         action == ACTION_HTC_QUICKBOOT_POWERON ||
         action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+        action == Intent.ACTION_TIME_CHANGED ||
+        action == Intent.ACTION_TIMEZONE_CHANGED ||
         action == DvrAlarmScheduler.ACTION_RUN_DVR_ALARM
     if (!isHandledAction) return
 
     val pendingResult = goAsync()
     val appCtx = context.applicationContext
+    val wakeLock =
+      runCatching {
+        val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MubasherTV::DvrBootReceiverLock")?.apply {
+          setReferenceCounted(false)
+          acquire(60_000L)
+        }
+      }.getOrNull()
+
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
         val now = System.currentTimeMillis()
@@ -47,14 +60,33 @@ class DvrBootAndAlarmReceiver : BroadcastReceiver() {
 
         val isDueSoon = next != null && next.triggerAtMillis <= now + 120_000L
         if (isDueSoon) {
-          AppLogger.log("DvrBootAndAlarmReceiver starting background DVR service ($action)")
-          val serviceIntent = Intent(appCtx, DvrRecordingService::class.java)
-          ContextCompat.startForegroundService(appCtx, serviceIntent)
+          AppLogger.log("DvrBootAndAlarmReceiver due soon ($action): starting/arming DVR service")
+          if (action == DvrAlarmScheduler.ACTION_RUN_DVR_ALARM) {
+            runCatching {
+              ContextCompat.startForegroundService(appCtx, Intent(appCtx, DvrRecordingService::class.java))
+            }.onFailure { err ->
+              AppLogger.logError("DvrBootAndAlarmReceiver.startFgs", err)
+              DvrAlarmScheduler.syncAlarms(appCtx, immediateDelayMs = 5_000L)
+            }
+          } else {
+            // On Android 14+/15+ BOOT_COMPLETED FGS launch may be restricted; arm a 2s AlarmClock
+            // (which grants FGS exemption) and also attempt direct start on older API levels.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+              runCatching {
+                ContextCompat.startForegroundService(appCtx, Intent(appCtx, DvrRecordingService::class.java))
+              }
+            }
+            DvrAlarmScheduler.syncAlarms(appCtx, immediateDelayMs = 2_000L)
+          }
+        } else {
+          DvrAlarmScheduler.syncAlarms(appCtx)
         }
-        DvrAlarmScheduler.syncAlarms(appCtx)
       } catch (t: Throwable) {
         AppLogger.logError("DvrBootAndAlarmReceiver.onReceive", t)
       } finally {
+        runCatching {
+          if (wakeLock?.isHeld == true) wakeLock.release()
+        }
         runCatching { pendingResult.finish() }
       }
     }

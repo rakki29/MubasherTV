@@ -122,6 +122,25 @@ object SnrtStreamResolver {
   const val IPTV_ORG_MA_M3U_URL = "https://iptv-org.github.io/iptv/countries/ma.m3u"
   private const val EASYBROADCAST_TOKEN_ENDPOINT = "https://token.easybroadcast.io/all?url="
   private const val M3U_CACHE_TTL_MS = 10L * 60L * 1000L
+  private const val RESOLVED_CACHE_TTL_MS = 10L * 60L * 1000L
+
+  private data class CachedSnrtResolution(
+    val stream: ResolvedSnrtStream,
+    val timestampMs: Long,
+  )
+
+  private val resolvedCache = ConcurrentHashMap<String, CachedSnrtResolution>()
+
+  fun clearCacheFor(channel: Channel) {
+    resolvedCache.remove(channel.id)
+    SnrtTokenStore.clearFor(channel.streamUrl)
+    specFor(channel)?.knownStreamId?.let { id ->
+      SnrtTokenStore.clearFor("https://cdn.live.easybroadcast.io/abr_corp/$id/playlist_dvr.m3u8")
+    }
+  }
+
+  fun isRealTimeshiftWindow(windowMs: Long): Boolean =
+    windowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS
 
   data class SnrtSourceSpec(
     val channelId: String,
@@ -486,66 +505,128 @@ object SnrtStreamResolver {
         )
       }
 
-      if (forceRefresh) {
+      if (!forceRefresh) {
+        val cached = resolvedCache[channel.id]
+        if (cached != null && System.currentTimeMillis() - cached.timestampMs <= RESOLVED_CACHE_TTL_MS) {
+          val stream = cached.stream
+          if (!stream.primaryUrl.contains("easybroadcast.io", ignoreCase = true) ||
+            SnrtTokenStore.getTokenQueryFor(stream.primaryUrl) != null
+          ) {
+            return@withContext stream
+          }
+        }
+      } else {
+        resolvedCache.remove(channel.id)
         SnrtTokenStore.clearFor(configuredPrimary)
         specFor(channel)?.knownStreamId?.let { id ->
           SnrtTokenStore.clearFor("https://cdn.live.easybroadcast.io/abr_corp/$id/playlist_dvr.m3u8")
         }
       }
 
-      val probeClient =
+      val spec = specFor(channel)
+      val fastProbeClient =
         client.newBuilder()
-          .connectTimeout(5, TimeUnit.SECONDS)
-          .readTimeout(7, TimeUnit.SECONDS)
+          .connectTimeout(4, TimeUnit.SECONDS)
+          .readTimeout(5, TimeUnit.SECONDS)
           .build()
 
-      val spec = specFor(channel)
-      val candidates = LinkedHashSet<String>()
-
-      // 1. Scrape official snrtlive.ma page (+ embedded EasyBroadcast player iframe if present)
-      if (spec != null) {
-        withTimeoutOrNull(4_500L) {
-          scrapeSpecPageCandidates(spec, probeClient)
-        }?.forEach { candidates.add(it) }
+      // Fast-path for interactive zapping: sign cached/known EasyBroadcast URL directly without scraping snrtlive.ma
+      if (!forceRefresh) {
+        val fastTarget =
+          when {
+            configuredPrimary.contains("easybroadcast.io", ignoreCase = true) ->
+              configuredPrimary.substringBefore("?")
+            spec != null ->
+              "https://cdn.live.easybroadcast.io/abr_corp/${spec.knownStreamId}/playlist_dvr.m3u8"
+            !configuredPrimary.contains("live.snrtlive.ma", ignoreCase = true) &&
+              isPlayableVideoStreamUrl(configuredPrimary) -> configuredPrimary
+            else -> ""
+          }
+        if (fastTarget.isNotEmpty()) {
+          val isEasy = fastTarget.contains("easybroadcast.io", ignoreCase = true)
+          val signedFast =
+            if (isEasy) {
+              signEasyBroadcastUrl(fastTarget, fastProbeClient, forceFreshToken = false)
+            } else {
+              fastTarget
+            }
+          if (!isEasy || signedFast.contains("token=", ignoreCase = true)) {
+            val fastFallback =
+              configuredBackup.takeIf {
+                it.isNotBlank() && !it.substringBefore("?").equals(fastTarget, ignoreCase = true)
+              } ?: spec?.let { "https://cdn.live.easybroadcast.io/ts_corp/${it.knownStreamId}/playlist_dvr.m3u8" }.orEmpty()
+            val fastStream =
+              ResolvedSnrtStream(
+                primaryUrl = signedFast,
+                fallbackUrl = fastFallback,
+                discoveredBaseUrl = fastTarget,
+              )
+            resolvedCache[channel.id] = CachedSnrtResolution(fastStream, System.currentTimeMillis())
+            return@withContext fastStream
+          }
+        }
       }
 
-      // 2. Configured channel primary stream + its Arryadia-modeled siblings
+      val probeClient = fastProbeClient
+      val candidates = LinkedHashSet<String>()
+
+      // 1. Configured channel primary stream + its Arryadia-modeled siblings
       addUrlWithSiblings(candidates, configuredPrimary)
 
-      // 3. Canonical Arryadia-modeled URLs for this SNRT channel
+      // 2. Canonical Arryadia-modeled URLs for this SNRT channel
       if (spec != null) {
         buildArryadiaStyleUrls(spec.knownStreamId).forEach { candidates.add(it) }
       }
 
-      // 4. Configured backup URL (Globecast / ts_corp)
+      // 3. Configured backup URL (Globecast / ts_corp)
       addUrlWithSiblings(candidates, configuredBackup)
 
-      // Probe phase 1 (official SNRT + Arryadia-modeled EasyBroadcast + configured backup)
+      // 4. Scrape official snrtlive.ma page only during forceRefresh or if direct candidates fail
+      if (forceRefresh && spec != null) {
+        withTimeoutOrNull(3_000L) {
+          scrapeSpecPageCandidates(spec, probeClient)
+        }?.forEach { candidates.add(it) }
+      }
+
+      // Probe phase 1 (parallel race of top candidates with Range header)
       val verifiedFirstPass = probeCandidateList(candidates.toList(), probeClient, forceRefresh)
       if (verifiedFirstPass != null) {
         val fallback = pickFallbackUrl(candidates, verifiedFirstPass.cleanBaseUrl, configuredBackup)
-        return@withContext ResolvedSnrtStream(
-          primaryUrl = verifiedFirstPass.signedUrl,
-          fallbackUrl = fallback,
-          discoveredBaseUrl = verifiedFirstPass.cleanBaseUrl,
-        )
+        val res =
+          ResolvedSnrtStream(
+            primaryUrl = verifiedFirstPass.signedUrl,
+            fallbackUrl = fallback,
+            discoveredBaseUrl = verifiedFirstPass.cleanBaseUrl,
+          )
+        resolvedCache[channel.id] = CachedSnrtResolution(res, System.currentTimeMillis())
+        return@withContext res
       }
 
-      // 5. Fallback source sync: check community iptv-org ma.m3u if all local/official candidates failed
+      // 5. Fallback source sync: scrape snrtlive.ma & community iptv-org ma.m3u if direct candidates failed
       if (spec != null) {
+        val extraCandidates = LinkedHashSet<String>()
+        if (!forceRefresh) {
+          withTimeoutOrNull(3_000L) {
+            scrapeSpecPageCandidates(spec, probeClient)
+          }?.forEach { extraCandidates.add(it) }
+        }
         val maCandidates =
-          withTimeoutOrNull(4_500L) {
+          withTimeoutOrNull(3_500L) {
             fetchMaM3uUpdatesCached(probeClient)[spec.channelId].orEmpty()
           }.orEmpty()
-        if (maCandidates.isNotEmpty()) {
-          val verifiedMa = probeCandidateList(maCandidates, probeClient, forceRefresh = true)
+        extraCandidates.addAll(maCandidates)
+        if (extraCandidates.isNotEmpty()) {
+          val verifiedMa = probeCandidateList(extraCandidates.toList(), probeClient, forceRefresh = true)
           if (verifiedMa != null) {
             val fallback = pickFallbackUrl(candidates, verifiedMa.cleanBaseUrl, configuredBackup)
-            return@withContext ResolvedSnrtStream(
-              primaryUrl = verifiedMa.signedUrl,
-              fallbackUrl = fallback,
-              discoveredBaseUrl = verifiedMa.cleanBaseUrl,
-            )
+            val res =
+              ResolvedSnrtStream(
+                primaryUrl = verifiedMa.signedUrl,
+                fallbackUrl = fallback,
+                discoveredBaseUrl = verifiedMa.cleanBaseUrl,
+              )
+            resolvedCache[channel.id] = CachedSnrtResolution(res, System.currentTimeMillis())
+            return@withContext res
           }
         }
       }
@@ -724,7 +805,7 @@ object SnrtStreamResolver {
     val cleanBaseUrl: String,
   )
 
-  private fun probeCandidateList(
+  private suspend fun probeCandidateList(
     candidates: List<String>,
     client: OkHttpClient,
     forceRefresh: Boolean,
@@ -734,12 +815,18 @@ object SnrtStreamResolver {
         .map { it.trim() }
         .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
         .distinctBy { it.substringBefore("?").lowercase(Locale.US) }
+        .take(4)
+    if (deduped.isEmpty()) return null
 
-    for (candidate in deduped) {
-      val verified = verifyPlayableCandidate(candidate, client, forceFreshToken = forceRefresh)
-      if (verified != null) return verified
+    return withTimeoutOrNull(3_200L) {
+      coroutineScope {
+        deduped.mapIndexed { idx, candidate ->
+          async(Dispatchers.IO) {
+            verifyPlayableCandidate(candidate, client, forceFreshToken = forceRefresh)?.let { idx to it }
+          }
+        }.awaitAll().filterNotNull().minByOrNull { it.first }?.second
+      }
     }
-    return null
   }
 
   private fun verifyPlayableCandidate(
@@ -779,6 +866,7 @@ object SnrtStreamResolver {
           .header("User-Agent", AppConstants.STREAM_USER_AGENT)
           .header("Referer", SNRT_REFERER)
           .header("Origin", SNRT_ORIGIN)
+          .header("Range", "bytes=0-4095")
           .header("Accept", "application/vnd.apple.mpegurl, application/x-mpegurl, */*")
           .build()
 
@@ -792,7 +880,7 @@ object SnrtStreamResolver {
           return false
         }
 
-        // If master playlist, verify the first child variant playlist also resolves (prevents 403 on chunks_dvr)
+        // If master playlist, verify only the first 4KB of the first child variant playlist (avoids downloading full DVR index)
         val firstVariantLine = extractFirstVariantUri(body)
         if (!firstVariantLine.isNullOrBlank()) {
           val baseHttpUrl = resp.request.url
@@ -804,6 +892,7 @@ object SnrtStreamResolver {
                 .header("User-Agent", AppConstants.STREAM_USER_AGENT)
                 .header("Referer", SNRT_REFERER)
                 .header("Origin", SNRT_ORIGIN)
+                .header("Range", "bytes=0-4095")
                 .build()
             client.newCall(childReq).execute().use { childResp ->
               if (!childResp.isSuccessful) {
@@ -822,6 +911,101 @@ object SnrtStreamResolver {
       false
     }
   }
+
+  internal fun parseHlsDvrWindowMs(playlistBody: String): Long {
+    if (playlistBody.isBlank()) return 0L
+    var totalSeconds = 0.0
+    var segmentCount = 0
+    var targetDurationSec = 0.0
+    playlistBody.lineSequence().forEach { rawLine ->
+      val line = rawLine.trim()
+      when {
+        line.startsWith("#EXTINF:", ignoreCase = true) -> {
+          val sec = line.removePrefix("#EXTINF:").substringBefore(",").trim().toDoubleOrNull()
+          if (sec != null && sec > 0.0) {
+            totalSeconds += sec
+            segmentCount += 1
+          }
+        }
+        line.startsWith("#EXT-X-TARGETDURATION:", ignoreCase = true) -> {
+          val sec = line.substringAfter(":").trim().toDoubleOrNull()
+          if (sec != null && sec > 0.0) {
+            targetDurationSec = sec
+          }
+        }
+      }
+    }
+    if (totalSeconds > 0.0) {
+      return (totalSeconds * 1000.0).toLong()
+    }
+    if (targetDurationSec > 0.0 && segmentCount > 0) {
+      return (targetDurationSec * segmentCount * 1000.0).toLong()
+    }
+    return 0L
+  }
+
+  suspend fun probeDvrWindowMs(
+    streamUrl: String,
+    client: OkHttpClient,
+    referer: String = SNRT_REFERER,
+    origin: String = SNRT_ORIGIN,
+  ): Long =
+    withContext(Dispatchers.IO) {
+      val cleanUrl = streamUrl.trim()
+      if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+        return@withContext 0L
+      }
+      val signedUrl =
+        if (cleanUrl.contains("easybroadcast.io", ignoreCase = true) &&
+          !cleanUrl.contains("token=", ignoreCase = true)
+        ) {
+          signEasyBroadcastUrl(cleanUrl, client, forceFreshToken = false, referer = referer, origin = origin)
+        } else {
+          cleanUrl
+        }
+      try {
+        val dvrClient =
+          client.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+        val req =
+          Request.Builder()
+            .url(signedUrl)
+            .header("User-Agent", AppConstants.STREAM_USER_AGENT)
+            .header("Referer", referer)
+            .header("Origin", origin)
+            .header("Accept", "application/vnd.apple.mpegurl, application/x-mpegurl, */*")
+            .build()
+        dvrClient.newCall(req).execute().use { resp ->
+          if (!resp.isSuccessful) return@withContext 0L
+          val body = resp.body?.string().orEmpty()
+          if (!body.contains("#EXTM3U", ignoreCase = true)) return@withContext 0L
+          val firstVariantLine = extractFirstVariantUri(body)
+          if (!firstVariantLine.isNullOrBlank()) {
+            val resolvedChild = resp.request.url.resolve(firstVariantLine)?.toString()
+            if (!resolvedChild.isNullOrBlank()) {
+              val childReq =
+                Request.Builder()
+                  .url(resolvedChild)
+                  .header("User-Agent", AppConstants.STREAM_USER_AGENT)
+                  .header("Referer", referer)
+                  .header("Origin", origin)
+                  .header("Accept", "application/vnd.apple.mpegurl, application/x-mpegurl, */*")
+                  .build()
+              dvrClient.newCall(childReq).execute().use { childResp ->
+                if (!childResp.isSuccessful) return@withContext 0L
+                val childBody = childResp.body?.string().orEmpty()
+                return@withContext parseHlsDvrWindowMs(childBody)
+              }
+            }
+          }
+          parseHlsDvrWindowMs(body)
+        }
+      } catch (_: Throwable) {
+        0L
+      }
+    }
 
   private fun extractFirstVariantUri(masterPlaylist: String): String? {
     val lines = masterPlaylist.lines()

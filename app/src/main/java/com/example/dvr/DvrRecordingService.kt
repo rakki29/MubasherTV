@@ -82,6 +82,7 @@ class DvrRecordingService : Service() {
 
   private suspend fun runDueRecordings(strings: AppStrings) {
     val appCtx = applicationContext
+    var needsRetryAlarm = false
     acquireWakeLock()
     try {
       val playlistRepo = PlaylistRepository(appCtx)
@@ -94,8 +95,9 @@ class DvrRecordingService : Service() {
       }
       FranceTntStreamResolver.syncRememberedUrlsFromStore(playlistRepo.getRememberedFranceUrls())
 
-      if (!waitForInternetConnectivity(timeoutMillis = 90_000L)) {
-        AppLogger.log("DvrRecordingService timed out waiting for internet connectivity")
+      if (!waitForInternetConnectivity(timeoutMillis = 120_000L)) {
+        AppLogger.log("DvrRecordingService timed out waiting for internet connectivity; scheduling retry")
+        needsRetryAlarm = true
         return
       }
 
@@ -128,74 +130,109 @@ class DvrRecordingService : Service() {
         }
 
         DvrRuntimeCoordinator.activeRecordingId = task.id
+        var shouldBreakLoop = false
         try {
-          if (task.scheduleId != null) {
-            recRepo.removeScheduledRecording(task.scheduleId)
-          }
-          if (task.dailyRuleId != null && task.dayStamp != null) {
-            DvrAlarmScheduler.markDailyRuleTriggeredToday(appCtx, task.dailyRuleId, task.dayStamp)
-          }
+          var lastResult: Result<RecordingItem>? = null
+          for (attempt in 1..3) {
+            if (System.currentTimeMillis() >= task.endMillis - 15_000L) break
 
-          val streamUrl =
-            when {
-              FranceTntStreamResolver.needsDynamicResolution(task.channel) ->
-                FranceTntStreamResolver.resolveStream(task.channel, client).primaryUrl
-              MoroccanPartnerResolver.needsDynamicResolution(task.channel) ->
-                MoroccanPartnerResolver.resolveStream(task.channel, client).primaryUrl
-              SnrtStreamResolver.isSnrtOrEasyBroadcast(task.channel) ->
-                SnrtStreamResolver.resolveStream(task.channel, client).primaryUrl
-              NewsStreamResolver.needsDynamicResolution(task.channel) ->
-                NewsStreamResolver.resolveStream(task.channel, client).primaryUrl
-              else -> task.channel.streamUrl
-            }.ifBlank { task.channel.streamUrl }
+            val forceRefresh = attempt > 1
+            val streamUrl =
+              when {
+                FranceTntStreamResolver.needsDynamicResolution(task.channel) ->
+                  FranceTntStreamResolver.resolveStream(task.channel, client, forceRefresh = forceRefresh).primaryUrl
+                MoroccanPartnerResolver.needsDynamicResolution(task.channel) ->
+                  MoroccanPartnerResolver.resolveStream(task.channel, client, forceRefresh = forceRefresh).primaryUrl
+                SnrtStreamResolver.isSnrtOrEasyBroadcast(task.channel) ->
+                  SnrtStreamResolver.resolveStream(task.channel, client, forceRefresh = forceRefresh).primaryUrl
+                NewsStreamResolver.needsDynamicResolution(task.channel) ->
+                  NewsStreamResolver.resolveStream(task.channel, client).primaryUrl
+                else -> task.channel.streamUrl
+              }.ifBlank { task.channel.streamUrl }
 
-          updateNotification(
-            buildNotification(
-              channelName = task.channel.displayName(lang),
-              contentText = strings.dvrServiceRecordingNow(task.programTitle),
+            updateNotification(
+              buildNotification(
+                channelName = task.channel.displayName(lang),
+                contentText = strings.dvrServiceRecordingNow(task.programTitle),
+              )
             )
-          )
 
-          val targetFile = recRepo.createTargetFile(task.channel, task.programTitle, System.currentTimeMillis())
-          val recorder = HlsDvrRecorder(client)
-          activeRecorder = recorder
-          val completed = CompletableDeferred<Result<RecordingItem>>()
-          recorder.startRecording(
-            scope = serviceScope,
-            channel = task.channel,
-            streamUrl = streamUrl,
-            programTitle = task.programTitle,
-            channelDisplayName = task.channel.displayName(lang),
-            targetFile = targetFile,
-            preferredHeight = task.preferredHeight,
-            preferredBitrate = task.preferredBitrate,
-            preferredQualityLabel = task.preferredLabel,
-            targetEndMillis = task.endMillis,
-            isAutoDaily = task.isDaily,
-            onCompleted = { res -> completed.complete(res) },
-          )
-          val result = completed.await()
-          activeRecorder = null
-          result.onSuccess { saved ->
-            recRepo.addRecording(saved)
-            postCompletionNotification(strings.dvrServiceCompleted(saved.programTitle))
-            sendBroadcast(
-              Intent(DvrAlarmScheduler.ACTION_DVR_STATE_CHANGED).apply {
-                setPackage(packageName)
+            val targetFile = recRepo.createTargetFile(task.channel, task.programTitle, System.currentTimeMillis())
+            val recorder = HlsDvrRecorder(client)
+            activeRecorder = recorder
+            val completed = CompletableDeferred<Result<RecordingItem>>()
+            recorder.startRecording(
+              scope = serviceScope,
+              channel = task.channel,
+              streamUrl = streamUrl,
+              programTitle = task.programTitle,
+              channelDisplayName = task.channel.displayName(lang),
+              targetFile = targetFile,
+              preferredHeight = task.preferredHeight,
+              preferredBitrate = task.preferredBitrate,
+              preferredQualityLabel = task.preferredLabel,
+              targetEndMillis = task.endMillis,
+              isAutoDaily = task.isDaily,
+              onCompleted = { res -> completed.complete(res) },
+            )
+            val result = completed.await()
+            activeRecorder = null
+            lastResult = result
+            if (result.isSuccess) break
+            AppLogger.log("DvrRecordingService attempt #$attempt failed for ${task.programTitle}")
+            if (attempt < 3 && System.currentTimeMillis() < task.endMillis - 20_000L) {
+              delay(10_000L)
+            }
+          }
+
+          val finishedNow = System.currentTimeMillis()
+          val succeeded = lastResult?.isSuccess == true
+          if (succeeded) {
+            if (task.scheduleId != null) {
+              recRepo.removeScheduledRecording(task.scheduleId)
+            }
+            if (task.dailyRuleId != null && task.dayStamp != null) {
+              DvrAlarmScheduler.markDailyRuleTriggeredToday(appCtx, task.dailyRuleId, task.dayStamp)
+            }
+            lastResult?.onSuccess { saved ->
+              recRepo.addRecording(saved)
+              postCompletionNotification(strings.dvrServiceCompleted(saved.programTitle))
+              sendBroadcast(
+                Intent(DvrAlarmScheduler.ACTION_DVR_STATE_CHANGED).apply {
+                  setPackage(packageName)
+                }
+              )
+            }
+          } else {
+            lastResult?.onFailure { err ->
+              AppLogger.logError("DvrRecordingService.recording", err)
+            }
+            if (finishedNow >= task.endMillis - 15_000L) {
+              if (task.scheduleId != null) {
+                recRepo.removeScheduledRecording(task.scheduleId)
               }
-            )
-          }.onFailure { err ->
-            AppLogger.logError("DvrRecordingService.recording", err)
+              if (task.dailyRuleId != null && task.dayStamp != null) {
+                DvrAlarmScheduler.markDailyRuleTriggeredToday(appCtx, task.dailyRuleId, task.dayStamp)
+              }
+            } else {
+              needsRetryAlarm = true
+              shouldBreakLoop = true
+            }
           }
         } finally {
           DvrRuntimeCoordinator.activeRecordingId = null
           activeRecorder = null
         }
+        if (shouldBreakLoop) break
       }
     } catch (t: Throwable) {
       AppLogger.logError("DvrRecordingService.runDueRecordings", t)
     } finally {
-      DvrAlarmScheduler.syncAlarms(appCtx)
+      if (needsRetryAlarm) {
+        DvrAlarmScheduler.scheduleRetryIn(appCtx, 30_000L)
+      } else {
+        DvrAlarmScheduler.syncAlarms(appCtx)
+      }
       releaseWakeLock()
       ServiceCompat.stopForeground(this@DvrRecordingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
       stopSelf()
@@ -203,19 +240,33 @@ class DvrRecordingService : Service() {
   }
 
   private suspend fun waitForInternetConnectivity(timeoutMillis: Long): Boolean {
-    val deadline = System.currentTimeMillis() + timeoutMillis
+    val startMs = System.currentTimeMillis()
+    val deadline = startMs + timeoutMillis
+    val validatedPhaseDeadline = startMs + 35_000L
     while (System.currentTimeMillis() < deadline) {
-      if (isInternetConnected()) return true
+      val now = System.currentTimeMillis()
+      val ready =
+        if (now < validatedPhaseDeadline) {
+          isInternetConnected(requireValidated = true)
+        } else {
+          isInternetConnected(requireValidated = false)
+        }
+      if (ready) return true
       delay(2_000L)
     }
-    return isInternetConnected()
+    return isInternetConnected(requireValidated = false)
   }
 
-  private fun isInternetConnected(): Boolean {
+  private fun isInternetConnected(requireValidated: Boolean = false): Boolean {
     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
     val network = cm.activeNetwork ?: return false
     val caps = cm.getNetworkCapabilities(network) ?: return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    if (!hasInternet) return false
+    if (requireValidated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+    return true
   }
 
   private data class DueDvrTask(

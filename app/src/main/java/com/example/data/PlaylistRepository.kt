@@ -1461,7 +1461,6 @@ class PlaylistRepository(private val context: Context) {
         "CNews.fr" to listOf("CNews.fr", "CNEWS.fr", "fr_cnews"),
         "EuronewsFrench.fr" to listOf("EuronewsFrench.fr", "Euronews.fr", "fr_euronews"),
         "BFMBusiness.fr" to listOf("BFMBusiness.fr", "fr_bfmbusiness"),
-        "KTOTV.fr" to listOf("KTOTV.fr", "KTO.fr", "fr_kto"),
         "LEquipe.fr" to listOf("LEquipe.fr", "LEquipe21.fr", "LaChaineLEquipe.fr", "fr_lequipe"),
         "France2.fr" to listOf("France2.fr", "fr_france2"),
         "France3.fr" to listOf("France3.fr", "fr_france3"),
@@ -1483,7 +1482,7 @@ class PlaylistRepository(private val context: Context) {
     val BUILT_IN_SNRT_CHANNELS: List<Channel> =
       listOf(
         Channel(
-          number = 11,
+          number = 12,
           id = "snrt_al_aoula",
           nameAr = "الأولى",
           nameEn = "Al Aoula",
@@ -1497,7 +1496,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 12,
+          number = 13,
           id = "snrt_laayoune",
           nameAr = "العيون",
           nameEn = "Laayoune TV",
@@ -1511,7 +1510,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 13,
+          number = 14,
           id = "snrt_al_maghribia",
           nameAr = "المغربية",
           nameEn = "Al Maghribia",
@@ -1525,7 +1524,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 14,
+          number = 15,
           id = "snrt_arryadia",
           nameAr = "الرياضية",
           nameEn = "Arryadia",
@@ -1539,7 +1538,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 15,
+          number = 16,
           id = "snrt_tamazight",
           nameAr = "تمازيغت",
           nameEn = "Tamazight",
@@ -1553,7 +1552,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 16,
+          number = 17,
           id = "snrt_athaqafia",
           nameAr = "الثقافية",
           nameEn = "Athaqafia",
@@ -1567,7 +1566,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 17,
+          number = 18,
           id = "snrt_assadissa",
           nameAr = "السادسة",
           nameEn = "Assadissa",
@@ -1585,7 +1584,7 @@ class PlaylistRepository(private val context: Context) {
     val BUILT_IN_MOROCCAN_PARTNER_CHANNELS: List<Channel> =
       listOf(
         Channel(
-          number = 18,
+          number = 19,
           id = "ma_2m",
           nameAr = "دوزيم 2M",
           nameEn = "2M TV",
@@ -1599,7 +1598,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 19,
+          number = 20,
           id = "ma_medi1tv",
           nameAr = "ميدي 1 تيفي",
           nameEn = "Medi1 TV",
@@ -1620,7 +1619,7 @@ class PlaylistRepository(private val context: Context) {
     val BUILT_IN_FRANCE_TNT_CHANNELS: List<Channel> =
       listOf(
         Channel(
-          number = 20,
+          number = 21,
           id = "fr_france24",
           nameAr = "فرانس 24 (فرنسية)",
           nameEn = "France 24 Français",
@@ -1634,7 +1633,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 21,
+          number = 22,
           id = "fr_arte",
           nameAr = "آرتي (ARTE الفرنسية)",
           nameEn = "ARTE Français",
@@ -1648,7 +1647,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 22,
+          number = 23,
           id = "fr_tv5monde_fbs",
           nameAr = "TV5 موند (فرنسا بلجيكا سويسرا)",
           nameEn = "TV5Monde FBS",
@@ -1662,7 +1661,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 23,
+          number = 24,
           id = "fr_tv5monde_info",
           nameAr = "TV5 موند إخبارية",
           nameEn = "TV5Monde Info",
@@ -1676,7 +1675,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 24,
+          number = 25,
           id = "fr_franceinfo",
           nameAr = "فرانس أنفو (franceinfo:)",
           nameEn = "franceinfo:",
@@ -1690,7 +1689,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 25,
+          number = 26,
           id = "fr_bfmtv",
           nameAr = "بي إف إم تيفي (BFMTV)",
           nameEn = "BFMTV",
@@ -1704,7 +1703,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 26,
+          number = 27,
           id = "fr_cnews",
           nameAr = "سي نيوز (CNEWS)",
           nameEn = "CNEWS",
@@ -1718,7 +1717,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 27,
+          number = 28,
           id = "fr_euronews",
           nameAr = "يورونيوز (فرنسية)",
           nameEn = "Euronews Français",
@@ -1732,7 +1731,7 @@ class PlaylistRepository(private val context: Context) {
           status = "online",
         ),
         Channel(
-          number = 28,
+          number = 29,
           id = "fr_bfmbusiness",
           nameAr = "بي إف إم بزنس (BFM Business)",
           nameEn = "BFM Business",
@@ -1741,20 +1740,6 @@ class PlaylistRepository(private val context: Context) {
           backupStreamUrl = "",
           programTitle = "Économie, bourse et entreprises en direct",
           epgId = "BFMBusiness.fr",
-          category = CATEGORY_FRANCE_TNT,
-          country = "FR",
-          status = "online",
-        ),
-        Channel(
-          number = 29,
-          id = "fr_kto",
-          nameAr = "قناة كاتو (KTO)",
-          nameEn = "KTO TV",
-          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/KTO_t%C3%A9l%C3%A9vision_catholique_-_logo_2022.png?width=320",
-          streamUrl = com.example.player.FranceTntStreamResolver.CANONICAL_KTO_PRIMARY,
-          backupStreamUrl = "",
-          programTitle = "Magazines, culture et spiritualité",
-          epgId = "KTOTV.fr",
           category = CATEGORY_FRANCE_TNT,
           country = "FR",
           status = "online",
@@ -2002,6 +1987,19 @@ class PlaylistRepository(private val context: Context) {
         ),
         Channel(
           number = 2,
+          id = "aljazeera_now",
+          nameAr = "الجزيرة الآن",
+          nameEn = "Al Jazeera Now",
+          logoUrl = "https://upload.wikimedia.org/wikipedia/ar/thumb/7/71/Aljazeera.svg/240px-Aljazeera.svg.png",
+          streamUrl = "https://live-hls-web-ajm.getaj.net/AJM/index.m3u8",
+          backupStreamUrl = "https://live-hls-web-ajm24-fa.getaj.net/AJM24/index.m3u8",
+          programTitle = "البث المباشر للأخبار العاجلة",
+          epgId = "AlJazeeraMubasher.qa",
+          category = CATEGORY_NEWS,
+          country = "QA",
+        ),
+        Channel(
+          number = 3,
           id = "alarabiya",
           nameAr = "العربية",
           nameEn = "Al Arabiya",
@@ -2014,7 +2012,7 @@ class PlaylistRepository(private val context: Context) {
           country = "SA",
         ),
         Channel(
-          number = 3,
+          number = 4,
           id = "alhadath",
           nameAr = "الحدث",
           nameEn = "Al Hadath",
@@ -2027,7 +2025,7 @@ class PlaylistRepository(private val context: Context) {
           country = "SA",
         ),
         Channel(
-          number = 4,
+          number = 5,
           id = "skynews_arabia",
           nameAr = "سكاي نيوز عربية",
           nameEn = "Sky News Arabia",
@@ -2040,7 +2038,7 @@ class PlaylistRepository(private val context: Context) {
           country = "AE",
         ),
         Channel(
-          number = 5,
+          number = 6,
           id = "france24_ar",
           nameAr = "فرانس 24",
           nameEn = "France 24 Arabic",
@@ -2142,7 +2140,18 @@ class PlaylistRepository(private val context: Context) {
     }
 
     private val REMOVED_CHANNEL_IDS =
-      setOf("fr_lcp", "fr_publicsenat", "lcp", "publicsenat", "lcp.fr", "publicsenat.fr")
+      setOf(
+        "fr_lcp",
+        "fr_publicsenat",
+        "lcp",
+        "publicsenat",
+        "lcp.fr",
+        "publicsenat.fr",
+        "fr_kto",
+        "kto",
+        "ktotv.fr",
+        "kto.fr",
+      )
 
     fun ensureBuiltInSnrtChannels(data: PlaylistData): PlaylistData {
       val moroccanById = ALL_BUILT_IN_MOROCCAN_CHANNELS.associateBy { it.id.trim().lowercase(Locale.US) }
@@ -2295,6 +2304,19 @@ class PlaylistRepository(private val context: Context) {
           .filter { it.isNotEmpty() }
           .toSet()
 
+      val upgradedWithAlJazeeraNow =
+        upgradedExisting.toMutableList().apply {
+          val aljazeeraNow = BASE_NEWS_CHANNELS.first { it.id == "aljazeera_now" }
+          val ajIdx = indexOfFirst { it.id.equals("aljazeera_ar", ignoreCase = true) }
+          val hasAlJazeeraNow =
+            normalizeStreamUrl(aljazeeraNow.streamUrl) in existingUrls ||
+              "aljazeera_now" in existingIds ||
+              "aljazeeramubasher.qa" in existingIds
+          if (ajIdx >= 0 && !hasAlJazeeraNow) {
+            add(ajIdx + 1, aljazeeraNow)
+          }
+        }
+
       val missingMoroccan =
         ALL_BUILT_IN_MOROCCAN_CHANNELS.filter { ch ->
           val normUrl = normalizeStreamUrl(ch.streamUrl)
@@ -2312,7 +2334,7 @@ class PlaylistRepository(private val context: Context) {
         }
 
       val merged =
-        (upgradedExisting + missingMoroccan + missingFranceTnt).mapIndexed { idx, channel ->
+        (upgradedWithAlJazeeraNow + missingMoroccan + missingFranceTnt).mapIndexed { idx, channel ->
           channel.copy(number = idx + 1)
         }
       return data.copy(channels = merged)

@@ -548,6 +548,33 @@ object MoroccanPartnerResolver {
         }
       }
 
+      // FAST-PATH FOR 2M (avoids blocking interactive channel switch on probe roundtrips):
+      // Returns configured/canonical CDN immediately; PlayerManager handles automatic fallback if it errors.
+      if (key == KEY_2M && !forceRefresh) {
+        val fastPrimary =
+          configuredPrimary
+            .takeIf { it.isNotBlank() && isPlayableVideoHls(it) && !isStalePartnerUrl(KEY_2M, it) }
+            ?: CANONICAL_2M_PRIMARY
+        val fastBackup =
+          configuredBackup
+            .takeIf {
+              it.isNotBlank() &&
+                isPlayableVideoHls(it) &&
+                !isStalePartnerUrl(KEY_2M, it) &&
+                !it.equals(fastPrimary, ignoreCase = true)
+            }
+            ?: TWO_M_FALLBACK_CANDIDATES.firstOrNull { !it.equals(fastPrimary, ignoreCase = true) }
+            ?: CANONICAL_2M_BACKUP
+        val fast2m =
+          ResolvedMoroccanPartnerStream(
+            primaryUrl = fastPrimary,
+            fallbackUrl = fastBackup,
+            discoveredBaseUrl = fastPrimary.substringBefore("?"),
+          )
+        resolvedCache[key] = CachedResolution(fast2m, System.currentTimeMillis())
+        return@withContext fast2m
+      }
+
       val candidates = LinkedHashSet<String>()
       when (key) {
         KEY_2M -> {
@@ -572,14 +599,14 @@ object MoroccanPartnerResolver {
         }
       }
 
-      // Parallel race of top direct official CDN candidates (< 2.5s total)
+      // Parallel race of top direct official CDN candidates (< 1.8s total)
       val parallelWinner =
         probeCandidateListParallel(
           candidates = candidates.toList(),
           client = probeClient,
           key = key,
           forceRefresh = forceRefresh,
-          timeoutMs = 2_800L,
+          timeoutMs = 1_800L,
         )
       if (parallelWinner != null) {
         val fallback =
@@ -914,6 +941,7 @@ object MoroccanPartnerResolver {
           .header("User-Agent", AppConstants.STREAM_USER_AGENT)
           .header("Referer", referer)
           .header("Origin", origin)
+          .header("Range", "bytes=0-4095")
           .header("Accept", "application/vnd.apple.mpegurl, application/x-mpegurl, */*")
           .build()
 

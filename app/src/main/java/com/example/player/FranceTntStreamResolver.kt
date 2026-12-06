@@ -44,7 +44,6 @@ object FranceTntStreamResolver {
   const val KEY_CNEWS = "fr_cnews"
   const val KEY_EURONEWS_FR = "fr_euronews"
   const val KEY_BFM_BUSINESS = "fr_bfmbusiness"
-  const val KEY_KTO = "fr_kto"
   const val KEY_LEQUIPE = "fr_lequipe"
   const val KEY_FRANCE2 = "fr_france2"
   const val KEY_FRANCE3 = "fr_france3"
@@ -76,7 +75,6 @@ object FranceTntStreamResolver {
       KEY_RMC_STORY,
       KEY_RMC_DECOUVERTE,
       KEY_CSTAR,
-      KEY_KTO,
     )
 
   const val CANONICAL_FRANCE24_FR_PRIMARY =
@@ -111,8 +109,6 @@ object FranceTntStreamResolver {
     "https://euronews.alteox.app/hls/fr_stream.m3u8"
   const val CANONICAL_BFM_BUSINESS_PRIMARY =
     "https://ncdn-live-bfm.pfd.sfr.net/shls/LIVE\$BFM_BUSINESS/index.m3u8"
-  const val CANONICAL_KTO_PRIMARY =
-    "https://live-kto.akamaized.net/hls/live/2033284/KTO/master.m3u8"
   const val CANONICAL_LEQUIPE_PRIMARY =
     "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/lequipe/lequipe-dm.m3u8"
   const val CANONICAL_FRANCE2_REDGE =
@@ -297,15 +293,6 @@ object FranceTntStreamResolver {
         ),
         referer = "https://www.bfmtv.com/",
         isFastStaticCdn = false,
-      ),
-      ChannelSpec(
-        key = KEY_KTO,
-        pageUrls = listOf("https://www.ktotv.com/direct"),
-        dailymotionProfiles = emptyList(),
-        dailymotionIds = emptyList(),
-        staticCandidates = listOf(CANONICAL_KTO_PRIMARY),
-        referer = "https://www.ktotv.com/",
-        isFastStaticCdn = true,
       ),
       ChannelSpec(
         key = KEY_LEQUIPE,
@@ -581,8 +568,6 @@ object FranceTntStreamResolver {
         KEY_BFMTV
       id.contains("cnews") || epg.startsWith("cnews.") || url.contains("cnews") || nameEn == "cnews" ->
         KEY_CNEWS
-      id.contains("kto") || epg.startsWith("ktotv.") || url.contains("live-kto") || nameEn == "kto" || nameEn.startsWith("kto ") ->
-        KEY_KTO
       id.contains("lequipe") || epg.contains("lequipe") || url.contains("lequipe") || url.contains("x2lefik") || nameEn.contains("l'équipe") || nameEn.contains("lequipe") ->
         KEY_LEQUIPE
       id == "fr_france2" || id == "france2" || id.startsWith("france2_") || epg.startsWith("france2.") || url.contains("france2.m3u8") || nameEn == "france 2" ->
@@ -913,8 +898,6 @@ object FranceTntStreamResolver {
         KEY_BFMTV
       normId.startsWith("cnews") || normName == "cnews" || normName == "c news" ->
         KEY_CNEWS
-      normId.startsWith("kto") || normUrl.contains("live-kto") || normName == "kto" || normName == "kto tv" ->
-        KEY_KTO
       normId.startsWith("lequipe") || normUrl.contains("lequipe") || normName == "l'équipe" || normName == "la chaine l'equipe" || normName == "la chaîne l'équipe" || normName == "lequipe" ->
         KEY_LEQUIPE
       normId.startsWith("france2.") || normName == "france 2" ->

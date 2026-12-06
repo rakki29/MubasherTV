@@ -205,8 +205,6 @@ object NetworkRuntimeConfig {
       "euronews.com",
       "alteox.app",
       "lequipe.fr",
-      "kto.tv",
-      "ktotv.com",
       "tf1.fr",
       "tf1info.fr",
       "tf1plus.fr",
@@ -230,6 +228,7 @@ object NetworkRuntimeConfig {
       "wikipedia.org",
       "snrt.ma",
       "telerama.fr",
+      "lefigaro.fr",
       "doh.dns.sb",
       "cloudflare-dns.com",
       "dns.google",
@@ -429,7 +428,6 @@ object NetworkRuntimeConfig {
     }
     if (targetHost.endsWith("akamaized.net")) {
       return lowerUrl.contains("artelive") ||
-        lowerUrl.contains("live-kto") ||
         lowerUrl.contains("france") ||
         lowerUrl.contains("lequipe") ||
         lowerUrl.contains("ftven") ||

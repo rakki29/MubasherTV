@@ -49,9 +49,11 @@ object MoroccanEpgProvider {
       "TamazightTV.ma" to "4075",
     )
 
+  const val LE_FIGARO_2M_URL =
+    "https://tvmag.lefigaro.fr/programme-tv/chaine/340/tous-les-programmes-de-2m-maroc"
   const val TELERAMA_2M_URL = "https://television.telerama.fr/chaine/2m-maroc"
   private const val EPG_PW_2M_URL = "https://epg.pw/api/epg.json?channel_id=445700"
-  private const val CACHE_FILE_NAME = "cached_moroccan_epg_v2.json"
+  private const val CACHE_FILE_NAME = "cached_moroccan_epg_v3.json"
   private const val CACHE_TTL_MILLIS = 2L * 60L * 60L * 1000L
 
   private data class MoroccanSlot(
@@ -165,6 +167,30 @@ object MoroccanEpgProvider {
 
           val twoMJob =
             async {
+              val leFigaro =
+                runCatching {
+                  val req =
+                    Request.Builder()
+                      .url(LE_FIGARO_2M_URL)
+                      .header("User-Agent", AppConstants.STREAM_USER_AGENT)
+                      .header(
+                        "Accept",
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                      )
+                      .header("Accept-Language", "fr-FR,fr;q=0.9,ar;q=0.8,en;q=0.7")
+                      .header("Referer", "https://tvmag.lefigaro.fr/")
+                      .build()
+                  httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val html = resp.body?.string().orEmpty()
+                    if (html.isBlank()) return@runCatching null
+                    parseLeFigaro2mHtml(html, "2M.ma", nowMillis)
+                  }
+                }.getOrNull()
+              if (leFigaro != null && leFigaro.upcoming.size >= 2) {
+                return@async leFigaro
+              }
+
               val telerama =
                 runCatching {
                   val req =
@@ -336,6 +362,28 @@ object MoroccanEpgProvider {
     return ChannelEpg(upcoming = programs).atTime(nowMillis)
   }
 
+  internal fun parseLeFigaro2mHtml(
+    html: String,
+    epgId: String = "2M.ma",
+    nowMillis: Long = System.currentTimeMillis(),
+  ): ChannelEpg? {
+    if (html.isBlank()) return null
+
+    val jsonLdPrograms = extractJsonLdPrograms(html, epgId, "2M Maroc", nowMillis)
+    if (jsonLdPrograms.size >= 2) {
+      val calibrated = calibrate2mProgramsToMoroccoGmt(jsonLdPrograms.sortedBy { it.startMillis })
+      return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
+    }
+
+    val isoPrograms = extractEmbeddedIsoJsonPrograms(html, epgId, "2M Maroc", nowMillis)
+    if (isoPrograms.size >= 2) {
+      val calibrated = calibrate2mProgramsToMoroccoGmt(isoPrograms.sortedBy { it.startMillis })
+      return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
+    }
+
+    return parseFrenchScheduleHtmlCore(html, epgId, nowMillis)
+  }
+
   internal fun parseTeleramaProgramScheduleHtml(
     html: String,
     epgId: String = "2M.ma",
@@ -346,13 +394,34 @@ object MoroccanEpgProvider {
     // 1. JSON-LD BroadcastEvent / TVEpisode or embedded ISO timestamp JSON inside Télérama page
     val jsonLdPrograms = extractJsonLdPrograms(html, epgId, "2M Maroc", nowMillis)
     if (jsonLdPrograms.size >= 2) {
-      return ChannelEpg(upcoming = jsonLdPrograms.sortedBy { it.startMillis }).atTime(nowMillis)
+      val calibrated =
+        if (epgId.equals("2M.ma", ignoreCase = true)) {
+          calibrate2mProgramsToMoroccoGmt(jsonLdPrograms.sortedBy { it.startMillis })
+        } else {
+          jsonLdPrograms.sortedBy { it.startMillis }
+        }
+      return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
     }
 
     val isoPrograms = extractEmbeddedIsoJsonPrograms(html, epgId, "2M Maroc", nowMillis)
     if (isoPrograms.size >= 2) {
-      return ChannelEpg(upcoming = isoPrograms.sortedBy { it.startMillis }).atTime(nowMillis)
+      val calibrated =
+        if (epgId.equals("2M.ma", ignoreCase = true)) {
+          calibrate2mProgramsToMoroccoGmt(isoPrograms.sortedBy { it.startMillis })
+        } else {
+          isoPrograms.sortedBy { it.startMillis }
+        }
+      return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
     }
+
+    return parseFrenchScheduleHtmlCore(html, epgId, nowMillis)
+  }
+
+  private fun parseFrenchScheduleHtmlCore(
+    html: String,
+    epgId: String,
+    nowMillis: Long,
+  ): ChannelEpg? {
 
     // 2. HTML program cards / <time> blocks on television.telerama.fr/chaine/2m-maroc (French CET/CEST -> UTC)
     val parisDayCal = Calendar.getInstance(FRANCE_PARIS_TIMEZONE).apply {
@@ -465,9 +534,89 @@ object MoroccanEpgProvider {
       }
     }
 
-    val programs = buildChronologicalPrograms(entries, parisDayCal.timeInMillis, epgId, "2M Maroc", nowMillis)
-    if (programs.size < 2) return null
-    return ChannelEpg(upcoming = programs).atTime(nowMillis)
+    val rawPrograms = buildChronologicalPrograms(entries, parisDayCal.timeInMillis, epgId, "2M Maroc", nowMillis)
+    if (rawPrograms.size < 2) return null
+    val calibrated =
+      if (epgId.equals("2M.ma", ignoreCase = true)) {
+        calibrate2mProgramsToMoroccoGmt(rawPrograms)
+      } else {
+        rawPrograms
+      }
+    return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
+  }
+
+  /**
+   * Calibrates 2M Maroc program timestamps against known fixed Morocco (GMT) anchors:
+   * - الأخبار العربية: 12:45 GMT (765 min)
+   * - Info Soir: 20:00 GMT (1200 min)
+   * - المسائية: 20:45 GMT (1245 min)
+   * Only applies an hourly shift (-60, -120, +60 min) when one or more anchors match
+   * strictly closer than 0 min offset (preserving already-accurate GMT conversions).
+   */
+  internal fun calibrate2mProgramsToMoroccoGmt(programs: List<EpgProgram>): List<EpgProgram> {
+    if (programs.isEmpty()) return programs
+    val gmtCal = Calendar.getInstance(MOROCCO_WALL_TIMEZONE)
+
+    fun minuteOfDayGmt(epochMs: Long): Int {
+      gmtCal.timeInMillis = epochMs
+      return gmtCal.get(Calendar.HOUR_OF_DAY) * 60 + gmtCal.get(Calendar.MINUTE)
+    }
+
+    fun expectedAnchorMinute(title: String, rawMod: Int): Int? {
+      val low = title.lowercase(Locale.US)
+      return when {
+        low.contains("info soir") || low.contains("infosoir") -> 20 * 60 // 20:00 GMT
+        title.contains("المسائية") || low.contains("al massaiya") || low.contains("massaiya") -> 20 * 60 + 45 // 20:45 GMT
+        (title.contains("الأخبار العربية") ||
+          (title.contains("أخبار") && title.contains("العربية"))) &&
+          rawMod in (10 * 60 + 30)..(15 * 60 + 30) -> 12 * 60 + 45 // 12:45 GMT
+        else -> null
+      }
+    }
+
+    val anchored =
+      programs.mapNotNull { prog ->
+        val mod = minuteOfDayGmt(prog.startMillis)
+        val expected = expectedAnchorMinute(prog.title, mod)
+        if (expected != null) prog to expected else null
+      }
+    if (anchored.isEmpty()) return programs
+
+    fun errorForShift(shiftMinutes: Int): Pair<Int, Int> {
+      var matchedCount = 0
+      var totalErr = 0
+      anchored.forEach { (prog, targetMin) ->
+        val mod = minuteOfDayGmt(prog.startMillis + shiftMinutes * 60_000L)
+        val diff = kotlin.math.abs(mod - targetMin)
+        if (diff <= 15) {
+          matchedCount += 1
+        }
+        totalErr += diff
+      }
+      return matchedCount to totalErr
+    }
+
+    val (zeroMatches, zeroErr) = errorForShift(0)
+    var bestShift = 0
+    var bestMatches = zeroMatches
+    var bestErr = zeroErr
+    for (candidate in listOf(-60, -120, 60)) {
+      val (m, err) = errorForShift(candidate)
+      if (m > bestMatches || (m == bestMatches && m > 0 && err < bestErr)) {
+        bestMatches = m
+        bestErr = err
+        bestShift = candidate
+      }
+    }
+
+    if (bestShift == 0 || bestMatches == 0) return programs
+    val shiftMs = bestShift * 60_000L
+    return programs.map { p ->
+      p.copy(
+        startMillis = p.startMillis + shiftMs,
+        endMillis = p.endMillis + shiftMs,
+      )
+    }
   }
 
   private fun extractCardBlocks(
@@ -699,7 +848,10 @@ object MoroccanEpgProvider {
       }
 
     if (programs.isEmpty()) return null
-    val sorted = programs.sortedBy { it.startMillis }.take(96)
+    val sorted =
+      programs.sortedBy { it.startMillis }.take(96).let { list ->
+        if (epgId.equals("2M.ma", ignoreCase = true)) calibrate2mProgramsToMoroccoGmt(list) else list
+      }
     return ChannelEpg(upcoming = sorted).atTime(nowMillis)
   }
 
@@ -1044,13 +1196,13 @@ object MoroccanEpgProvider {
       slot(7, 0, "صباحيات دوزيم", "Sabahiyat 2M", "2M Morning Show", "مجلة", "Magazine", "Magazine", "برنامج صباحي نسائي وأسري شامل على القناة الثانية."),
       slot(9, 30, "كوميديا وسيتكوم مغربي", "Sitcom Marocain", "Moroccan Sitcom", "كوميديا", "Comédie", "Comedy"),
       slot(11, 0, "الشيف في منزلكم / الطبخ المغربي", "Cuisine Marocaine", "Moroccan Cuisine", "طبخ", "Cuisine", "Culinary"),
-      slot(12, 45, "النشرة الإخبارية للظهيرة دوزيم", "Le JT de la Mi-Journée 2M", "2M Midday News", "أخبار", "Info", "News", "متابعة إخبارية مفصلة لآخر مستجدات المملكة والعالم."),
-      slot(14, 15, "قصص إنسانية وأفلام تلفزية", "Téléfilm & Société", "Society Stories & TV Movie", "دراما", "Cinéma", "Movies"),
-      slot(17, 30, "الموعد الإخباري المسائي", "Flash Info 2M", "2M Afternoon Headlines", "أخبار", "Info", "News"),
-      slot(19, 0, "مسلسل دوزيم اليومي", "Feuilleton Quotidien 2M", "2M Daily Drama Series", "دراما", "Série", "Drama"),
-      slot(20, 15, "النشرة الإخبارية الرئيسية (العربية)", "Le Journal en Arabe 2M", "2M Main Arabic News", "أخبار", "Info", "News", "أهم الأنباء الوطنية والدولية والرياضية على دوزيم."),
-      slot(20, 50, "النشرة الإخبارية الفرنسية", "Le JT en Français 2M", "2M Evening News in French", "أخبار", "Info", "News"),
-      slot(21, 30, "برنامج رشيد شو / ملفات كبرى", "Rachid Show / Grands Dossiers", "Rachid Show / Prime Special", "حوار", "Divertissement", "Talk Show"),
+      slot(12, 45, "الأخبار العربية", "Journal Télévisé 12h45", "2M Midday Arabic News", "أخبار", "Info", "News", "النشرة الإخبارية العربية للظهيرة على القناة الثانية دوزيم (12:45 بتوقيت المغرب)."),
+      slot(13, 45, "قصص إنسانية وأفلام تلفزية", "Téléfilm & Société", "Society Stories & TV Movie", "دراما", "Cinéma", "Movies"),
+      slot(17, 0, "موعد الظهيرة والرياضة", "Magazine & Sport 2M", "2M Afternoon Magazine", "منوعات", "Magazine", "Magazine"),
+      slot(18, 45, "مسلسل دوزيم اليومي", "Feuilleton Quotidien 2M", "2M Daily Drama Series", "دراما", "Série", "Drama"),
+      slot(20, 0, "Info Soir", "Info Soir 2M", "2M Info Soir", "أخبار", "Info", "News", "النشرة الإخبارية المسائية باللغة الفرنسية (20:00 بتوقيت المغرب GMT)."),
+      slot(20, 45, "المسائية", "Journal Principal Al Massaiya", "2M Main Evening News (Al Massaiya)", "أخبار", "Info", "News", "النشرة الإخبارية المسائية الرئيسية باللغة العربية على دوزيم (20:45 بتوقيت المغرب GMT)."),
+      slot(21, 35, "برنامج رشيد شو / ملفات كبرى", "Rachid Show / Grands Dossiers", "Rachid Show / Prime Special", "حوار", "Divertissement", "Talk Show"),
       slot(23, 0, "تحقيقات ومجتمع دوزيم", "Enquêtes & Société 2M", "2M Investigations", "مجلة", "Magazine", "Magazine"),
     )
 

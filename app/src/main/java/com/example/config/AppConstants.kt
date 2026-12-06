@@ -57,6 +57,7 @@ object AppConstants {
 
   const val DEFAULT_OSD_TIMEOUT_SECONDS = 7
   const val SIDEBAR_AUTO_HIDE_MS = 14000L
+  const val MIN_TIMESHIFT_WINDOW_MS = 180_000L
   const val RECONNECT_MAX_ATTEMPTS = 4
   const val RECONNECT_BASE_DELAY_MS = 2000L
 }
