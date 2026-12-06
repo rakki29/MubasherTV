@@ -21,12 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -38,8 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -138,23 +140,13 @@ internal fun FranceTntSourceSettingsBlock(
       testTag = "${tagPrefix}remember_france_links_toggle",
     )
 
-    OutlinedButton(
+    SettingsTvActionButton(
+      label = strings.clearRememberedFranceLinksButton,
       onClick = onClearRememberedFranceLinks,
-      border = BorderStroke(1.dp, BroadcastBorder),
-      modifier =
-        Modifier
-          .minimumInteractiveComponentSize()
-          .testTag("${tagPrefix}clear_remembered_france_links_button"),
-    ) {
-      Icon(
-        painterResource(R.drawable.ic_restart_alt),
-        contentDescription = null,
-        tint = Color.White,
-        modifier = Modifier.size(16.dp),
-      )
-      Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.clearRememberedFranceLinksButton, color = Color.White)
-    }
+      iconPainter = painterResource(R.drawable.ic_restart_alt),
+      tone = SettingsButtonTone.SECONDARY,
+      modifier = Modifier.testTag("${tagPrefix}clear_remembered_france_links_button"),
+    )
 
     Spacer(modifier = Modifier.height(6.dp))
 
@@ -323,8 +315,8 @@ private fun ChannelGroupOverrideSection(
                 shape = RoundedCornerShape(10.dp),
                 color =
                   when {
-                    chipFocused -> BroadcastCardFocused
-                    selected -> BroadcastCrimson.copy(alpha = 0.25f)
+                    chipFocused -> Color(0xFF283246)
+                    selected -> Color(0xFF1B2B26)
                     else -> BroadcastSurface
                   },
                 border =
@@ -332,7 +324,7 @@ private fun ChannelGroupOverrideSection(
                     width = if (chipFocused || selected) 1.5.dp else 1.dp,
                     color =
                       when {
-                        chipFocused -> BroadcastOrange
+                        chipFocused -> Color.White
                         selected -> BroadcastEmerald
                         else -> BroadcastBorder
                       },
@@ -434,14 +426,14 @@ internal fun DvrAndEpgSettingsBlock(
           shape = RoundedCornerShape(10.dp),
           color =
             when {
-              focused -> BroadcastCardFocused
-              selected -> BroadcastCrimson.copy(alpha = 0.25f)
+              focused -> Color(0xFF283246)
+              selected -> Color(0xFF1B2B26)
               else -> BroadcastSurfaceElevated
             },
           border =
             BorderStroke(
               width = if (focused || selected) 1.5.dp else 1.dp,
-              color = if (focused) BroadcastOrange else if (selected) BroadcastEmerald else BroadcastBorder,
+              color = if (focused) Color.White else if (selected) BroadcastEmerald else BroadcastBorder,
             ),
           modifier =
             Modifier
@@ -487,14 +479,14 @@ internal fun DvrAndEpgSettingsBlock(
           shape = RoundedCornerShape(10.dp),
           color =
             when {
-              focused -> BroadcastCardFocused
-              selected -> BroadcastCrimson.copy(alpha = 0.25f)
+              focused -> Color(0xFF283246)
+              selected -> Color(0xFF1B2B26)
               else -> BroadcastSurfaceElevated
             },
           border =
             BorderStroke(
               width = if (focused || selected) 1.5.dp else 1.dp,
-              color = if (focused) BroadcastOrange else if (selected) BroadcastEmerald else BroadcastBorder,
+              color = if (focused) Color.White else if (selected) BroadcastEmerald else BroadcastBorder,
             ),
           modifier =
             Modifier
@@ -730,75 +722,71 @@ internal fun InAppUpdateCard(
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      OutlinedButton(
+      SettingsTvActionButton(
+        label = strings.updateCheckButton,
         onClick = onCheckForUpdates,
-        border = BorderStroke(1.dp, BroadcastBorder),
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("check_updates_button"),
-      ) {
-        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.size(6.dp))
-        Text(strings.updateCheckButton, color = Color.White)
-      }
+        iconVector = Icons.Rounded.Refresh,
+        tone = SettingsButtonTone.SECONDARY,
+        modifier = Modifier.testTag("check_updates_button"),
+      )
 
       when (updateState) {
         is AppUpdateState.UpToDate -> {
           if (updateState.noReleasesPublished) {
-            OutlinedButton(
+            SettingsTvActionButton(
+              label = strings.updateDownloadButton,
               onClick = { onOpenUpdateUrl(com.example.util.AppUpdateChecker.GITHUB_RELEASES_PAGE_URL) },
-              border = BorderStroke(1.dp, BroadcastAmber.copy(alpha = 0.7f)),
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("open_releases_page_button"),
-            ) {
-              Text(strings.updateDownloadButton, color = BroadcastAmber)
-            }
+              tone = SettingsButtonTone.AMBER,
+              modifier = Modifier.testTag("open_releases_page_button"),
+            )
           }
         }
 
         is AppUpdateState.Available -> {
           val info = updateState.info
           if (info.isDirectApk) {
-            Button(
+            SettingsTvActionButton(
+              label = strings.updateDownloadApkButton,
               onClick = { onDownloadAndInstall(info) },
-              colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = Color(0xFF090A0D)),
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("download_update_button"),
-            ) {
-              Text(strings.updateDownloadApkButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-            }
+              tone = SettingsButtonTone.EMERALD,
+              modifier = Modifier.testTag("download_update_button"),
+            )
           }
-          OutlinedButton(
+          SettingsTvActionButton(
+            label = strings.updateDownloadButton,
             onClick = { onOpenUpdateUrl(info.downloadUrl) },
-            border = BorderStroke(1.dp, BroadcastBorder),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("open_update_page_button"),
-          ) {
-            Text(strings.updateDownloadButton, color = Color.White)
-          }
+            tone = SettingsButtonTone.SECONDARY,
+            modifier = Modifier.testTag("open_update_page_button"),
+          )
         }
 
         is AppUpdateState.ReadyToInstall -> {
-          Button(
+          SettingsTvActionButton(
+            label =
+              if (updateState.needsInstallPermission) strings.updateAllowUnknownSourcesButton
+              else strings.updateInstallNowButton,
             onClick = onRetryInstallPendingApk,
-            colors = ButtonDefaults.buttonColors(containerColor = BroadcastEmerald, contentColor = Color(0xFF090A0D)),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("install_pending_apk_button"),
-          ) {
-            Text(
-              text =
-                if (updateState.needsInstallPermission) strings.updateAllowUnknownSourcesButton
-                else strings.updateInstallNowButton,
-              color = Color(0xFF090A0D),
-              fontWeight = FontWeight.Bold,
-            )
-          }
+            tone = SettingsButtonTone.EMERALD,
+            modifier = Modifier.testTag("install_pending_apk_button"),
+          )
         }
 
         is AppUpdateState.Error -> {
           if (updateState.isSignatureMismatch) {
-            Button(
+            SettingsTvActionButton(
+              label = strings.updateUninstallOldButton,
               onClick = onUninstallCurrentApp,
-              colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = Color(0xFF090A0D)),
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("uninstall_old_app_button"),
-            ) {
-              Text(strings.updateUninstallOldButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-            }
+              iconVector = Icons.Rounded.Delete,
+              tone = SettingsButtonTone.AMBER,
+              modifier = Modifier.testTag("uninstall_old_app_button"),
+            )
           }
+          SettingsTvActionButton(
+            label = strings.updateDownloadButton,
+            onClick = { onOpenUpdateUrl(com.example.util.AppUpdateChecker.GITHUB_RELEASES_PAGE_URL) },
+            tone = SettingsButtonTone.SECONDARY,
+            modifier = Modifier.testTag("open_releases_page_button"),
+          )
         }
 
         else -> Unit
@@ -833,6 +821,121 @@ internal fun InAppUpdateCard(
   }
 }
 
+internal enum class SettingsButtonTone {
+  PRIMARY,
+  SECONDARY,
+  EMERALD,
+  AMBER,
+  DANGER,
+}
+
+@Composable
+internal fun SettingsTvActionButton(
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  iconPainter: Painter? = null,
+  iconVector: ImageVector? = null,
+  tone: SettingsButtonTone = SettingsButtonTone.SECONDARY,
+  enabled: Boolean = true,
+  focusRequester: FocusRequester? = null,
+) {
+  var isFocused by remember { mutableStateOf(false) }
+
+  val containerColor =
+    when {
+      !enabled -> BroadcastSurface.copy(alpha = 0.55f)
+      isFocused ->
+        when (tone) {
+          SettingsButtonTone.PRIMARY -> Color(0xFF2B3448)
+          SettingsButtonTone.SECONDARY -> BroadcastCardFocused
+          SettingsButtonTone.EMERALD -> Color(0xFF173D30)
+          SettingsButtonTone.AMBER -> Color(0xFF3E2D12)
+          SettingsButtonTone.DANGER -> Color(0xFF3E191E)
+        }
+      else ->
+        when (tone) {
+          SettingsButtonTone.PRIMARY -> Color(0xFF1F2737)
+          SettingsButtonTone.SECONDARY -> BroadcastSurfaceElevated
+          SettingsButtonTone.EMERALD -> Color(0xFF102A22)
+          SettingsButtonTone.AMBER -> Color(0xFF2A1F0D)
+          SettingsButtonTone.DANGER -> Color(0xFF2A1216)
+        }
+    }
+
+  val borderColor =
+    when {
+      !enabled -> BroadcastBorder.copy(alpha = 0.45f)
+      isFocused -> Color.White
+      else ->
+        when (tone) {
+          SettingsButtonTone.PRIMARY -> Color(0xFFD1D5DB)
+          SettingsButtonTone.SECONDARY -> BroadcastBorder
+          SettingsButtonTone.EMERALD -> BroadcastEmerald
+          SettingsButtonTone.AMBER -> BroadcastAmber
+          SettingsButtonTone.DANGER -> Color(0xFFE53935)
+        }
+    }
+
+  val iconTint =
+    when {
+      !enabled -> BroadcastTextSecondary.copy(alpha = 0.5f)
+      else ->
+        when (tone) {
+          SettingsButtonTone.PRIMARY -> Color.White
+          SettingsButtonTone.SECONDARY -> Color.White
+          SettingsButtonTone.EMERALD -> BroadcastEmerald
+          SettingsButtonTone.AMBER -> BroadcastAmber
+          SettingsButtonTone.DANGER -> Color(0xFFFF6B6B)
+        }
+    }
+
+  val textColor =
+    if (enabled) Color.White else BroadcastTextSecondary.copy(alpha = 0.55f)
+
+  Surface(
+    onClick = onClick,
+    enabled = enabled,
+    shape = RoundedCornerShape(12.dp),
+    color = containerColor,
+    border =
+      BorderStroke(
+        width = if (isFocused) 2.dp else 1.5.dp,
+        color = borderColor,
+      ),
+    modifier =
+      modifier
+        .minimumInteractiveComponentSize()
+        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+        .onFocusChanged { isFocused = it.isFocused },
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      val resolvedPainter = iconPainter ?: iconVector?.let { rememberVectorPainter(it) }
+      if (resolvedPainter != null) {
+        Icon(
+          painter = resolvedPainter,
+          contentDescription = null,
+          tint = iconTint,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+      }
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = textColor,
+        fontWeight = if (tone == SettingsButtonTone.PRIMARY || isFocused) FontWeight.Bold else FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
 @Composable
 internal fun SettingsOptionRow(
   title: String,
@@ -848,14 +951,14 @@ internal fun SettingsOptionRow(
     shape = RoundedCornerShape(14.dp),
     color =
       when {
-        isFocused -> BroadcastCardFocused
-        selected -> BroadcastCrimson.copy(alpha = 0.20f)
+        isFocused -> Color(0xFF283246)
+        selected -> Color(0xFF1D2636)
         else -> BroadcastSurfaceElevated.copy(alpha = 0.72f)
       },
     border =
       BorderStroke(
         width = if (isFocused || selected) 1.5.dp else 1.dp,
-        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+        color = if (isFocused) Color.White else if (selected) Color(0xFFD1D5DB) else BroadcastBorder,
       ),
     modifier =
       Modifier

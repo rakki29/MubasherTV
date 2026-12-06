@@ -39,12 +39,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -212,10 +209,11 @@ fun SettingsScreenOverlay(
                 Modifier
                   .size(40.dp)
                   .clip(RoundedCornerShape(12.dp))
-                  .background(Color.White),
+                  .background(BroadcastSurfaceElevated)
+                  .border(1.dp, BroadcastBorder, RoundedCornerShape(12.dp)),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(22.dp))
+              Icon(Icons.Rounded.Settings, contentDescription = null, tint = BroadcastTextPrimary, modifier = Modifier.size(22.dp))
             }
             Column {
               Text(
@@ -692,37 +690,29 @@ private fun LogoCacheSettingsBlock(
     )
 
     Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Button(
+      SettingsTvActionButton(
+        label =
+          if (state.isCachingLogos) strings.settingsLogoCacheDownloading
+          else strings.settingsLogoCacheDownloadNow,
         onClick = onCacheLogosNow,
+        iconVector = Icons.Rounded.Refresh,
+        tone = SettingsButtonTone.PRIMARY,
         enabled = !state.isCachingLogos,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("download_logos_now_button"),
-      ) {
-        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.size(6.dp))
-        Text(
-          text =
-            if (state.isCachingLogos) strings.settingsLogoCacheDownloading
-            else strings.settingsLogoCacheDownloadNow,
-          color = Color(0xFF090A0D),
-          fontWeight = FontWeight.Bold,
-        )
-      }
+        modifier = Modifier.testTag("download_logos_now_button"),
+      )
 
       if (state.logoCacheCount > 0) {
-        OutlinedButton(
+        SettingsTvActionButton(
+          label = strings.settingsLogoCacheClear,
           onClick = onClearCachedLogos,
+          iconVector = Icons.Rounded.Delete,
+          tone = SettingsButtonTone.DANGER,
           enabled = !state.isCachingLogos,
-          border = BorderStroke(1.dp, BroadcastBorder),
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_local_logos_button"),
-        ) {
-          Icon(Icons.Rounded.Delete, contentDescription = null, tint = BroadcastCrimson, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.size(6.dp))
-          Text(strings.settingsLogoCacheClear, color = Color.White)
-        }
+          modifier = Modifier.testTag("clear_local_logos_button"),
+        )
       }
     }
   }
@@ -807,16 +797,16 @@ private fun ChannelOrderSettingsSection(
             shape = RoundedCornerShape(12.dp),
             color =
               when {
-                chipFocused -> BroadcastCardFocused
-                isSelected -> BroadcastCrimson.copy(alpha = 0.24f)
+                chipFocused -> Color(0xFF283246)
+                isSelected -> Color(0xFF1D2636)
                 else -> BroadcastSurfaceElevated
               },
             border =
               BorderStroke(
                 width = if (chipFocused || isSelected) 1.5.dp else 1.dp,
                 color =
-                  if (chipFocused) BroadcastOrange
-                  else if (isSelected) BroadcastCrimson
+                  if (chipFocused) Color.White
+                  else if (isSelected) Color(0xFFD1D5DB)
                   else BroadcastBorder,
               ),
             modifier =
@@ -836,25 +826,13 @@ private fun ChannelOrderSettingsSection(
         }
       }
 
-      var resetFocused by remember { mutableStateOf(false) }
-      OutlinedButton(
+      SettingsTvActionButton(
+        label = strings.resetOrderButton,
         onClick = { onResetCategoryOrder(activeCategory) },
-        border = BorderStroke(1.5.dp, if (resetFocused) BroadcastOrange else BroadcastBorder),
-        modifier =
-          Modifier
-            .minimumInteractiveComponentSize()
-            .onFocusChanged { resetFocused = it.isFocused }
-            .testTag("reset_category_order_button"),
-      ) {
-        Icon(
-          painterResource(R.drawable.ic_restart_alt),
-          contentDescription = null,
-          tint = Color.White,
-          modifier = Modifier.size(16.dp),
-        )
-        Spacer(modifier = Modifier.size(6.dp))
-        Text(text = strings.resetOrderButton, color = Color.White)
-      }
+        iconPainter = painterResource(R.drawable.ic_restart_alt),
+        tone = SettingsButtonTone.SECONDARY,
+        modifier = Modifier.testTag("reset_category_order_button"),
+      )
     }
 
     HorizontalDivider(color = BroadcastBorder)
@@ -1096,26 +1074,23 @@ private fun PlaylistsSettingsSection(
     modifier = Modifier.fillMaxWidth().testTag("active_playlist_url_input"),
   )
   Row(
-    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Button(
+    SettingsTvActionButton(
+      label = strings.updateUrlButton,
       onClick = { onUpdateActivePlaylistUrl(activeUrlText) },
-      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("save_active_url_button"),
-    ) {
-      Text(strings.updateUrlButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-    }
+      tone = SettingsButtonTone.PRIMARY,
+      modifier = Modifier.testTag("save_active_url_button"),
+    )
 
-    OutlinedButton(
+    SettingsTvActionButton(
+      label = strings.resetToDefaultButton,
       onClick = onResetToDefault,
-      border = BorderStroke(1.dp, BroadcastBorder),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("reset_default_playlist_button"),
-    ) {
-      Icon(painterResource(R.drawable.ic_restart_alt), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-      Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.resetToDefaultButton, color = Color.White)
-    }
+      iconPainter = painterResource(R.drawable.ic_restart_alt),
+      tone = SettingsButtonTone.SECONDARY,
+      modifier = Modifier.testTag("reset_default_playlist_button"),
+    )
   }
   Text(
     text = strings.resetToDefaultDesc,
@@ -1146,14 +1121,14 @@ private fun PlaylistsSettingsSection(
           shape = RoundedCornerShape(12.dp),
           color =
             when {
-              itemFocused -> BroadcastCardFocused
-              isActive -> BroadcastCrimson.copy(alpha = 0.16f)
+              itemFocused -> Color(0xFF283246)
+              isActive -> Color(0xFF1D2636)
               else -> BroadcastSurfaceElevated
             },
           border =
             BorderStroke(
               width = if (itemFocused || isActive) 1.5.dp else 1.dp,
-              color = if (itemFocused) BroadcastOrange else if (isActive) BroadcastCrimson else BroadcastBorder,
+              color = if (itemFocused) Color.White else if (isActive) BroadcastEmerald else BroadcastBorder,
             ),
           modifier =
             Modifier
@@ -1236,20 +1211,18 @@ private fun PlaylistsSettingsSection(
     colors = textFieldColors(),
     modifier = Modifier.fillMaxWidth().testTag("custom_playlist_url_input"),
   )
-  Button(
+  SettingsTvActionButton(
+    label = strings.addPlaylistButton,
     onClick = {
       if (onAddCustomPlaylist(customNameText, customUrlText)) {
         customNameText = ""
         customUrlText = ""
       }
     },
-    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-    modifier = Modifier.minimumInteractiveComponentSize().testTag("add_custom_playlist_button"),
-  ) {
-    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
-    Spacer(modifier = Modifier.size(6.dp))
-    Text(strings.addPlaylistButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-  }
+    iconVector = Icons.Rounded.Add,
+    tone = SettingsButtonTone.PRIMARY,
+    modifier = Modifier.testTag("add_custom_playlist_button"),
+  )
 
   HorizontalDivider(color = BroadcastBorder)
 
@@ -1415,16 +1388,16 @@ private fun NetworkSettingsSection(
         shape = RoundedCornerShape(12.dp),
         color =
           when {
-            chipFocused -> BroadcastCardFocused
-            selected -> BroadcastCrimson.copy(alpha = 0.25f)
+            chipFocused -> Color(0xFF283246)
+            selected -> Color(0xFF1D2636)
             else -> BroadcastSurfaceElevated
           },
         border =
           BorderStroke(
             width = if (chipFocused || selected) 1.5.dp else 1.dp,
             color =
-              if (chipFocused) BroadcastOrange
-              else if (selected) BroadcastCrimson
+              if (chipFocused) Color.White
+              else if (selected) Color(0xFFD1D5DB)
               else BroadcastBorder,
           ),
         modifier =
@@ -1495,18 +1468,18 @@ private fun NetworkSettingsSection(
   )
 
   Row(
-    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Button(
+    SettingsTvActionButton(
+      label = strings.actionSave,
       onClick = { commitNetworkSettings() },
-      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("save_network_settings_button"),
-    ) {
-      Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-    }
+      tone = SettingsButtonTone.PRIMARY,
+      modifier = Modifier.testTag("save_network_settings_button"),
+    )
 
-    OutlinedButton(
+    SettingsTvActionButton(
+      label = strings.actionClearProxy,
       onClick = {
         localProxyMode = NetworkProxyMode.NONE
         localProxyHost = ""
@@ -1514,11 +1487,9 @@ private fun NetworkSettingsSection(
         proxyUrlText = ""
         onClearHlsProxy()
       },
-      border = BorderStroke(1.dp, BroadcastBorder),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_hls_proxy_button"),
-    ) {
-      Text(strings.actionClearProxy, color = Color.White)
-    }
+      tone = SettingsButtonTone.SECONDARY,
+      modifier = Modifier.testTag("clear_hls_proxy_button"),
+    )
   }
 
   HorizontalDivider(color = BroadcastBorder)
@@ -1599,13 +1570,12 @@ private fun NetworkSettingsSection(
     modifier = Modifier.fillMaxWidth().testTag("hls_proxy_url_input"),
   )
 
-  Button(
+  SettingsTvActionButton(
+    label = strings.actionSave,
     onClick = { commitNetworkSettings() },
-    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-    modifier = Modifier.minimumInteractiveComponentSize().testTag("save_hls_proxy_button"),
-  ) {
-    Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-  }
+    tone = SettingsButtonTone.PRIMARY,
+    modifier = Modifier.testTag("save_hls_proxy_button"),
+  )
 }
 
 @Composable
@@ -1723,14 +1693,14 @@ private fun PlayerSettingsSection(
         shape = RoundedCornerShape(12.dp),
         color =
           when {
-            isFocused -> BroadcastCardFocused
-            isSelected -> BroadcastCrimson.copy(alpha = 0.25f)
+            isFocused -> Color(0xFF283246)
+            isSelected -> Color(0xFF1D2636)
             else -> BroadcastSurfaceElevated
           },
         border =
           BorderStroke(
             width = if (isFocused || isSelected) 1.5.dp else 1.dp,
-            color = if (isFocused) BroadcastOrange else if (isSelected) BroadcastCrimson else BroadcastBorder,
+            color = if (isFocused) Color.White else if (isSelected) BroadcastEmerald else BroadcastBorder,
           ),
         modifier =
           Modifier
@@ -1785,28 +1755,24 @@ private fun DiagnosticsSettingsSection(
   )
 
   Row(
-    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Button(
+    SettingsTvActionButton(
+      label = strings.refreshNowButton,
       onClick = onRefreshPlaylist,
-      colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("diagnostics_refresh_button"),
-    ) {
-      Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
-      Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.refreshNowButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-    }
+      iconVector = Icons.Rounded.Refresh,
+      tone = SettingsButtonTone.PRIMARY,
+      modifier = Modifier.testTag("diagnostics_refresh_button"),
+    )
 
-    OutlinedButton(
+    SettingsTvActionButton(
+      label = strings.openDebugConsoleButton,
       onClick = onOpenDebugLog,
-      border = BorderStroke(1.dp, BroadcastBorder),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("diagnostics_console_button"),
-    ) {
-      Icon(painterResource(R.drawable.ic_bug_report), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-      Spacer(modifier = Modifier.size(6.dp))
-      Text(strings.openDebugConsoleButton, color = Color.White)
-    }
+      iconPainter = painterResource(R.drawable.ic_bug_report),
+      tone = SettingsButtonTone.SECONDARY,
+      modifier = Modifier.testTag("diagnostics_console_button"),
+    )
   }
 
   HorizontalDivider(color = BroadcastBorder)
@@ -1878,19 +1844,17 @@ private fun EditChannelLinkDialog(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
       ) {
-        OutlinedButton(
+        SettingsTvActionButton(
+          label = strings.actionCancel,
           onClick = onDismiss,
-          modifier = Modifier.minimumInteractiveComponentSize(),
-        ) {
-          Text(strings.actionCancel, color = BroadcastTextSecondary)
-        }
-        Button(
+          tone = SettingsButtonTone.SECONDARY,
+        )
+        SettingsTvActionButton(
+          label = strings.actionSave,
           onClick = { onSave(urlText) },
-          colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("save_channel_url_button"),
-        ) {
-          Text(strings.actionSave, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold)
-        }
+          tone = SettingsButtonTone.PRIMARY,
+          modifier = Modifier.testTag("save_channel_url_button"),
+        )
       }
     }
   }
@@ -1912,14 +1876,14 @@ private fun SettingsSidebarItem(
     shape = RoundedCornerShape(14.dp),
     color =
       when {
-        isFocused -> BroadcastCardFocused
-        selected -> BroadcastCrimson.copy(alpha = 0.22f)
-        else -> BroadcastSurfaceElevated.copy(alpha = 0.6f)
+        isFocused -> Color(0xFF283246)
+        selected -> Color(0xFF1D2636)
+        else -> BroadcastSurfaceElevated.copy(alpha = 0.72f)
       },
     border =
       BorderStroke(
-        width = if (isFocused || selected) 1.5.dp else 1.dp,
-        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+        width = if (isFocused) 2.dp else if (selected) 1.5.dp else 1.dp,
+        color = if (isFocused) Color.White else if (selected) Color(0xFFD1D5DB) else BroadcastBorder,
       ),
     modifier =
       Modifier
@@ -1937,13 +1901,14 @@ private fun SettingsSidebarItem(
       Icon(
         painter = iconPainter,
         contentDescription = null,
-        tint = if (isFocused || selected) BroadcastOrange else BroadcastTextSecondary,
+        tint = if (isFocused || selected) Color.White else BroadcastTextSecondary,
         modifier = Modifier.size(20.dp),
       )
       Text(
         text = label,
         style = MaterialTheme.typography.titleMedium,
-        color = if (isFocused || selected) Color.White else BroadcastTextPrimary,
+        color = Color.White,
+        fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -1966,14 +1931,14 @@ private fun SettingsTabChip(
     shape = RoundedCornerShape(12.dp),
     color =
       when {
-        isFocused -> BroadcastCardFocused
-        selected -> BroadcastCrimson.copy(alpha = 0.26f)
+        isFocused -> Color(0xFF283246)
+        selected -> Color(0xFF1D2636)
         else -> BroadcastSurfaceElevated
       },
     border =
       BorderStroke(
-        width = if (isFocused || selected) 1.5.dp else 1.dp,
-        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+        width = if (isFocused) 2.dp else if (selected) 1.5.dp else 1.dp,
+        color = if (isFocused) Color.White else if (selected) Color(0xFFD1D5DB) else BroadcastBorder,
       ),
     modifier =
       modifier
@@ -1986,11 +1951,11 @@ private fun SettingsTabChip(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      Icon(painter = iconPainter, contentDescription = null, tint = if (selected) BroadcastOrange else BroadcastTextSecondary, modifier = Modifier.size(18.dp))
+      Icon(painter = iconPainter, contentDescription = null, tint = if (selected || isFocused) Color.White else BroadcastTextSecondary, modifier = Modifier.size(18.dp))
       Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
-        color = BroadcastTextPrimary,
+        color = Color.White,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -2013,14 +1978,14 @@ private fun SelectableOptionRow(
     shape = RoundedCornerShape(14.dp),
     color =
       when {
-        isFocused -> BroadcastCardFocused
-        selected -> BroadcastCrimson.copy(alpha = 0.20f)
+        isFocused -> Color(0xFF283246)
+        selected -> Color(0xFF1D2636)
         else -> BroadcastSurfaceElevated.copy(alpha = 0.72f)
       },
     border =
       BorderStroke(
-        width = if (isFocused || selected) 1.5.dp else 1.dp,
-        color = if (isFocused) BroadcastOrange else if (selected) BroadcastCrimson else BroadcastBorder,
+        width = if (isFocused) 2.dp else if (selected) 1.5.dp else 1.dp,
+        color = if (isFocused) Color.White else if (selected) Color(0xFFD1D5DB) else BroadcastBorder,
       ),
     modifier =
       Modifier

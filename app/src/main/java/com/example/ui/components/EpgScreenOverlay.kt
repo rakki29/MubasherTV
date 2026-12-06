@@ -37,13 +37,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -1090,99 +1087,56 @@ private fun EpgProgramDetailsDialog(
       HorizontalDivider(color = BroadcastBorder)
 
       if (canPlayTimeshift) {
-        Button(
+        SettingsTvActionButton(
+          label = strings.epgWatchTimeshiftButton,
           onClick = onPlayTimeshift,
-          colors = ButtonDefaults.buttonColors(containerColor = BroadcastAmber, contentColor = Color(0xFF090A0D)),
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .minimumInteractiveComponentSize()
-              .focusRequester(watchRequester)
-              .testTag("epg_details_timeshift_button"),
-        ) {
-          Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(strings.epgWatchTimeshiftButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold, maxLines = 1)
-        }
+          iconVector = Icons.Rounded.PlayArrow,
+          tone = SettingsButtonTone.AMBER,
+          focusRequester = watchRequester,
+          modifier = Modifier.fillMaxWidth().testTag("epg_details_timeshift_button"),
+        )
       }
 
       Row(
         modifier = Modifier.fillMaxWidth().focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Button(
+        SettingsTvActionButton(
+          label = strings.epgTuneButton,
           onClick = onWatchLive,
-          colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF090A0D)),
-          modifier =
-            Modifier
-              .weight(1f)
-              .minimumInteractiveComponentSize()
-              .then(if (!canPlayTimeshift) Modifier.focusRequester(watchRequester) else Modifier)
-              .testTag("epg_details_watch_button"),
-        ) {
-          Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF090A0D), modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(4.dp))
-          Text(strings.epgTuneButton, color = Color(0xFF090A0D), fontWeight = FontWeight.Bold, maxLines = 1)
-        }
+          iconVector = Icons.Rounded.PlayArrow,
+          tone = SettingsButtonTone.PRIMARY,
+          focusRequester = if (!canPlayTimeshift) watchRequester else null,
+          modifier = Modifier.weight(1f).testTag("epg_details_watch_button"),
+        )
 
-        Button(
+        SettingsTvActionButton(
+          label = if (matchedSchedule != null) strings.epgCancelScheduleButton else strings.epgScheduleRecordButton,
           onClick = onToggleSchedule,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = if (matchedSchedule != null) BroadcastCrimson else BroadcastLiveDot,
-              contentColor = Color.White,
-            ),
-          modifier =
-            Modifier
-              .weight(1f)
-              .minimumInteractiveComponentSize()
-              .testTag("epg_details_record_button"),
-        ) {
-          Text(
-            text = if (matchedSchedule != null) strings.epgCancelScheduleButton else strings.epgScheduleRecordButton,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
+          tone = if (matchedSchedule != null) SettingsButtonTone.SECONDARY else SettingsButtonTone.DANGER,
+          modifier = Modifier.weight(1f).testTag("epg_details_record_button"),
+        )
       }
 
       Row(
         modifier = Modifier.fillMaxWidth().focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        OutlinedButton(
+        SettingsTvActionButton(
+          label = if (hasDailyRule) strings.epgRemoveDailyButton else strings.epgDailyRecordButton,
           onClick = onToggleDaily,
-          border = BorderStroke(1.5.dp, if (hasDailyRule) BroadcastEmerald else BroadcastBorder),
-          modifier =
-            Modifier
-              .weight(1f)
-              .minimumInteractiveComponentSize()
-              .testTag("epg_details_daily_button"),
-        ) {
-          Text(
-            text = if (hasDailyRule) strings.epgRemoveDailyButton else strings.epgDailyRecordButton,
-            color = if (hasDailyRule) BroadcastEmerald else Color.White,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
+          tone = if (hasDailyRule) SettingsButtonTone.EMERALD else SettingsButtonTone.SECONDARY,
+          modifier = Modifier.weight(1f).testTag("epg_details_daily_button"),
+        )
 
         if (matchedRecording != null) {
-          OutlinedButton(
+          SettingsTvActionButton(
+            label = strings.actionDelete,
             onClick = { onDeleteRecording(matchedRecording.id) },
-            border = BorderStroke(1.5.dp, BroadcastCrimson),
-            modifier =
-              Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("epg_details_delete_button"),
-          ) {
-            Icon(Icons.Rounded.Delete, contentDescription = strings.actionDelete, tint = BroadcastCrimson, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(strings.actionDelete, color = BroadcastCrimson)
-          }
+            iconVector = Icons.Rounded.Delete,
+            tone = SettingsButtonTone.DANGER,
+            modifier = Modifier.testTag("epg_details_delete_button"),
+          )
         }
       }
     }

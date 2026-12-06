@@ -754,14 +754,14 @@ private fun ErrorActionButton(
     shape = RoundedCornerShape(12.dp),
     color =
       when {
-        isFocused -> Color.White
-        isPrimary -> Color.White.copy(alpha = 0.88f)
+        isFocused -> Color(0xFF283246)
+        isPrimary -> Color(0xFF1F2737)
         else -> com.example.ui.theme.BroadcastSurfaceElevated
       },
     border =
       BorderStroke(
-        width = if (isFocused) 2.5.dp else 1.dp,
-        color = if (isFocused) Color.White else BroadcastBorder,
+        width = if (isFocused) 2.dp else if (isPrimary) 1.5.dp else 1.dp,
+        color = if (isFocused) Color.White else if (isPrimary) Color(0xFFD1D5DB) else BroadcastBorder,
       ),
     modifier =
       modifier
@@ -775,8 +775,7 @@ private fun ErrorActionButton(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.Center,
     ) {
-      val contentTint =
-        if (isFocused || isPrimary) Color(0xFF090A0D) else BroadcastTextPrimary
+      val contentTint = Color.White
       Icon(
         painter = iconPainter,
         contentDescription = null,
