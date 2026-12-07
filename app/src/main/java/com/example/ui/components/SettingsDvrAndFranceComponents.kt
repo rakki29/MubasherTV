@@ -28,7 +28,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,17 +39,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.i18n.LocalAppLanguage
@@ -69,6 +78,7 @@ import com.example.ui.theme.BroadcastTextPrimary
 import com.example.ui.theme.BroadcastTextSecondary
 import com.example.util.AppUpdateInfo
 import com.example.util.AppUpdateState
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun FranceTntSourceSettingsBlock(
@@ -644,8 +654,53 @@ internal fun InAppUpdateCard(
   onRetryInstallPendingApk: () -> Unit,
   onUninstallCurrentApp: () -> Unit = {},
   onOpenUpdateUrl: (String) -> Unit,
+  sidebarReturnFocusRequester: FocusRequester? = null,
+  upFocusRequester: FocusRequester? = null,
 ) {
   val strings = LocalAppStrings.current
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  var hadUpdateInteraction by remember { mutableStateOf(false) }
+  var resumeTick by remember { mutableIntStateOf(0) }
+
+  val checkBtnRequester = remember { FocusRequester() }
+  val downloadApkBtnRequester = remember { FocusRequester() }
+  val openUpdatePageBtnRequester = remember { FocusRequester() }
+  val installNowBtnRequester = remember { FocusRequester() }
+  val uninstallBtnRequester = remember { FocusRequester() }
+  val openReleasesBtnRequester = remember { FocusRequester() }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME && hadUpdateInteraction) {
+          resumeTick++
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  LaunchedEffect(updateState::class, resumeTick) {
+    if (!hadUpdateInteraction) return@LaunchedEffect
+    delay(32L)
+    val targetRequester =
+      when (updateState) {
+        is AppUpdateState.Downloading,
+        AppUpdateState.Checking,
+        -> checkBtnRequester
+        is AppUpdateState.ReadyToInstall -> installNowBtnRequester
+        is AppUpdateState.Available ->
+          if (updateState.info.isDirectApk) downloadApkBtnRequester else openUpdatePageBtnRequester
+        is AppUpdateState.Error ->
+          if (updateState.isSignatureMismatch) uninstallBtnRequester else openReleasesBtnRequester
+        is AppUpdateState.UpToDate ->
+          if (updateState.noReleasesPublished) openReleasesBtnRequester else checkBtnRequester
+        AppUpdateState.Idle -> checkBtnRequester
+      }
+    runCatching { targetRequester.requestFocus() }
+  }
 
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Text(
@@ -717,16 +772,62 @@ internal fun InAppUpdateCard(
       }
     }
 
+    val orderedRequesters: List<FocusRequester> =
+      buildList {
+        add(checkBtnRequester)
+        when (updateState) {
+          is AppUpdateState.UpToDate -> {
+            if (updateState.noReleasesPublished) add(openReleasesBtnRequester)
+          }
+          is AppUpdateState.Available -> {
+            if (updateState.info.isDirectApk) add(downloadApkBtnRequester)
+            add(openUpdatePageBtnRequester)
+          }
+          is AppUpdateState.ReadyToInstall -> add(installNowBtnRequester)
+          is AppUpdateState.Error -> {
+            if (updateState.isSignatureMismatch) add(uninstallBtnRequester)
+            add(openReleasesBtnRequester)
+          }
+          else -> Unit
+        }
+      }
+
+    fun buttonFocusMod(requester: FocusRequester): Modifier {
+      val idx = orderedRequesters.indexOf(requester)
+      val prevRequester =
+        if (idx > 0) orderedRequesters[idx - 1]
+        else sidebarReturnFocusRequester
+      val nextRequester = if (idx >= 0) orderedRequesters.getOrNull(idx + 1) else null
+      return Modifier
+        .onFocusChanged { if (it.isFocused) hadUpdateInteraction = true }
+        .focusProperties {
+          if (upFocusRequester != null) {
+            up = upFocusRequester
+          }
+          if (isRtl) {
+            if (prevRequester != null) right = prevRequester
+            if (nextRequester != null) left = nextRequester
+          } else {
+            if (prevRequester != null) left = prevRequester
+            if (nextRequester != null) right = nextRequester
+          }
+        }
+    }
+
     Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       SettingsTvActionButton(
         label = strings.updateCheckButton,
-        onClick = onCheckForUpdates,
+        onClick = {
+          hadUpdateInteraction = true
+          onCheckForUpdates()
+        },
         iconVector = Icons.Rounded.Refresh,
         tone = SettingsButtonTone.SECONDARY,
-        modifier = Modifier.testTag("check_updates_button"),
+        focusRequester = checkBtnRequester,
+        modifier = buttonFocusMod(checkBtnRequester).testTag("check_updates_button"),
       )
 
       when (updateState) {
@@ -734,9 +835,14 @@ internal fun InAppUpdateCard(
           if (updateState.noReleasesPublished) {
             SettingsTvActionButton(
               label = strings.updateDownloadButton,
-              onClick = { onOpenUpdateUrl(com.example.util.AppUpdateChecker.GITHUB_RELEASES_PAGE_URL) },
+              onClick = {
+                hadUpdateInteraction = true
+                onOpenUpdateUrl(com.example.util.AppUpdateChecker.GITHUB_RELEASES_PAGE_URL)
+              },
               tone = SettingsButtonTone.AMBER,
-              modifier = Modifier.testTag("open_releases_page_button"),
+              focusRequester = openReleasesBtnRequester,
+              modifier =
+                buttonFocusMod(openReleasesBtnRequester).testTag("open_releases_page_button"),
             )
           }
         }
@@ -746,16 +852,26 @@ internal fun InAppUpdateCard(
           if (info.isDirectApk) {
             SettingsTvActionButton(
               label = strings.updateDownloadApkButton,
-              onClick = { onDownloadAndInstall(info) },
+              onClick = {
+                hadUpdateInteraction = true
+                onDownloadAndInstall(info)
+              },
               tone = SettingsButtonTone.EMERALD,
-              modifier = Modifier.testTag("download_update_button"),
+              focusRequester = downloadApkBtnRequester,
+              modifier =
+                buttonFocusMod(downloadApkBtnRequester).testTag("download_update_button"),
             )
           }
           SettingsTvActionButton(
             label = strings.updateDownloadButton,
-            onClick = { onOpenUpdateUrl(info.downloadUrl) },
+            onClick = {
+              hadUpdateInteraction = true
+              onOpenUpdateUrl(info.downloadUrl)
+            },
             tone = SettingsButtonTone.SECONDARY,
-            modifier = Modifier.testTag("open_update_page_button"),
+            focusRequester = openUpdatePageBtnRequester,
+            modifier =
+              buttonFocusMod(openUpdatePageBtnRequester).testTag("open_update_page_button"),
           )
         }
 
@@ -764,9 +880,14 @@ internal fun InAppUpdateCard(
             label =
               if (updateState.needsInstallPermission) strings.updateAllowUnknownSourcesButton
               else strings.updateInstallNowButton,
-            onClick = onRetryInstallPendingApk,
+            onClick = {
+              hadUpdateInteraction = true
+              onRetryInstallPendingApk()
+            },
             tone = SettingsButtonTone.EMERALD,
-            modifier = Modifier.testTag("install_pending_apk_button"),
+            focusRequester = installNowBtnRequester,
+            modifier =
+              buttonFocusMod(installNowBtnRequester).testTag("install_pending_apk_button"),
           )
         }
 
@@ -774,17 +895,27 @@ internal fun InAppUpdateCard(
           if (updateState.isSignatureMismatch) {
             SettingsTvActionButton(
               label = strings.updateUninstallOldButton,
-              onClick = onUninstallCurrentApp,
+              onClick = {
+                hadUpdateInteraction = true
+                onUninstallCurrentApp()
+              },
               iconVector = Icons.Rounded.Delete,
               tone = SettingsButtonTone.AMBER,
-              modifier = Modifier.testTag("uninstall_old_app_button"),
+              focusRequester = uninstallBtnRequester,
+              modifier =
+                buttonFocusMod(uninstallBtnRequester).testTag("uninstall_old_app_button"),
             )
           }
           SettingsTvActionButton(
             label = strings.updateDownloadButton,
-            onClick = { onOpenUpdateUrl(com.example.util.AppUpdateChecker.GITHUB_RELEASES_PAGE_URL) },
+            onClick = {
+              hadUpdateInteraction = true
+              onOpenUpdateUrl(com.example.util.AppUpdateChecker.GITHUB_RELEASES_PAGE_URL)
+            },
             tone = SettingsButtonTone.SECONDARY,
-            modifier = Modifier.testTag("open_releases_page_button"),
+            focusRequester = openReleasesBtnRequester,
+            modifier =
+              buttonFocusMod(openReleasesBtnRequester).testTag("open_releases_page_button"),
           )
         }
 

@@ -284,6 +284,13 @@ interface AppStrings {
   val sidebarTimeshiftProgramsTitle: String
   val sidebarTimeshiftEmpty: String
   val sidebarTimeshiftOpenDesc: (String) -> String
+  val startupUpdateTitle: (String) -> String
+  val startupUpdateWhatsNewLabel: String
+  val startupUpdateDefaultHighlights: String
+  val startupUpdateIgnoreHint: String
+  val startupUpdateNowButton: String
+  val startupUpdateIgnoreButton: String
+  val startupUpdateHideButton: String
 }
 
 object AppStringsProvider {
@@ -595,6 +602,17 @@ private object EnglishStrings : AppStrings {
   override val sidebarTimeshiftProgramsTitle = "Timeshift Programs"
   override val sidebarTimeshiftEmpty = "No programs in the timeshift buffer yet."
   override val sidebarTimeshiftOpenDesc: (String) -> String = { name -> "Timeshift programs for $name" }
+  override val startupUpdateTitle: (String) -> String = { ver -> "New Update Available • v$ver" }
+  override val startupUpdateWhatsNewLabel = "What's new in this release"
+  override val startupUpdateDefaultHighlights =
+    "• Richer 2M & SNRT program guide with Morocco GMT sync\n" +
+      "• Faster channel zapping & refined Timeshift controls\n" +
+      "• Improved Android TV D-Pad navigation & stability"
+  override val startupUpdateIgnoreHint =
+    "If you choose Ignore, this update remains available anytime in Settings → Diagnostics."
+  override val startupUpdateNowButton = "Update App"
+  override val startupUpdateIgnoreButton = "Ignore"
+  override val startupUpdateHideButton = "Continue in Background"
 }
 
 private object ArabicStrings : AppStrings {
@@ -894,6 +912,17 @@ private object ArabicStrings : AppStrings {
   override val sidebarTimeshiftProgramsTitle = "برامج التايم شيفت المتاحة"
   override val sidebarTimeshiftEmpty = "لا توجد برامج سابقة ضمن مدة التايم شيفت حالياً."
   override val sidebarTimeshiftOpenDesc: (String) -> String = { name -> "برامج التايم شيفت لقناة $name" }
+  override val startupUpdateTitle: (String) -> String = { ver -> "تحديث جديد متوفر • v$ver" }
+  override val startupUpdateWhatsNewLabel = "أبرز مميزات التحديث الجديد"
+  override val startupUpdateDefaultHighlights =
+    "• تحسين دليل البرامج للقنوات المغربية (2M و SNRT) مع أسماء وتفاصيل البرامج بتوقيت المغرب\n" +
+      "• تحسين عرض التايم شيفت والتنقل السريع بالزر الأيمن والأيسر\n" +
+      "• إصلاحات شاملة لاستجابة الريموت وسرعة فتح القنوات"
+  override val startupUpdateIgnoreHint =
+    "في حالة تجاهل التحديث، سيبقى متاحاً للتثبيت في أي وقت داخل: الإعدادات ← التشخيص."
+  override val startupUpdateNowButton = "تحديث التطبيق"
+  override val startupUpdateIgnoreButton = "تجاهل"
+  override val startupUpdateHideButton = "إخفاء وإكمال التحميل"
 }
 
 private object FrenchStrings : AppStrings {
@@ -1193,4 +1222,15 @@ private object FrenchStrings : AppStrings {
   override val sidebarTimeshiftProgramsTitle = "Programmes en Timeshift"
   override val sidebarTimeshiftEmpty = "Aucun programme dans le buffer Timeshift pour le moment."
   override val sidebarTimeshiftOpenDesc: (String) -> String = { name -> "Programmes Timeshift de $name" }
+  override val startupUpdateTitle: (String) -> String = { ver -> "Nouvelle mise à jour • v$ver" }
+  override val startupUpdateWhatsNewLabel = "Nouveautés de cette version"
+  override val startupUpdateDefaultHighlights =
+    "• Guide TV enrichi pour 2M et SNRT avec titres et résumés à l'heure GMT\n" +
+      "• Navigation Timeshift simplifiée à la télécommande (Droite / Gauche)\n" +
+      "• Corrections de focus TV et amélioration de la stabilité"
+  override val startupUpdateIgnoreHint =
+    "Si vous ignorez, cette mise à jour reste disponible à tout moment dans Paramètres → Diagnostic."
+  override val startupUpdateNowButton = "Mettre à jour"
+  override val startupUpdateIgnoreButton = "Ignorer"
+  override val startupUpdateHideButton = "Masquer"
 }

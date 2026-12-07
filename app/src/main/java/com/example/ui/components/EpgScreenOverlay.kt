@@ -138,6 +138,7 @@ fun EpgScreenOverlay(
   val channelListState = rememberLazyListState()
   val activeChannelFocusRequester = remember { FocusRequester() }
   val watchButtonFocusRequester = remember { FocusRequester() }
+  var hadSelectedProgram by remember { mutableStateOf(false) }
 
   LaunchedEffect(channels.size) {
     if (channels.isNotEmpty()) {
@@ -146,6 +147,16 @@ fun EpgScreenOverlay(
       channelListState.scrollToItem(safeIdx)
       delay(16L)
       runCatching { activeChannelFocusRequester.requestFocus() }
+    }
+  }
+
+  LaunchedEffect(selectedProgram) {
+    if (selectedProgram != null) {
+      hadSelectedProgram = true
+    } else if (hadSelectedProgram) {
+      hadSelectedProgram = false
+      delay(24L)
+      runCatching { watchButtonFocusRequester.requestFocus() }
     }
   }
 
@@ -172,7 +183,10 @@ fun EpgScreenOverlay(
     val isCompact = maxWidth < 700.dp
 
     Column(
-      modifier = Modifier.fillMaxSize(),
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .focusProperties { canFocus = selectedProgram == null },
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       // Top EPG Header: Selected Channel + Timezone Toggle (Morocco / GMT) + Close
@@ -937,11 +951,19 @@ private fun EpgProgramDetailsDialog(
 ) {
   val strings = LocalAppStrings.current
   val language = LocalAppLanguage.current
-  val watchRequester = remember { FocusRequester() }
+  val isRtl = language.layoutDirection == LayoutDirection.Rtl
 
-  LaunchedEffect(program.startMillis, program.title) {
+  val closeRequester = remember { FocusRequester() }
+  val timeshiftRequester = remember { FocusRequester() }
+  val watchRequester = remember { FocusRequester() }
+  val recordRequester = remember { FocusRequester() }
+  val dailyRequester = remember { FocusRequester() }
+  val deleteRequester = remember { FocusRequester() }
+  val primaryRequester = if (canPlayTimeshift) timeshiftRequester else watchRequester
+
+  LaunchedEffect(program.startMillis, program.title, canPlayTimeshift) {
     delay(24L)
-    runCatching { watchRequester.requestFocus() }
+    runCatching { primaryRequester.requestFocus() }
   }
 
   val tzLabel =
@@ -978,6 +1000,7 @@ private fun EpgProgramDetailsDialog(
           )
           .padding(20.dp)
           .verticalScroll(rememberScrollState())
+          .focusGroup()
           .testTag("epg_program_details_dialog"),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1012,12 +1035,30 @@ private fun EpgProgramDetailsDialog(
             )
           }
         }
+        var closeFocused by remember { mutableStateOf(false) }
         Surface(
           onClick = onDismiss,
           shape = RoundedCornerShape(10.dp),
-          color = BroadcastSurfaceElevated,
-          border = BorderStroke(1.dp, BroadcastBorder),
-          modifier = Modifier.minimumInteractiveComponentSize().size(44.dp).testTag("epg_details_close_button"),
+          color = if (closeFocused) BroadcastCardFocused else BroadcastSurfaceElevated,
+          border = BorderStroke(if (closeFocused) 2.dp else 1.dp, if (closeFocused) Color.White else BroadcastBorder),
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .size(48.dp)
+              .focusRequester(closeRequester)
+              .focusProperties {
+                up = closeRequester
+                down = primaryRequester
+                if (isRtl) {
+                  left = primaryRequester
+                  right = closeRequester
+                } else {
+                  left = primaryRequester
+                  right = closeRequester
+                }
+              }
+              .onFocusChanged { closeFocused = it.isFocused }
+              .testTag("epg_details_close_button"),
         ) {
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Icon(Icons.Rounded.Close, contentDescription = strings.actionClose, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -1093,13 +1134,27 @@ private fun EpgProgramDetailsDialog(
           onClick = onPlayTimeshift,
           iconVector = Icons.Rounded.PlayArrow,
           tone = SettingsButtonTone.AMBER,
-          focusRequester = watchRequester,
-          modifier = Modifier.fillMaxWidth().testTag("epg_details_timeshift_button"),
+          focusRequester = timeshiftRequester,
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .focusProperties {
+                up = closeRequester
+                down = watchRequester
+                if (isRtl) {
+                  left = recordRequester
+                  right = watchRequester
+                } else {
+                  left = watchRequester
+                  right = recordRequester
+                }
+              }
+              .testTag("epg_details_timeshift_button"),
         )
       }
 
       Row(
-        modifier = Modifier.fillMaxWidth().focusGroup(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         SettingsTvActionButton(
@@ -1107,27 +1162,81 @@ private fun EpgProgramDetailsDialog(
           onClick = onWatchLive,
           iconVector = Icons.Rounded.PlayArrow,
           tone = SettingsButtonTone.PRIMARY,
-          focusRequester = if (!canPlayTimeshift) watchRequester else null,
-          modifier = Modifier.weight(1f).testTag("epg_details_watch_button"),
+          focusRequester = watchRequester,
+          modifier =
+            Modifier
+              .weight(1f)
+              .focusProperties {
+                up = if (canPlayTimeshift) timeshiftRequester else closeRequester
+                down = dailyRequester
+                if (isRtl) {
+                  left = recordRequester
+                  right = watchRequester
+                } else {
+                  left = watchRequester
+                  right = recordRequester
+                }
+              }
+              .testTag("epg_details_watch_button"),
         )
 
         SettingsTvActionButton(
           label = if (matchedSchedule != null) strings.epgCancelScheduleButton else strings.epgScheduleRecordButton,
           onClick = onToggleSchedule,
           tone = if (matchedSchedule != null) SettingsButtonTone.SECONDARY else SettingsButtonTone.DANGER,
-          modifier = Modifier.weight(1f).testTag("epg_details_record_button"),
+          focusRequester = recordRequester,
+          modifier =
+            Modifier
+              .weight(1f)
+              .focusProperties {
+                up = if (canPlayTimeshift) timeshiftRequester else closeRequester
+                down = if (matchedRecording != null) deleteRequester else dailyRequester
+                if (isRtl) {
+                  left = recordRequester
+                  right = watchRequester
+                } else {
+                  left = watchRequester
+                  right = recordRequester
+                }
+              }
+              .testTag("epg_details_record_button"),
         )
       }
 
       Row(
-        modifier = Modifier.fillMaxWidth().focusGroup(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         SettingsTvActionButton(
           label = if (hasDailyRule) strings.epgRemoveDailyButton else strings.epgDailyRecordButton,
           onClick = onToggleDaily,
           tone = if (hasDailyRule) SettingsButtonTone.EMERALD else SettingsButtonTone.SECONDARY,
-          modifier = Modifier.weight(1f).testTag("epg_details_daily_button"),
+          focusRequester = dailyRequester,
+          modifier =
+            Modifier
+              .weight(1f)
+              .focusProperties {
+                up = watchRequester
+                down = closeRequester
+                if (matchedRecording != null) {
+                  if (isRtl) {
+                    left = deleteRequester
+                    right = dailyRequester
+                  } else {
+                    left = dailyRequester
+                    right = deleteRequester
+                  }
+                } else {
+                  if (isRtl) {
+                    left = recordRequester
+                    right = watchRequester
+                  } else {
+                    left = watchRequester
+                    right = recordRequester
+                  }
+                }
+              }
+              .testTag("epg_details_daily_button"),
         )
 
         if (matchedRecording != null) {
@@ -1136,7 +1245,21 @@ private fun EpgProgramDetailsDialog(
             onClick = { onDeleteRecording(matchedRecording.id) },
             iconVector = Icons.Rounded.Delete,
             tone = SettingsButtonTone.DANGER,
-            modifier = Modifier.testTag("epg_details_delete_button"),
+            focusRequester = deleteRequester,
+            modifier =
+              Modifier
+                .focusProperties {
+                  up = recordRequester
+                  down = closeRequester
+                  if (isRtl) {
+                    left = deleteRequester
+                    right = dailyRequester
+                  } else {
+                    left = dailyRequester
+                    right = deleteRequester
+                  }
+                }
+                .testTag("epg_details_delete_button"),
           )
         }
       }

@@ -88,6 +88,7 @@ import com.example.ui.components.PlayerDialogsOverlay
 import com.example.ui.components.RecordingPlayerOverlay
 import com.example.ui.components.SettingsScreenOverlay
 import com.example.ui.components.SettingsTab
+import com.example.ui.components.StartupUpdateDialog
 import com.example.ui.theme.BroadcastAmber
 import com.example.ui.theme.BroadcastBackground
 import com.example.ui.theme.BroadcastBorder
@@ -193,6 +194,7 @@ fun MubasherPlayerScreen(
               !state.isSidebarVisible &&
               !state.isEpgScreenVisible &&
               !state.isSettingsVisible &&
+              !state.isStartupUpdatePromptVisible &&
               !state.isDebugLogVisible &&
               !state.isExitConfirmVisible &&
               state.activeDialog == OsdDialog.NONE &&
@@ -202,6 +204,7 @@ fun MubasherPlayerScreen(
             state.isSidebarVisible,
             state.isEpgScreenVisible,
             state.isSettingsVisible,
+            state.isStartupUpdatePromptVisible,
             state.isDebugLogVisible,
             state.activeDialog,
           ) {
@@ -212,6 +215,7 @@ fun MubasherPlayerScreen(
               onDragEnd = {
                 if (!state.isSettingsVisible &&
                   !state.isEpgScreenVisible &&
+                  !state.isStartupUpdatePromptVisible &&
                   !state.isDebugLogVisible &&
                   state.activeDialog == OsdDialog.NONE
                 ) {
@@ -292,6 +296,7 @@ fun MubasherPlayerScreen(
         !state.isBottomBarVisible &&
         !state.isEpgScreenVisible &&
         !state.isSettingsVisible &&
+        !state.isStartupUpdatePromptVisible &&
         !state.isDebugLogVisible &&
         state.playingRecording == null &&
         state.activeDialog == OsdDialog.NONE &&
@@ -348,6 +353,7 @@ fun MubasherPlayerScreen(
           state.playingRecording == null &&
           !state.isEpgScreenVisible &&
           !state.isSettingsVisible &&
+          !state.isStartupUpdatePromptVisible &&
           !state.isExitConfirmVisible &&
           !(isCompactWidth && state.isSidebarVisible)
 
@@ -385,7 +391,8 @@ fun MubasherPlayerScreen(
       if (state.playingRecording != null &&
         !state.isSidebarVisible &&
         !state.isEpgScreenVisible &&
-        !state.isSettingsVisible
+        !state.isSettingsVisible &&
+        !state.isStartupUpdatePromptVisible
       ) {
         RecordingPlayerOverlay(
           recording = state.playingRecording,
@@ -410,7 +417,7 @@ fun MubasherPlayerScreen(
 
       // 5. Left Sidebar Channel List (1st DPAD_LEFT) + Secondary Playlist/Category Drawer (2nd DPAD_LEFT)
       ChannelSidebarPanel(
-        visible = state.isSidebarVisible && !state.isEpgScreenVisible && !state.isSettingsVisible,
+        visible = state.isSidebarVisible && !state.isEpgScreenVisible && !state.isSettingsVisible && !state.isStartupUpdatePromptVisible,
         drawerVisible = state.isPlaylistDrawerVisible,
         state = state,
         listState = sidebarListState,
@@ -546,6 +553,30 @@ fun MubasherPlayerScreen(
         onDismiss = { viewModel.dismissExitConfirmation() },
       )
 
+      // 9b. Startup In-App Update Modal (medium prompt shown automatically when a new release is detected)
+      StartupUpdateDialog(
+        visible =
+          state.isStartupUpdatePromptVisible &&
+            !state.isSettingsVisible &&
+            !state.isExitConfirmVisible,
+        updateState = state.appUpdateState,
+        onUpdateNow = { info -> viewModel.downloadAndInstallUpdate(info) },
+        onRetryInstall = { viewModel.retryInstallPendingApk() },
+        onUninstallOldApp = { viewModel.uninstallCurrentAppForUpdate() },
+        onOpenUrl = { url ->
+          runCatching {
+            val intent =
+              Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+            context.startActivity(intent)
+          }.onFailure { err ->
+            AppLogger.logError("startupOpenUpdateUrl", err)
+          }
+        },
+        onIgnore = { viewModel.dismissStartupUpdatePrompt() },
+      )
+
       // 10. Toggleable Debug Log Console
       DebugLogOverlay(
         visible = state.isDebugLogVisible,
@@ -617,6 +648,7 @@ private fun PlaybackStatusLayer(
         !state.isSidebarVisible &&
           !state.isEpgScreenVisible &&
           !state.isSettingsVisible &&
+          !state.isStartupUpdatePromptVisible &&
           !state.isDebugLogVisible &&
           !state.isExitConfirmVisible &&
           state.activeDialog == OsdDialog.NONE
@@ -630,6 +662,7 @@ private fun PlaybackStatusLayer(
           state.isSidebarVisible,
           state.isEpgScreenVisible,
           state.isSettingsVisible,
+          state.isStartupUpdatePromptVisible,
           state.isDebugLogVisible,
           state.isExitConfirmVisible,
           state.activeDialog,

@@ -153,6 +153,8 @@ data class MubasherUiState(
   val logoCacheSizeBytes: Long = 0L,
   val isCachingLogos: Boolean = false,
   val appUpdateState: AppUpdateState = AppUpdateState.Idle,
+  val isStartupUpdatePromptVisible: Boolean = false,
+  val dismissedStartupUpdateVersion: String? = null,
   val focusRequestTarget: OsdFocusTarget = OsdFocusTarget.NONE,
   val focusRequestId: Int = 0,
 ) {
@@ -668,7 +670,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           }
         }
 
-        delay(3500L)
+        delay(1200L)
         checkForUpdates(silent = true)
       } catch (t: Throwable) {
         AppLogger.logError("initializeOfflineFirstAndStart", t)
@@ -2042,6 +2044,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         isSettingsVisible = true,
+        isStartupUpdatePromptVisible = false,
         settingsInitialTab = initialTab,
         editingSettingsChannel = null,
         isSidebarVisible = false,
@@ -2082,6 +2085,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     when {
       state.isExitConfirmVisible -> dismissExitConfirmation()
       state.isDebugLogVisible -> hideDebugLog()
+      state.isStartupUpdatePromptVisible -> dismissStartupUpdatePrompt()
       state.activeDialog != OsdDialog.NONE -> closeDialog()
       state.editingSettingsChannel != null -> dismissEditingSettingsChannel()
       state.isSettingsVisible -> closeSettingsScreen()
@@ -2320,11 +2324,20 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         )
       result
         .onSuccess { info ->
-          _uiState.update {
-            it.copy(
+          _uiState.update { cur ->
+            val shouldShowStartupPrompt =
+              silent &&
+                info.hasUpdate &&
+                info.latestVersion != cur.dismissedStartupUpdateVersion &&
+                !cur.isSettingsVisible
+            cur.copy(
               appUpdateState =
                 if (info.hasUpdate) AppUpdateState.Available(info)
                 else AppUpdateState.UpToDate(BuildConfig.VERSION_NAME, info.noReleasesPublished),
+              isStartupUpdatePromptVisible =
+                if (!info.hasUpdate) false
+                else if (shouldShowStartupPrompt) true
+                else cur.isStartupUpdatePromptVisible,
             )
           }
           if (info.hasUpdate) {
@@ -2339,6 +2352,22 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           }
           AppLogger.log("Update check skipped/failed: ${err.message}")
         }
+    }
+  }
+
+  fun dismissStartupUpdatePrompt() {
+    _uiState.update { st ->
+      val latest =
+        when (val u = st.appUpdateState) {
+          is AppUpdateState.Available -> u.info.latestVersion
+          is AppUpdateState.Downloading -> u.info.latestVersion
+          is AppUpdateState.ReadyToInstall -> u.info.latestVersion
+          else -> st.dismissedStartupUpdateVersion
+        }
+      st.copy(
+        isStartupUpdatePromptVisible = false,
+        dismissedStartupUpdateVersion = latest,
+      )
     }
   }
 

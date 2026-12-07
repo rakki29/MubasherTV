@@ -53,7 +53,7 @@ object MoroccanEpgProvider {
     "https://tvmag.lefigaro.fr/programme-tv/chaine/340/tous-les-programmes-de-2m-maroc"
   const val TELERAMA_2M_URL = "https://television.telerama.fr/chaine/2m-maroc"
   private const val EPG_PW_2M_URL = "https://epg.pw/api/epg.json?channel_id=445700"
-  private const val CACHE_FILE_NAME = "cached_moroccan_epg_v3.json"
+  private const val CACHE_FILE_NAME = "cached_moroccan_epg_v4.json"
   private const val CACHE_TTL_MILLIS = 2L * 60L * 60L * 1000L
 
   private data class MoroccanSlot(
@@ -184,7 +184,7 @@ object MoroccanEpgProvider {
                     if (!resp.isSuccessful) return@runCatching null
                     val html = resp.body?.string().orEmpty()
                     if (html.isBlank()) return@runCatching null
-                    parseLeFigaro2mHtml(html, "2M.ma", nowMillis)
+                    parseLeFigaro2mHtml(html, "2M.ma", nowMillis, language)
                   }
                 }.getOrNull()
               if (leFigaro != null && leFigaro.upcoming.size >= 2) {
@@ -208,7 +208,7 @@ object MoroccanEpgProvider {
                     if (!resp.isSuccessful) return@runCatching null
                     val html = resp.body?.string().orEmpty()
                     if (html.isBlank()) return@runCatching null
-                    parseTeleramaProgramScheduleHtml(html, "2M.ma", nowMillis)
+                    parseTeleramaProgramScheduleHtml(html, "2M.ma", nowMillis, language)
                   }
                 }.getOrNull()
               if (telerama != null && telerama.upcoming.size >= 2) {
@@ -226,7 +226,7 @@ object MoroccanEpgProvider {
                   if (!resp.isSuccessful) return@runCatching null
                   val body = resp.body?.string().orEmpty()
                   if (body.isBlank()) return@runCatching null
-                  parseEpgPwJson(body, "2M.ma", nowMillis)
+                  parseEpgPwJson(body, "2M.ma", nowMillis, language)
                 }
               }.getOrNull()
             }
@@ -366,37 +366,29 @@ object MoroccanEpgProvider {
     html: String,
     epgId: String = "2M.ma",
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ARABIC,
   ): ChannelEpg? {
     if (html.isBlank()) return null
 
-    val jsonLdPrograms = extractJsonLdPrograms(html, epgId, "2M Maroc", nowMillis)
-    if (jsonLdPrograms.size >= 2) {
-      val calibrated = calibrate2mProgramsToMoroccoGmt(jsonLdPrograms.sortedBy { it.startMillis })
+    // 1. Parse modern Le Figaro TV Mag <li class="fig-program-card"> items with exact <time datetime="..."> + <h2> + <p class="...type...">
+    val figCardPrograms = extractFigProgramCardPrograms(html, epgId, nowMillis)
+    if (figCardPrograms.size >= 2) {
+      val calibrated =
+        if (epgId.equals("2M.ma", ignoreCase = true)) {
+          calibrate2mProgramsToMoroccoGmt(figCardPrograms.sortedBy { it.startMillis })
+            .let { enrich2mPrograms(it, language) }
+        } else {
+          figCardPrograms.sortedBy { it.startMillis }
+        }
       return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
     }
 
-    val isoPrograms = extractEmbeddedIsoJsonPrograms(html, epgId, "2M Maroc", nowMillis)
-    if (isoPrograms.size >= 2) {
-      val calibrated = calibrate2mProgramsToMoroccoGmt(isoPrograms.sortedBy { it.startMillis })
-      return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
-    }
-
-    return parseFrenchScheduleHtmlCore(html, epgId, nowMillis)
-  }
-
-  internal fun parseTeleramaProgramScheduleHtml(
-    html: String,
-    epgId: String = "2M.ma",
-    nowMillis: Long = System.currentTimeMillis(),
-  ): ChannelEpg? {
-    if (html.isBlank()) return null
-
-    // 1. JSON-LD BroadcastEvent / TVEpisode or embedded ISO timestamp JSON inside Télérama page
     val jsonLdPrograms = extractJsonLdPrograms(html, epgId, "2M Maroc", nowMillis)
     if (jsonLdPrograms.size >= 2) {
       val calibrated =
         if (epgId.equals("2M.ma", ignoreCase = true)) {
           calibrate2mProgramsToMoroccoGmt(jsonLdPrograms.sortedBy { it.startMillis })
+            .let { enrich2mPrograms(it, language) }
         } else {
           jsonLdPrograms.sortedBy { it.startMillis }
         }
@@ -408,22 +400,181 @@ object MoroccanEpgProvider {
       val calibrated =
         if (epgId.equals("2M.ma", ignoreCase = true)) {
           calibrate2mProgramsToMoroccoGmt(isoPrograms.sortedBy { it.startMillis })
+            .let { enrich2mPrograms(it, language) }
         } else {
           isoPrograms.sortedBy { it.startMillis }
         }
       return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
     }
 
-    return parseFrenchScheduleHtmlCore(html, epgId, nowMillis)
+    return parseFrenchScheduleHtmlCore(html, epgId, nowMillis, language)
+  }
+
+  internal fun parseTeleramaProgramScheduleHtml(
+    html: String,
+    epgId: String = "2M.ma",
+    nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ARABIC,
+  ): ChannelEpg? {
+    if (html.isBlank()) return null
+
+    // 1. JSON-LD BroadcastEvent / TVEpisode or embedded ISO timestamp JSON inside Télérama page
+    val jsonLdPrograms = extractJsonLdPrograms(html, epgId, "2M Maroc", nowMillis)
+    if (jsonLdPrograms.size >= 2) {
+      val calibrated =
+        if (epgId.equals("2M.ma", ignoreCase = true)) {
+          calibrate2mProgramsToMoroccoGmt(jsonLdPrograms.sortedBy { it.startMillis })
+            .let { enrich2mPrograms(it, language) }
+        } else {
+          jsonLdPrograms.sortedBy { it.startMillis }
+        }
+      return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
+    }
+
+    val isoPrograms = extractEmbeddedIsoJsonPrograms(html, epgId, "2M Maroc", nowMillis)
+    if (isoPrograms.size >= 2) {
+      val calibrated =
+        if (epgId.equals("2M.ma", ignoreCase = true)) {
+          calibrate2mProgramsToMoroccoGmt(isoPrograms.sortedBy { it.startMillis })
+            .let { enrich2mPrograms(it, language) }
+        } else {
+          isoPrograms.sortedBy { it.startMillis }
+        }
+      return ChannelEpg(upcoming = calibrated).atTime(nowMillis)
+    }
+
+    return parseFrenchScheduleHtmlCore(html, epgId, nowMillis, language)
+  }
+
+  private fun extractFigProgramCardPrograms(
+    html: String,
+    epgId: String,
+    nowMillis: Long,
+  ): List<EpgProgram> {
+    val cardRegex =
+      Regex("""(?is)<li\b[^>]*class=["'][^"']*fig-program-card[^"']*["'][^>]*>([\s\S]*?)</li>""")
+    val matches = cardRegex.findAll(html).toList()
+    if (matches.isEmpty()) return emptyList()
+
+    val timeTagRegex =
+      Regex("""(?is)<time\b([^>]*)>([\s\S]*?)</time>""")
+    val datetimeAttrRegex =
+      Regex("""(?is)datetime\s*=\s*["']([^"']+)["']""")
+    val titleRegex =
+      Regex("""(?is)<h[1-5][^>]*class=["'][^"']*fig-program-card__title[^"']*["'][^>]*>([\s\S]*?)</h[1-5]>""")
+    val headingFallbackRegex =
+      Regex("""(?is)<h[1-5][^>]*>([\s\S]*?)</h[1-5]>""")
+    val typeRegex =
+      Regex("""(?is)<p\b[^>]*class=["'][^"']*fig-program-card__type[^"']*["'][^>]*>([\s\S]*?)</p>""")
+    val subtitleRegex =
+      Regex("""(?is)<p\b[^>]*class=["'][^"']*(?:subtitle|desc|synopsis)[^"']*["'][^>]*>([\s\S]*?)</p>""")
+    val hmRegex =
+      Regex("""(?<!\d)([01]?\d|2[0-3])\s*[hH:]\s*([0-5]\d)(?!\d)""")
+
+    val parisDayCal =
+      Calendar.getInstance(FRANCE_PARIS_TIMEZONE).apply {
+        timeInMillis = nowMillis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }
+
+    data class RawCard(
+      val startMs: Long,
+      val explicitEndMs: Long,
+      val title: String,
+      val typeLabel: String,
+      val subtitle: String,
+    )
+
+    val rawCards = mutableListOf<RawCard>()
+    for (match in matches) {
+      val block = match.groupValues[1]
+      val timeMatch = timeTagRegex.find(block) ?: continue
+      val attrs = timeMatch.groupValues[1]
+      val timeInnerText = decodeHtmlText(timeMatch.groupValues[2])
+      val datetimeAttr = datetimeAttrRegex.find(attrs)?.groupValues?.getOrNull(1).orEmpty()
+
+      var startMs =
+        if (datetimeAttr.isNotEmpty()) parseFlexibleTimestamp(datetimeAttr, 0L) else 0L
+      val hmPairs = hmRegex.findAll(timeInnerText).toList()
+
+      if (startMs <= 0L) {
+        val firstHm = hmPairs.firstOrNull() ?: continue
+        val hh = firstHm.groupValues[1].toIntOrNull() ?: continue
+        val mm = firstHm.groupValues[2].toIntOrNull() ?: continue
+        startMs = parisDayCal.timeInMillis + (hh * 60L + mm) * 60_000L
+      }
+
+      var explicitEndMs = 0L
+      if (hmPairs.size >= 2) {
+        val startHm = hmPairs[0]
+        val endHm = hmPairs[1]
+        val sh = startHm.groupValues[1].toIntOrNull()
+        val sm = startHm.groupValues[2].toIntOrNull()
+        val eh = endHm.groupValues[1].toIntOrNull()
+        val em = endHm.groupValues[2].toIntOrNull()
+        if (sh != null && sm != null && eh != null && em != null) {
+          var durMin = (eh * 60 + em) - (sh * 60 + sm)
+          if (durMin <= 0) durMin += 24 * 60
+          if (durMin in 5..360) {
+            explicitEndMs = startMs + durMin * 60_000L
+          }
+        }
+      }
+
+      val rawTitle =
+        titleRegex.find(block)?.groupValues?.getOrNull(1)
+          ?: headingFallbackRegex.find(block)?.groupValues?.getOrNull(1)
+          ?: continue
+      val title = decodeHtmlText(rawTitle)
+      if (title.length !in 2..140 || looksLikeUiNoise(title) || hmRegex.matches(title)) continue
+
+      val typeLabel =
+        decodeHtmlText(typeRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+      val subtitle =
+        decodeHtmlText(subtitleRegex.find(block)?.groupValues?.getOrNull(1).orEmpty())
+          .let { if (it.equals(title, ignoreCase = true) || it.equals(typeLabel, ignoreCase = true)) "" else it }
+
+      rawCards.add(RawCard(startMs, explicitEndMs, title, typeLabel, subtitle))
+    }
+
+    if (rawCards.size < 2) return emptyList()
+    val sorted = rawCards.distinctBy { it.startMs to it.title }.sortedBy { it.startMs }
+    val retentionFloor = nowMillis - 12L * 3_600_000L
+
+    return sorted.mapIndexedNotNull { idx, card ->
+      val nextStartMs = sorted.getOrNull(idx + 1)?.startMs
+      val endMs =
+        when {
+          card.explicitEndMs > card.startMs ->
+            if (nextStartMs != null && nextStartMs > card.startMs) minOf(card.explicitEndMs, nextStartMs)
+            else card.explicitEndMs
+          nextStartMs != null && nextStartMs > card.startMs -> nextStartMs
+          else -> card.startMs + 45 * 60_000L
+        }
+      if (endMs < retentionFloor) return@mapIndexedNotNull null
+      EpgProgram(
+        channelId = epgId,
+        title = card.title,
+        subtitle = card.subtitle,
+        description = card.subtitle,
+        startMillis = card.startMs,
+        endMillis = endMs,
+        category = card.typeLabel.ifBlank { "2M Maroc" },
+      )
+    }
   }
 
   private fun parseFrenchScheduleHtmlCore(
     html: String,
     epgId: String,
     nowMillis: Long,
+    language: AppLanguage = AppLanguage.ARABIC,
   ): ChannelEpg? {
 
-    // 2. HTML program cards / <time> blocks on television.telerama.fr/chaine/2m-maroc (French CET/CEST -> UTC)
+    // 2. HTML program cards / <time> blocks on television.telerama.fr or tvmag.lefigaro.fr (French CET/CEST -> UTC)
     val parisDayCal = Calendar.getInstance(FRANCE_PARIS_TIMEZONE).apply {
       timeInMillis = nowMillis
       set(Calendar.HOUR_OF_DAY, 0)
@@ -443,7 +594,7 @@ object MoroccanEpgProvider {
 
     val cardStartRegex =
       Regex(
-        """(?is)<(?:article|li|div)[^>]*(?:program|emission|grid|schedule|card|broadcast|timeline|cell)[^>]*>""",
+        """(?is)<(?:article|li|div)[^>]*(?:program-card|programme|program|emission|grid|schedule|card|broadcast|timeline|cell)[^>]*>""",
       )
     val titleRegex =
       Regex("""(?is)<(?:h[1-5]|a|strong|span|div)[^>]*(?:title|titre|name|heading)[^>]*>([\s\S]{2,160}?)</(?:h[1-5]|a|strong|span|div)>""")
@@ -488,7 +639,7 @@ object MoroccanEpgProvider {
       )
     }
 
-    // 3. Plain line-pair fallback for French "20h15 - Le JT" or "20h15\nLe JT\nJournal télévisé"
+    // 3. Plain line-pair fallback for French "20h15 - Le JT" or "13h45 - 14h20\nAl akhbar\nCulture & Documentaire"
     if (entries.size < 3) {
       val plainLines =
         cleaned
@@ -500,6 +651,7 @@ object MoroccanEpgProvider {
           .toList()
 
       val lineTimeRegex = Regex("""^([01]?\d|2[0-3])\s*[hH:]\s*([0-5]\d)(?:\s*[-–|]?\s*(.*))?$""")
+      val timeRangeEndOnlyRegex = Regex("""^[-–|]?\s*([01]?\d|2[0-3])\s*[hH:]\s*([0-5]\d)\b.*$""")
       var i = 0
       while (i < plainLines.size) {
         val m = lineTimeRegex.find(plainLines[i])
@@ -507,6 +659,9 @@ object MoroccanEpgProvider {
           val hh = m.groupValues[1].toIntOrNull()
           val mm = m.groupValues[2].toIntOrNull()
           var title = m.groupValues[3].trim()
+          if (timeRangeEndOnlyRegex.matches(title)) {
+            title = ""
+          }
           var cat = "2M Maroc"
           var desc = ""
           if (title.isEmpty() && i + 1 < plainLines.size && !lineTimeRegex.containsMatchIn(plainLines[i + 1])) {
@@ -514,7 +669,7 @@ object MoroccanEpgProvider {
             if (i + 2 < plainLines.size && !lineTimeRegex.containsMatchIn(plainLines[i + 2])) {
               val line2 = plainLines[i + 2]
               if (!looksLikeUiNoise(line2)) {
-                if (line2.length <= 28 && !line2.contains(".")) {
+                if (line2.length <= 32 && !line2.contains(".")) {
                   cat = line2
                   if (i + 3 < plainLines.size && !lineTimeRegex.containsMatchIn(plainLines[i + 3])) {
                     val line3 = plainLines[i + 3]
@@ -539,6 +694,7 @@ object MoroccanEpgProvider {
     val calibrated =
       if (epgId.equals("2M.ma", ignoreCase = true)) {
         calibrate2mProgramsToMoroccoGmt(rawPrograms)
+          .let { enrich2mPrograms(it, language) }
       } else {
         rawPrograms
       }
@@ -547,9 +703,9 @@ object MoroccanEpgProvider {
 
   /**
    * Calibrates 2M Maroc program timestamps against known fixed Morocco (GMT) anchors:
-   * - الأخبار العربية: 12:45 GMT (765 min)
+   * - الأخبار العربية / Al akhbar: 12:45 GMT (765 min)
    * - Info Soir: 20:00 GMT (1200 min)
-   * - المسائية: 20:45 GMT (1245 min)
+   * - المسائية / Al Massaiya: 20:45 GMT (1245 min)
    * Only applies an hourly shift (-60, -120, +60 min) when one or more anchors match
    * strictly closer than 0 min offset (preserving already-accurate GMT conversions).
    */
@@ -568,6 +724,8 @@ object MoroccanEpgProvider {
         low.contains("info soir") || low.contains("infosoir") -> 20 * 60 // 20:00 GMT
         title.contains("المسائية") || low.contains("al massaiya") || low.contains("massaiya") -> 20 * 60 + 45 // 20:45 GMT
         (title.contains("الأخبار العربية") ||
+          low.contains("al akhbar") ||
+          low.contains("al-akhbar") ||
           (title.contains("أخبار") && title.contains("العربية"))) &&
           rawMod in (10 * 60 + 30)..(15 * 60 + 30) -> 12 * 60 + 45 // 12:45 GMT
         else -> null
@@ -618,6 +776,436 @@ object MoroccanEpgProvider {
       )
     }
   }
+
+  private fun enrich2mPrograms(
+    programs: List<EpgProgram>,
+    language: AppLanguage,
+  ): List<EpgProgram> =
+    programs.map { prog ->
+      val rawTitle = prog.title.trim()
+      val low = rawTitle.lowercase(Locale.US)
+      val rawCat = prog.category.trim()
+      val catLow = rawCat.lowercase(Locale.US)
+
+      data class Meta(
+        val arTitle: String?,
+        val frTitle: String?,
+        val enTitle: String?,
+        val catAr: String,
+        val catFr: String,
+        val catEn: String,
+        val descAr: String,
+        val descFr: String,
+        val descEn: String,
+      )
+
+      val matched: Meta? =
+        when {
+          low == "al akhbar" || low == "al-akhbar" || rawTitle == "الأخبار العربية" ->
+            Meta(
+              arTitle = "الأخبار العربية",
+              frTitle = "Al Akhbar (JT 12h45)",
+              enTitle = "Al Akhbar (12:45 Arabic News)",
+              catAr = "أخبار",
+              catFr = "Info",
+              catEn = "News",
+              descAr = "النشرة الإخبارية الرئيسية للظهيرة باللغة العربية على القناة الثانية دوزيم (12:45 بتوقيت المغرب GMT).",
+              descFr = "Journal télévisé de la mi-journée en langue arabe sur 2M Maroc (12h45 GMT).",
+              descEn = "2M Morocco's flagship midday Arabic news bulletin covering national and international headlines.",
+            )
+          low.contains("info soir") || low.contains("infosoir") ->
+            Meta(
+              arTitle = "Info Soir",
+              frTitle = "Info Soir",
+              enTitle = "Info Soir",
+              catAr = "أخبار",
+              catFr = "Info",
+              catEn = "News",
+              descAr = "النشرة الإخبارية المسائية باللغة الفرنسية على القناة الثانية 2M (20:00 بتوقيت المغرب GMT).",
+              descFr = "Le journal télévisé du soir en langue française sur 2M Maroc (20h00 GMT).",
+              descEn = "2M Morocco's evening French-language news broadcast (20:00 GMT).",
+            )
+          rawTitle == "المسائية" || low.contains("massaiya") ->
+            Meta(
+              arTitle = "المسائية",
+              frTitle = "Al Massaiya (JT 20h45)",
+              enTitle = "Al Massaiya (20:45 Main News)",
+              catAr = "أخبار",
+              catFr = "Info",
+              catEn = "News",
+              descAr = "النشرة الإخبارية المسائية الرئيسية على القناة الثانية دوزيم مع تقارير وملفات اليوم (20:45 بتوقيت المغرب GMT).",
+              descFr = "La grande édition du journal du soir en arabe sur 2M Maroc (20h45 GMT).",
+              descEn = "2M's prime-time evening Arabic news edition with in-depth reports (20:45 GMT).",
+            )
+          low.contains("amazigh") ->
+            Meta(
+              arTitle = "النشرة الإخبارية الأمازيغية",
+              frTitle = "Journal Amazigh",
+              enTitle = "Amazigh News Bulletin",
+              catAr = "أخبار",
+              catFr = "Info",
+              catEn = "News",
+              descAr = "نشرة إخبارية باللغة الأمازيغية تغطي أبرز المستجدات الوطنية والجهوية على دوزيم.",
+              descFr = "Bulletin d'information en langue amazighe sur 2M Maroc.",
+              descEn = "Daily Moroccan news bulletin presented in Amazigh on 2M.",
+            )
+          low.contains("météo") || low.contains("meteo") ->
+            Meta(
+              arTitle = "النشرة الجوية",
+              frTitle = "Bulletin Météo",
+              enTitle = "Weather Forecast",
+              catAr = "أحوال الطقس",
+              catFr = "Météo",
+              catEn = "Weather",
+              descAr = "توقعات أحوال الطقس، درجات الحرارة وحالة البحر بمختلف جهات ومدن المملكة.",
+              descFr = "Prévisions météorologiques complètes pour toutes les régions du Maroc.",
+              descEn = "National weather forecast and temperatures across Moroccan regions.",
+            )
+          low.contains("rachid show") ->
+            Meta(
+              arTitle = "رشيد شو (Rachid Show)",
+              frTitle = "Rachid Show",
+              enTitle = "Rachid Show",
+              catAr = "حوار ومنوعات",
+              catFr = "Talk-show",
+              catEn = "Talk Show",
+              descAr = "برنامج حواري وترفيهي يقدمه رشيد العلالي يستضيف فيه نجوم الفن والرياضة والإعلام.",
+              descFr = "Talk-show humoristique et culturel animé par Rachid Allali avec des personnalités marocaines.",
+              descEn = "Popular Moroccan talk and entertainment show hosted by Rachid Allali.",
+            )
+          low.contains("sabahiyat") ->
+            Meta(
+              arTitle = "صباحيات دوزيم (Sabahiyat 2M)",
+              frTitle = "Sabahiyat 2M",
+              enTitle = "Sabahiyat 2M",
+              catAr = "مجلة صباحية",
+              catFr = "Magazine",
+              catEn = "Morning Show",
+              descAr = "مجلة صباحية أسرية مباشرة تقدم فقرات متنوعة في الصحة، الطبخ، الأسرة والمجتمع.",
+              descFr = "Émission matinale dédiée à la famille, la santé, la cuisine et le bien-être.",
+              descEn = "Live family morning magazine covering wellness, cooking, lifestyle, and society.",
+            )
+          low.contains("ch'hiwat") || low.contains("chhiwat") ->
+            Meta(
+              arTitle = "شهيوات بلادي (Ch'hiwat Bladi)",
+              frTitle = "Ch'hiwat Bladi",
+              enTitle = "Ch'hiwat Bladi",
+              catAr = "طبخ وتراث",
+              catFr = "Cuisine",
+              catEn = "Culinary",
+              descAr = "برنامج طبخ يحتفي بالأطباق المغربية التقليدية والوصفات الأصيلة من مختلف المناطق.",
+              descFr = "Rendez-vous culinaire mettant à l'honneur les recettes traditionnelles du terroir marocain.",
+              descEn = "Moroccan culinary series showcasing traditional recipes across the Kingdom.",
+            )
+          low.contains("2m mag") ->
+            Meta(
+              arTitle = "مجلة دوزيم (2M Mag)",
+              frTitle = "2M Mag",
+              enTitle = "2M Mag",
+              catAr = "مجلة",
+              catFr = "Magazine",
+              catEn = "Magazine",
+              descAr = "مجلة أخبار وتقارير اجتماعية وثقافية تسلط الضوء على مبادرات وأحداث في المجتمع المغربي.",
+              descFr = "Magazine de reportages sociaux, culturels et de proximité au Maroc.",
+              descEn = "Social and cultural reportage magazine highlighting stories across Morocco.",
+            )
+          low.contains("histoires et des hommes") ->
+            Meta(
+              arTitle = "قصص وحكايات (Des Histoires et des Hommes)",
+              frTitle = "Des Histoires et des Hommes",
+              enTitle = "Des Histoires et des Hommes",
+              catAr = "وثائقي ومجتمع",
+              catFr = "Documentaire",
+              catEn = "Documentary",
+              descAr = "برنامج وثائقي وإنساني يروي قصصاً واقعية وتجارب ملهمة من قلب المجتمع المغربي.",
+              descFr = "Collection documentaire consacrée aux parcours humains et récits de société au Maroc.",
+              descEn = "Human-interest documentary series exploring real stories across Morocco.",
+            )
+          low.contains("coran") || low.contains("tajwid") ->
+            Meta(
+              arTitle = "تلاوة القرآن الكريم (تجويد)",
+              frTitle = "Saint Coran (Tajwid)",
+              enTitle = "Holy Quran Recitation",
+              catAr = "ديني",
+              catFr = "Religion",
+              catEn = "Faith",
+              descAr = "تلاوات قرآنية مباركة بأصوات الفائزين في مسابقة تجويد القرآن الكريم.",
+              descFr = "Récitation du Saint Coran par les lauréats du concours national de Tajwid.",
+              descEn = "Blessed Quran recitations by national Tajwid competition laureates.",
+            )
+          low.contains("min qalb") ->
+            Meta(
+              arTitle = "من قلب الجهة",
+              frTitle = "Min Qalb Al Jiha",
+              enTitle = "Min Qalb Al Jiha",
+              catAr = "مجتمع وجهات",
+              catFr = "Découverte",
+              catEn = "Regions",
+              descAr = "برنامج ميداني يقرب المشاهد من ثقافة وحياة السكان والمبادرات المحلية في جهات المغرب.",
+              descFr = "Émission de proximité à la rencontre des régions, traditions et initiatives locales.",
+              descEn = "Regional feature series exploring local culture and community life in Morocco.",
+            )
+          low.contains("ghidae wa siha") ->
+            Meta(
+              arTitle = "غذاء وصحة",
+              frTitle = "Ghidae wa Siha",
+              enTitle = "Food & Health",
+              catAr = "صحة وتغذية",
+              catFr = "Santé",
+              catEn = "Health",
+              descAr = "نصائح طبية وغذائية حول التغذية المتوازنة والوقاية الصحية بمشاركة أخصائيين.",
+              descFr = "Conseils médicaux et nutritionnels pratiques présentés avec des spécialistes.",
+              descEn = "Practical nutrition and wellness guidance with health specialists.",
+            )
+          low.contains("sahatna") ->
+            Meta(
+              arTitle = "صحتنا جميع",
+              frTitle = "Sahatna Jmi3",
+              enTitle = "Our Health Together",
+              catAr = "صحة ومجتمع",
+              catFr = "Santé",
+              catEn = "Health",
+              descAr = "برنامج توعوي يناقش القضايا الصحية والطب الوقائي بأسلوب مبسط مع أطباء مختصين.",
+              descFr = "Magazine de santé publique abordant la prévention et le suivi médical au quotidien.",
+              descEn = "Public health magazine covering prevention and medical advice with doctors.",
+            )
+          low.contains("khir lblad") ->
+            Meta(
+              arTitle = "خير لبلاد",
+              frTitle = "Khir Lblad",
+              enTitle = "Khir Lblad",
+              catAr = "اقتصاد وفلاحة",
+              catFr = "Terroir",
+              catEn = "Agriculture",
+              descAr = "برنامج يبرز المنتوجات الفلاحية والمجالية المغربية وفرص التنمية بالعالم القروي.",
+              descFr = "Découverte des richesses agricoles, produits du terroir et savoir-faire marocains.",
+              descEn = "Showcasing Moroccan agriculture, local produce, and rural craftsmanship.",
+            )
+          low.contains("al fellah") || low.contains("fellah") ->
+            Meta(
+              arTitle = "يد الفلاح",
+              frTitle = "Yid Al Fellah",
+              enTitle = "Yid Al Fellah",
+              catAr = "فلاحة وتنمية",
+              catFr = "Agriculture",
+              catEn = "Farming",
+              descAr = "برنامج إرشادي يواكب الفلاح المغربي بأحدث التقنيات الزراعية وتدبير الموارد المائية.",
+              descFr = "Émission d'accompagnement agricole sur les techniques modernes et la gestion de l'eau.",
+              descEn = "Agricultural guidance program supporting Moroccan farmers with modern practices.",
+            )
+          low.contains("khobarae") ->
+            Meta(
+              arTitle = "الخبراء",
+              frTitle = "Al Khobarae",
+              enTitle = "The Experts (Al Khobarae)",
+              catAr = "حوار واقتصاد",
+              catFr = "Débat & Info",
+              catEn = "Expert Talk",
+              descAr = "برنامج تحليلي ونقاش مع خبراء لمناقشة أبرز الملفات الاقتصادية والاجتماعية الراهنة.",
+              descFr = "Débat et décryptage avec des experts autour des grands enjeux économiques et sociaux.",
+              descEn = "Expert analysis and debate on key economic and social issues.",
+            )
+          low.contains("auto-moto") || low.contains("auto moto") ->
+            Meta(
+              arTitle = "عالم السيارات (Auto-Moto)",
+              frTitle = "Auto-Moto",
+              enTitle = "Auto-Moto",
+              catAr = "سيارات ورياضة",
+              catFr = "Automobile",
+              catEn = "Motorsports",
+              descAr = "مجلة متخصصة في جديد عالم السيارات والدراجات واختبارات القيادة والسلامة الطرقية.",
+              descFr = "Magazine dédié à l'actualité automobile, aux essais et à la sécurité routière.",
+              descEn = "Motoring magazine covering car reviews, new releases, and road safety.",
+            )
+          low.contains("alhane") ->
+            Meta(
+              arTitle = "ألحان عشقناها",
+              frTitle = "Alhane 3chaqnaha",
+              enTitle = "Beloved Melodies",
+              catAr = "موسيقى وفن",
+              catFr = "Musique",
+              catEn = "Music",
+              descAr = "سهرة فنية وغنائية تستعيد أجمل الأغاني والألحان المغربية والعربية الخالدة.",
+              descFr = "Soirée musicale rendant hommage aux grands classiques de la chanson marocaine et arabe.",
+              descEn = "Musical evening celebrating timeless Moroccan and Arabic songs.",
+            )
+          low.contains("lalla mennana") ->
+            Meta(
+              arTitle = "بنات لالة منانة",
+              frTitle = "Les filles de Lalla Mennana",
+              enTitle = "Lalla Mennana's Daughters",
+              catAr = "مسلسل مغربي",
+              catFr = "Série",
+              catEn = "Drama Series",
+              descAr = "مسلسل درامي مغربي تدور أحداثه حول حياة بنات لالة منانة في شمال المغرب وتطلعاتهن الاجتماعية.",
+              descFr = "Série dramatique marocaine culte suivant le destin des quatre sœurs à Chefchaouen.",
+              descEn = "Acclaimed Moroccan family drama following four sisters in Chefchaouen.",
+            )
+          low.contains("kenza") ->
+            Meta(
+              arTitle = "كنزة فالدوار",
+              frTitle = "Kenza Fddouwar",
+              enTitle = "Kenza in the Village",
+              catAr = "مسلسل كوميدي",
+              catFr = "Série Comique",
+              catEn = "Comedy Series",
+              descAr = "سلسلة كوميدية اجتماعية مغربية تروي مواقف طريفة في إحدى القرى المغربية.",
+              descFr = "Comédie marocaine pleine d'humour et de quiproquos au cœur d'un village.",
+              descEn = "Lighthearted Moroccan village comedy series.",
+            )
+          low.contains("lili touil") ->
+            Meta(
+              arTitle = "ليلي طويل",
+              frTitle = "Lili Touil",
+              enTitle = "Lili Touil",
+              catAr = "مسلسل",
+              catFr = "Série",
+              catEn = "Series",
+              descAr = "مسلسل درامي اجتماعي يتابع صراعات عائلية وقضايا إنسانية متشابكة.",
+              descFr = "Série dramatique centrée sur des histoires familiales et des défis humains.",
+              descEn = "Drama series exploring family conflicts and human stories.",
+            )
+          low.contains("al amana") ->
+            Meta(
+              arTitle = "الأمانة",
+              frTitle = "Al Amana",
+              enTitle = "Al Amana (TV Movie)",
+              catAr = "فيلم تلفزي",
+              catFr = "Téléfilm",
+              catEn = "TV Film",
+              descAr = "فيلم تلفزي مغربي يعالج قيمة الوفاء بالأمانة وتحديات العلاقات الأسرية.",
+              descFr = "Téléfilm marocain explorant les liens familiaux et le sens de la loyauté.",
+              descEn = "Moroccan television film exploring family bonds and loyalty.",
+            )
+          low.contains("hadik hyati") ->
+            Meta(
+              arTitle = "هاديك حياتي",
+              frTitle = "Hadik Hyati",
+              enTitle = "Hadik Hyati",
+              catAr = "مسلسل",
+              catFr = "Série",
+              catEn = "Series",
+              descAr = "دراما اجتماعية تروي قصصاً من الحياة اليومية والتحديات العائلية في المجتمع.",
+              descFr = "Feuilleton dramatique autour des épreuves et espoirs du quotidien.",
+              descEn = "Social drama series depicting everyday struggles and aspirations.",
+            )
+          low.contains("ouchen") ->
+            Meta(
+              arTitle = "أوشن",
+              frTitle = "Ouchen",
+              enTitle = "Ouchen",
+              catAr = "سلسلة",
+              catFr = "Série",
+              catEn = "Series",
+              descAr = "سلسلة مغربية درامية وتشويقية مليئة بالمفاجآت والأحداث الاجتماعية.",
+              descFr = "Série marocaine mêlant intrigue et drame social.",
+              descEn = "Moroccan drama series packed with intrigue and suspense.",
+            )
+          low.contains("nidae") ->
+            Meta(
+              arTitle = "نداء",
+              frTitle = "Nidae",
+              enTitle = "Nidae",
+              catAr = "ثقافة ومجتمع",
+              catFr = "Culture & Société",
+              catEn = "Culture & Society",
+              descAr = "برنامج ثقافي وإنساني ينقل رسائل وتجارب مؤثرة على القناة الثانية دوزيم.",
+              descFr = "Émission culturelle et humaine diffusée sur la deuxième chaîne 2M.",
+              descEn = "Cultural and human-interest broadcast on 2M Morocco.",
+            )
+          else -> null
+        }
+
+      if (matched != null) {
+        val localizedTitle =
+          when (language) {
+            AppLanguage.ARABIC -> matched.arTitle ?: rawTitle
+            AppLanguage.FRENCH -> matched.frTitle ?: rawTitle
+            AppLanguage.ENGLISH -> matched.enTitle ?: rawTitle
+          }
+        val localizedCat =
+          when (language) {
+            AppLanguage.ARABIC -> matched.catAr
+            AppLanguage.FRENCH -> matched.catFr
+            AppLanguage.ENGLISH -> matched.catEn
+          }
+        val localizedDesc =
+          when (language) {
+            AppLanguage.ARABIC -> matched.descAr
+            AppLanguage.FRENCH -> matched.descFr
+            AppLanguage.ENGLISH -> matched.descEn
+          }
+        prog.copy(
+          title = localizedTitle,
+          category = localizedCat,
+          description = prog.description.takeIf { it.isNotBlank() && it != rawTitle } ?: localizedDesc,
+        )
+      } else {
+        val localizedCat =
+          when {
+            catLow.contains("série") || catLow.contains("serie") ->
+              when (language) {
+                AppLanguage.ARABIC -> "مسلسل"
+                AppLanguage.FRENCH -> "Série"
+                AppLanguage.ENGLISH -> "Series"
+              }
+            catLow.contains("téléfilm") || catLow.contains("telefilm") ->
+              when (language) {
+                AppLanguage.ARABIC -> "فيلم تلفزي"
+                AppLanguage.FRENCH -> "Téléfilm"
+                AppLanguage.ENGLISH -> "TV Movie"
+              }
+            catLow.contains("film") || catLow.contains("cinéma") || catLow.contains("cinema") ->
+              when (language) {
+                AppLanguage.ARABIC -> "فيلم"
+                AppLanguage.FRENCH -> "Film"
+                AppLanguage.ENGLISH -> "Movie"
+              }
+            catLow.contains("sport") ->
+              when (language) {
+                AppLanguage.ARABIC -> "رياضة"
+                AppLanguage.FRENCH -> "Sport"
+                AppLanguage.ENGLISH -> "Sports"
+              }
+            catLow.contains("culture") || catLow.contains("documentaire") ->
+              when (language) {
+                AppLanguage.ARABIC -> "ثقافة ووثائقي"
+                AppLanguage.FRENCH -> "Culture & Documentaire"
+                AppLanguage.ENGLISH -> "Culture & Documentary"
+              }
+            else -> rawCat.ifBlank { "2M Maroc" }
+          }
+        val generatedDesc =
+          if (prog.description.isNotBlank() && !prog.description.equals(rawTitle, ignoreCase = true)) {
+            prog.description
+          } else {
+            when {
+              catLow.contains("série") || catLow.contains("serie") ->
+                when (language) {
+                  AppLanguage.ARABIC -> "مسلسل درامي يعرض ضمن شبكة برامج القناة الثانية المغربية دوزيم 2M."
+                  AppLanguage.FRENCH -> "Série diffusée dans la grille des programmes de 2M Maroc."
+                  AppLanguage.ENGLISH -> "Drama series airing on Morocco's 2M television network."
+                }
+              catLow.contains("film") || catLow.contains("téléfilm") || catLow.contains("telefilm") ->
+                when (language) {
+                  AppLanguage.ARABIC -> "عمل سينمائي أو فيلم تلفزيوني يُعرض على شاشة القناة الثانية دوزيم 2M."
+                  AppLanguage.FRENCH -> "Film ou téléfilm programmé sur la chaîne marocaine 2M."
+                  AppLanguage.ENGLISH -> "Feature film or TV movie broadcast on 2M Morocco."
+                }
+              else ->
+                when (language) {
+                  AppLanguage.ARABIC -> "برنامج تلفزيوني ($localizedCat) ضمن البث اليومي للقناة الثانية المغربية 2M."
+                  AppLanguage.FRENCH -> "Programme ($localizedCat) diffusé sur la chaîne marocaine 2M."
+                  AppLanguage.ENGLISH -> "Television program ($localizedCat) airing on 2M Morocco."
+                }
+            }
+          }
+        prog.copy(
+          category = localizedCat,
+          description = generatedDesc,
+        )
+      }
+    }
 
   private fun extractCardBlocks(
     html: String,
@@ -799,6 +1387,7 @@ object MoroccanEpgProvider {
     jsonStr: String,
     epgId: String,
     nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ARABIC,
   ): ChannelEpg? {
     val orgJsonPrograms =
       runCatching {
@@ -850,7 +1439,11 @@ object MoroccanEpgProvider {
     if (programs.isEmpty()) return null
     val sorted =
       programs.sortedBy { it.startMillis }.take(96).let { list ->
-        if (epgId.equals("2M.ma", ignoreCase = true)) calibrate2mProgramsToMoroccoGmt(list) else list
+        if (epgId.equals("2M.ma", ignoreCase = true)) {
+          calibrate2mProgramsToMoroccoGmt(list).let { enrich2mPrograms(it, language) }
+        } else {
+          list
+        }
       }
     return ChannelEpg(upcoming = sorted).atTime(nowMillis)
   }

@@ -113,8 +113,9 @@ class MainActivity : ComponentActivity() {
           return true
         }
 
-        // Let modal overlays, dialogs, EPG, Settings, Exit Confirmation, and Debug Console handle D-Pad/Back natively
+        // Let modal overlays, dialogs, EPG, Settings, Startup Update, Exit Confirmation, and Debug Console handle D-Pad/Back natively
         if (state.isExitConfirmVisible ||
+          state.isStartupUpdatePromptVisible ||
           state.isDebugLogVisible ||
           state.activeDialog != OsdDialog.NONE ||
           state.isSettingsVisible ||
@@ -237,6 +238,7 @@ class MainActivity : ComponentActivity() {
             !state.isPlaylistDrawerVisible &&
             !state.isEpgScreenVisible &&
             !state.isSettingsVisible &&
+            !state.isStartupUpdatePromptVisible &&
             !state.isDebugLogVisible &&
             !state.isExitConfirmVisible &&
             state.activeDialog == OsdDialog.NONE

@@ -59,18 +59,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
@@ -163,12 +166,16 @@ fun SettingsScreenOverlay(
   }
   val firstTabFocusRequester = remember { FocusRequester() }
   val networkTabFocusRequester = remember { FocusRequester() }
+  val diagnosticsTabFocusRequester = remember { FocusRequester() }
 
   LaunchedEffect(visible, state.settingsInitialTab) {
     delay(16L)
     val targetRequester =
-      if (state.settingsInitialTab == SettingsTab.NETWORK) networkTabFocusRequester
-      else firstTabFocusRequester
+      when (state.settingsInitialTab) {
+        SettingsTab.NETWORK -> networkTabFocusRequester
+        SettingsTab.DIAGNOSTICS -> diagnosticsTabFocusRequester
+        else -> firstTabFocusRequester
+      }
     runCatching { targetRequester.requestFocus() }
   }
 
@@ -335,6 +342,7 @@ fun SettingsScreenOverlay(
                 label = strings.settingsTabDiagnostics,
                 iconPainter = painterResource(R.drawable.ic_bug_report),
                 selected = activeTab == SettingsTab.DIAGNOSTICS,
+                focusRequester = diagnosticsTabFocusRequester,
                 onClick = { activeTab = SettingsTab.DIAGNOSTICS },
                 modifier = Modifier.widthIn(min = 76.dp).testTag("settings_tab_diagnostics"),
               )
@@ -448,6 +456,7 @@ fun SettingsScreenOverlay(
                 label = strings.settingsTabDiagnostics,
                 iconPainter = painterResource(R.drawable.ic_bug_report),
                 selected = activeTab == SettingsTab.DIAGNOSTICS,
+                focusRequester = diagnosticsTabFocusRequester,
                 onClick = { activeTab = SettingsTab.DIAGNOSTICS },
                 testTag = "settings_tab_diagnostics",
               )
@@ -490,6 +499,7 @@ fun SettingsScreenOverlay(
               onRetryInstallPendingApk = onRetryInstallPendingApk,
               onUninstallCurrentApp = onUninstallCurrentApp,
               onOpenUpdateUrl = onOpenUpdateUrl,
+              diagnosticsTabFocusRequester = diagnosticsTabFocusRequester,
               modifier = Modifier.weight(0.72f).fillMaxHeight(),
             )
           }
@@ -549,6 +559,7 @@ private fun SettingsContentContainer(
   onRetryInstallPendingApk: () -> Unit,
   onUninstallCurrentApp: () -> Unit,
   onOpenUpdateUrl: (String) -> Unit,
+  diagnosticsTabFocusRequester: FocusRequester? = null,
   modifier: Modifier = Modifier,
 ) {
   @OptIn(ExperimentalFoundationApi::class)
@@ -639,6 +650,7 @@ private fun SettingsContentContainer(
             onRetryInstallPendingApk = onRetryInstallPendingApk,
             onUninstallCurrentApp = onUninstallCurrentApp,
             onOpenUpdateUrl = onOpenUpdateUrl,
+            diagnosticsTabFocusRequester = diagnosticsTabFocusRequester,
           )
         }
       }
@@ -1739,8 +1751,12 @@ private fun DiagnosticsSettingsSection(
   onRetryInstallPendingApk: () -> Unit,
   onUninstallCurrentApp: () -> Unit,
   onOpenUpdateUrl: (String) -> Unit,
+  diagnosticsTabFocusRequester: FocusRequester? = null,
 ) {
   val strings = LocalAppStrings.current
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val refreshBtnRequester = remember { FocusRequester() }
+  val consoleBtnRequester = remember { FocusRequester() }
 
   Text(
     text = strings.diagnosticsTitle,
@@ -1755,7 +1771,7 @@ private fun DiagnosticsSettingsSection(
   )
 
   Row(
-    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     SettingsTvActionButton(
@@ -1763,7 +1779,19 @@ private fun DiagnosticsSettingsSection(
       onClick = onRefreshPlaylist,
       iconVector = Icons.Rounded.Refresh,
       tone = SettingsButtonTone.PRIMARY,
-      modifier = Modifier.testTag("diagnostics_refresh_button"),
+      focusRequester = refreshBtnRequester,
+      modifier =
+        Modifier
+          .focusProperties {
+            if (isRtl) {
+              if (diagnosticsTabFocusRequester != null) right = diagnosticsTabFocusRequester
+              left = consoleBtnRequester
+            } else {
+              if (diagnosticsTabFocusRequester != null) left = diagnosticsTabFocusRequester
+              right = consoleBtnRequester
+            }
+          }
+          .testTag("diagnostics_refresh_button"),
     )
 
     SettingsTvActionButton(
@@ -1771,7 +1799,17 @@ private fun DiagnosticsSettingsSection(
       onClick = onOpenDebugLog,
       iconPainter = painterResource(R.drawable.ic_bug_report),
       tone = SettingsButtonTone.SECONDARY,
-      modifier = Modifier.testTag("diagnostics_console_button"),
+      focusRequester = consoleBtnRequester,
+      modifier =
+        Modifier
+          .focusProperties {
+            if (isRtl) {
+              right = refreshBtnRequester
+            } else {
+              left = refreshBtnRequester
+            }
+          }
+          .testTag("diagnostics_console_button"),
     )
   }
 
@@ -1784,6 +1822,8 @@ private fun DiagnosticsSettingsSection(
     onRetryInstallPendingApk = onRetryInstallPendingApk,
     onUninstallCurrentApp = onUninstallCurrentApp,
     onOpenUpdateUrl = onOpenUpdateUrl,
+    sidebarReturnFocusRequester = diagnosticsTabFocusRequester,
+    upFocusRequester = refreshBtnRequester,
   )
 }
 

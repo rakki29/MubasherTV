@@ -40,6 +40,7 @@ import com.example.player.SnrtTokenStore
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.MubasherViewModel
+import com.example.ui.components.formatStartupUpdateNotes
 import com.example.ui.components.isProgramWithinTimeshift
 import com.example.util.AppUpdateChecker
 import com.example.util.UiSoundEffects
@@ -1903,7 +1904,13 @@ class ExampleUnitTest {
       </section>
       """.trimIndent()
 
-    val parsed2m = MoroccanEpgProvider.parseTeleramaProgramScheduleHtml(teleramaHtml, "2M.ma", jan1930Utc)
+    val parsed2m =
+      MoroccanEpgProvider.parseTeleramaProgramScheduleHtml(
+        html = teleramaHtml,
+        epgId = "2M.ma",
+        nowMillis = jan1930Utc,
+        language = AppLanguage.FRENCH,
+      )
     assertNotNull(parsed2m)
     assertEquals("Journal en français", parsed2m?.current?.title)
     assertEquals("Rachid Show", parsed2m?.next?.title)
@@ -2130,5 +2137,96 @@ class ExampleUnitTest {
     assertEquals(now + 1_500L, DvrAlarmScheduler.computeAlarmTriggerTimeMs(now - 30_000L, now))
     // Upcoming future trigger stays exact
     assertEquals(now + 120_000L, DvrAlarmScheduler.computeAlarmTriggerTimeMs(now + 120_000L, now))
+  }
+
+  @Test
+  fun leFigaro2mRealFigProgramCardHtmlExtractsTitlesDescriptionsAndGmtTimes() {
+    val nowGmt = 1768482000000L // 2026-01-15 13:00:00 UTC/GMT
+    val realFigaroHtml =
+      """
+      <ul class="fig-tv-grid">
+        <li class="fig-program-card">
+          <time datetime="2026-01-15T13:45:00+01:00">13h45 - 14h20</time>
+          <h2 class="fig-program-card__title">Al akhbar</h2>
+          <p class="fig-program-card__type">Culture & Documentaire</p>
+        </li>
+        <li class="fig-program-card">
+          <time datetime="2026-01-15T21:00:00+01:00">21h00 - 21h45</time>
+          <h2 class="fig-program-card__title">Info soir</h2>
+          <p class="fig-program-card__type">Information</p>
+        </li>
+        <li class="fig-program-card">
+          <time datetime="2026-01-15T21:45:00+01:00">21h45 - 22h30</time>
+          <h2 class="fig-program-card__title">Al Massaiya</h2>
+          <p class="fig-program-card__type">Information</p>
+        </li>
+        <li class="fig-program-card">
+          <time datetime="2026-01-15T22:30:00+01:00">22h30 - 23h45</time>
+          <h2 class="fig-program-card__title">Rachid Show</h2>
+          <p class="fig-program-card__type">Divertissement</p>
+        </li>
+      </ul>
+      """.trimIndent()
+
+    val arParsed = MoroccanEpgProvider.parseLeFigaro2mHtml(realFigaroHtml, "2M.ma", nowGmt, AppLanguage.ARABIC)
+    assertNotNull(arParsed)
+    assertEquals(4, arParsed!!.upcoming.size)
+    arParsed.upcoming.forEach { prog ->
+      assertFalse("Title must not be end-time: ${prog.title}", prog.title.contains("14h20") || prog.title.startsWith("-"))
+      assertTrue("Missing description for ${prog.title}", prog.description.isNotBlank() && prog.description != prog.title)
+    }
+
+    val arByTitle = arParsed.upcoming.associateBy { it.title }
+    assertEquals("12:45", EpgTimeFormatter.formatTime(arByTitle["الأخبار العربية"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("20:00", EpgTimeFormatter.formatTime(arByTitle["Info Soir"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("20:45", EpgTimeFormatter.formatTime(arByTitle["المسائية"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+    assertEquals("21:30", EpgTimeFormatter.formatTime(arByTitle["رشيد شو (Rachid Show)"]!!.startMillis, EpgTimeZoneMode.MOROCCO))
+
+    val frParsed = MoroccanEpgProvider.parseLeFigaro2mHtml(realFigaroHtml, "2M.ma", nowGmt, AppLanguage.FRENCH)
+    assertNotNull(frParsed)
+    assertTrue(frParsed!!.upcoming.any { it.title == "Al Akhbar (JT 12h45)" && it.description.isNotBlank() })
+
+    // Plain-line fallback also strips "13h45 - 14h20" end time and extracts real program title on next line
+    val plainFallbackHtml =
+      """
+      <div>
+        <p>13h45 - 14h20</p>
+        <p>Al akhbar</p>
+        <p>Information</p>
+        <p>21h00 - 21h45</p>
+        <p>Info soir</p>
+        <p>Information</p>
+        <p>21h45 - 22h30</p>
+        <p>Al Massaiya</p>
+        <p>Information</p>
+      </div>
+      """.trimIndent()
+    val fallbackParsed = MoroccanEpgProvider.parseLeFigaro2mHtml(plainFallbackHtml, "2M.ma", nowGmt, AppLanguage.ARABIC)
+    assertNotNull(fallbackParsed)
+    assertTrue(fallbackParsed!!.upcoming.any { it.title == "الأخبار العربية" })
+    assertTrue(fallbackParsed.upcoming.none { it.title.contains("14h20") })
+  }
+
+  @Test
+  fun startupUpdateNotesFormatterStripsMarkdownAndFallsBackGracefully() {
+    val rawNotes =
+      """
+      ## What's Changed
+      * Fixed 2M EPG program titles and synopses
+      - Added startup in-app update dialog
+      **Full Changelog**: https://github.com/rakki29/MubasherTV/compare/v1.8...v1.9
+      https://example.com/ignored-link
+      """.trimIndent()
+    val formatted = formatStartupUpdateNotes(rawNotes, "Fallback features")
+    assertTrue(formatted.contains("What's Changed"))
+    assertTrue(formatted.contains("• Fixed 2M EPG program titles and synopses"))
+    assertTrue(formatted.contains("• Added startup in-app update dialog"))
+    assertFalse(formatted.contains("Full Changelog"))
+    assertFalse(formatted.contains("https://"))
+
+    assertEquals(
+      "Fallback features",
+      formatStartupUpdateNotes("https://github.com/rakki29/MubasherTV/compare/v1.8...v1.9", "Fallback features"),
+    )
   }
 }
