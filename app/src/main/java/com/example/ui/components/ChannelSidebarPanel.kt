@@ -531,7 +531,6 @@ private fun ChannelListColumn(
               remember(channel.id) { FocusRequester() }.also {
                 channelRowRequesters[channel.id] = it
               }
-            val timeshiftBtnFocusRequester = remember(channel.id) { FocusRequester() }
 
             val wrapUpAction: (() -> Unit)? =
               if (isFirst && displayedChannels.size > 1) {
@@ -573,149 +572,53 @@ private fun ChannelListColumn(
                 null
               }
 
-            if (hasTimeshift) {
-              // Keep channel row + standalone yellow timeshift chevron ordered physically L->R
-              // so the small clock + right-pointing chevron stays on the right edge in both RTL & LTR.
-              CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                  CompositionLocalProvider(LocalLayoutDirection provides language.layoutDirection) {
-                    CleanNexTvChannelRow(
-                      channelName = channel.displayName(language),
-                      logoUrl = channel.logoUrl,
-                      programTitle = programTitleProvider(channel),
-                      isSelected = isSelected,
-                      focusRequester = if (isAnchor) activeChannelFocusRequester else null,
-                      firstFocusRequester = if (isFirst) firstChannelFocusRequester else null,
-                      lastFocusRequester = if (isLast) lastChannelFocusRequester else null,
-                      extraFocusRequester = rowFocusRequester,
-                      trailingFocusRequester = null,
-                      isRtl = false,
-                      onWrapUpToLast = wrapUpAction,
-                      onWrapDownToFirst = wrapDownAction,
-                      onEnsureVisibleOnUp = ensureVisibleAction,
-                      onClick = {
-                        onUserInteraction()
-                        onSelectChannelId(channel.id)
-                      },
-                      onSecondLeft = {
-                        onUserInteraction()
-                        onSecondDpadLeft()
-                      },
-                      onCloseRight = {
-                        onUserInteraction()
-                        lastTimeshiftChannelId = channel.id
-                        timeshiftPickerChannel = channel
-                      },
-                      onFocused = {
-                        UiSoundEffects.playFocusTick(channelContext)
-                        onUserInteraction()
-                      },
-                      testTag = "sidebar_channel_${channel.id}",
-                      modifier = Modifier.weight(1f),
-                    )
-                  }
-
-                  var tsBtnFocused by remember { mutableStateOf(false) }
-                  Surface(
-                    onClick = {
-                      onUserInteraction()
-                      lastTimeshiftChannelId = channel.id
-                      timeshiftPickerChannel = channel
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (tsBtnFocused) BroadcastCardFocused else Color.Transparent,
-                    border = if (tsBtnFocused) BorderStroke(1.5.dp, Color.White) else null,
-                    modifier =
-                      Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(width = 48.dp, height = 56.dp)
-                        .focusRequester(timeshiftBtnFocusRequester)
-                        .focusProperties {
-                          left = rowFocusRequester
-                        }
-                        .onFocusChanged {
-                          tsBtnFocused = it.isFocused
-                          if (it.isFocused) {
-                            UiSoundEffects.playFocusTick(channelContext)
-                            onUserInteraction()
-                          }
-                        }
-                        .onPreviewKeyEvent { event ->
-                          if (event.type == KeyEventType.KeyDown) {
-                            when (event.key) {
-                              Key.DirectionLeft -> {
-                                onUserInteraction()
-                                runCatching { rowFocusRequester.requestFocus() }
-                                true
-                              }
-                              Key.DirectionRight -> {
-                                onUserInteraction()
-                                lastTimeshiftChannelId = channel.id
-                                timeshiftPickerChannel = channel
-                                true
-                              }
-                              else -> false
-                            }
-                          } else {
-                            false
-                          }
-                        }
-                        .testTag("sidebar_timeshift_btn_${channel.id}"),
-                  ) {
-                    Row(
-                      modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
-                      horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      Icon(
-                        painter = painterResource(R.drawable.ic_schedule),
-                        contentDescription = strings.sidebarTimeshiftOpenDesc(channel.displayName(language)),
-                        tint = if (tsBtnFocused) Color.White else BroadcastAmber,
-                        modifier = Modifier.size(16.dp),
-                      )
-                      Text(
-                        text = "\u203A",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (tsBtnFocused) Color.White else BroadcastAmber,
-                        fontWeight = FontWeight.Bold,
-                      )
-                    }
-                  }
+            val openTimeshiftAction: (() -> Unit)? =
+              if (hasTimeshift) {
+                {
+                  onUserInteraction()
+                  lastTimeshiftChannelId = channel.id
+                  timeshiftPickerChannel = channel
                 }
+              } else {
+                null
               }
-            } else {
-              CleanNexTvChannelRow(
-                channelName = channel.displayName(language),
-                logoUrl = channel.logoUrl,
-                programTitle = programTitleProvider(channel),
-                isSelected = isSelected,
-                focusRequester = if (isAnchor) activeChannelFocusRequester else null,
-                firstFocusRequester = if (isFirst) firstChannelFocusRequester else null,
-                lastFocusRequester = if (isLast) lastChannelFocusRequester else null,
-                extraFocusRequester = rowFocusRequester,
-                onWrapUpToLast = wrapUpAction,
-                onWrapDownToFirst = wrapDownAction,
-                onEnsureVisibleOnUp = ensureVisibleAction,
-                onClick = {
-                  onUserInteraction()
-                  onSelectChannelId(channel.id)
+
+            CleanNexTvChannelRow(
+              channelName = channel.displayName(language),
+              logoUrl = channel.logoUrl,
+              programTitle = programTitleProvider(channel),
+              isSelected = isSelected,
+              hasTimeshift = hasTimeshift,
+              timeshiftContentDesc =
+                if (hasTimeshift) {
+                  strings.sidebarTimeshiftOpenDesc(channel.displayName(language))
+                } else {
+                  null
                 },
-                onSecondLeft = {
-                  onUserInteraction()
-                  onSecondDpadLeft()
-                },
-                onCloseRight = onCloseSidebar,
-                onFocused = {
-                  UiSoundEffects.playFocusTick(channelContext)
-                  onUserInteraction()
-                },
-                testTag = "sidebar_channel_${channel.id}",
-              )
-            }
+              focusRequester = if (isAnchor) activeChannelFocusRequester else null,
+              firstFocusRequester = if (isFirst) firstChannelFocusRequester else null,
+              lastFocusRequester = if (isLast) lastChannelFocusRequester else null,
+              extraFocusRequester = rowFocusRequester,
+              onWrapUpToLast = wrapUpAction,
+              onWrapDownToFirst = wrapDownAction,
+              onEnsureVisibleOnUp = ensureVisibleAction,
+              onClick = {
+                onUserInteraction()
+                onSelectChannelId(channel.id)
+              },
+              onOpenTimeshift = openTimeshiftAction,
+              onSecondLeft = {
+                onUserInteraction()
+                onSecondDpadLeft()
+              },
+              onCloseRight = openTimeshiftAction ?: onCloseSidebar,
+              onFocused = {
+                UiSoundEffects.playFocusTick(channelContext)
+                onUserInteraction()
+              },
+              testTag = "sidebar_channel_${channel.id}",
+              timeshiftTestTag = "sidebar_timeshift_btn_${channel.id}",
+            )
           }
         }
       }
@@ -1435,20 +1338,22 @@ private fun CleanNexTvChannelRow(
   logoUrl: String,
   programTitle: String,
   isSelected: Boolean,
+  hasTimeshift: Boolean = false,
+  timeshiftContentDesc: String? = null,
   focusRequester: FocusRequester?,
   firstFocusRequester: FocusRequester?,
   lastFocusRequester: FocusRequester?,
   extraFocusRequester: FocusRequester? = null,
-  trailingFocusRequester: FocusRequester? = null,
-  isRtl: Boolean = false,
   onWrapUpToLast: (() -> Unit)?,
   onWrapDownToFirst: (() -> Unit)?,
   onEnsureVisibleOnUp: (() -> Unit)?,
   onClick: () -> Unit,
+  onOpenTimeshift: (() -> Unit)? = null,
   onSecondLeft: () -> Unit,
   onCloseRight: () -> Unit,
   onFocused: () -> Unit,
   testTag: String,
+  timeshiftTestTag: String = "",
   modifier: Modifier = Modifier,
 ) {
   var isFocused by remember { mutableStateOf(false) }
@@ -1477,15 +1382,6 @@ private fun CleanNexTvChannelRow(
         .then(if (firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
         .then(if (lastFocusRequester != null) Modifier.focusRequester(lastFocusRequester) else Modifier)
         .then(if (extraFocusRequester != null) Modifier.focusRequester(extraFocusRequester) else Modifier)
-        .then(
-          if (trailingFocusRequester != null) {
-            Modifier.focusProperties {
-              if (isRtl) left = trailingFocusRequester else right = trailingFocusRequester
-            }
-          } else {
-            Modifier
-          }
-        )
         .onFocusChanged {
           isFocused = it.isFocused
           if (it.isFocused) onFocused()
@@ -1569,6 +1465,34 @@ private fun CleanNexTvChannelRow(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+
+    if (hasTimeshift) {
+      CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .then(if (onOpenTimeshift != null) Modifier.clickable(onClick = onOpenTimeshift) else Modifier)
+              .padding(horizontal = 4.dp, vertical = 10.dp)
+              .then(if (timeshiftTestTag.isNotEmpty()) Modifier.testTag(timeshiftTestTag) else Modifier),
+          horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            painter = painterResource(R.drawable.ic_schedule),
+            contentDescription = timeshiftContentDesc,
+            tint = if (isFocused) Color.White else BroadcastAmber,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = "\u203A",
+            style = MaterialTheme.typography.titleSmall,
+            color = if (isFocused) Color.White else BroadcastAmber,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
     }
   }
 }

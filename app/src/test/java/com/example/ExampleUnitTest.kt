@@ -1368,7 +1368,7 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun recordingsCategoryAppearsRightAfterFavoritesAndDoesNotTrapColdLaunch() {
+  fun recordingsCategoryAppearsAfterBouquetsAndDoesNotTrapColdLaunch() {
     val sampleChannels =
       listOf(
         Channel(1, "aj", "الجزيرة", "Al Jazeera", "", "https://example.com/aj.m3u8", epgId = "AlJazeera.qa", category = "News"),
@@ -1376,7 +1376,7 @@ class ExampleUnitTest {
       )
     val state = MubasherUiState(channels = sampleChannels)
     assertEquals(
-      listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, CategoryKeys.RECORDINGS, "News", "France TNT"),
+      listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, "News", "France TNT", CategoryKeys.RECORDINGS),
       state.availableCategories,
     )
     assertEquals(
@@ -1761,8 +1761,9 @@ class ExampleUnitTest {
 
   @Test
   fun timeshiftHelpersCalculateSeekPositionAndFormatDynamicWindow() {
-    // Insufficient window (<= 60s) or invalid start returns null
+    // Insufficient window (< 10m CDN buffer) or invalid start returns null
     assertNull(MubasherPlayerManager.calculateTimeshiftSeekPositionMs(1_000_000L, 45_000L, 1_010_000L))
+    assertNull(MubasherPlayerManager.calculateTimeshiftSeekPositionMs(1_000_000L, 300_000L, 1_060_000L))
     assertNull(MubasherPlayerManager.calculateTimeshiftSeekPositionMs(0L, 3_600_000L, 1_010_000L))
 
     val windowStart = 1_000_000_000L
@@ -1775,9 +1776,9 @@ class ExampleUnitTest {
         windowStart + duration2h + 60_000L,
       )
     )
-    // Target earlier than windowStart clamps to 0L
+    // Target earlier than windowStart clamps to safe leading margin (30s) inside DVR window
     assertEquals(
-      0L,
+      30_000L,
       MubasherPlayerManager.calculateTimeshiftSeekPositionMs(windowStart, duration2h, windowStart - 120_000L),
     )
     // Exact offset inside DVR window
@@ -2054,7 +2055,8 @@ class ExampleUnitTest {
   fun snrtTimeshiftFilterRejectsOneMinuteLiveBuffersAndParsesDvrDuration() {
     assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(0L))
     assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(60_000L))
-    assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(120_000L))
+    assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(180_000L))
+    assertFalse(SnrtStreamResolver.isRealTimeshiftWindow(300_000L))
     assertTrue(SnrtStreamResolver.isRealTimeshiftWindow(AppConstants.MIN_TIMESHIFT_WINDOW_MS))
     assertTrue(SnrtStreamResolver.isRealTimeshiftWindow(6L * 3_600_000L))
 
@@ -2076,13 +2078,13 @@ class ExampleUnitTest {
       buildString {
         appendLine("#EXTM3U")
         appendLine("#EXT-X-TARGETDURATION:10")
-        repeat(24) { idx ->
+        repeat(65) { idx ->
           appendLine("#EXTINF:10.0,")
           appendLine("seg_$idx.ts")
         }
       }
     val dvrMs = SnrtStreamResolver.parseHlsDvrWindowMs(dvrManifest)
-    assertEquals(240_000L, dvrMs)
+    assertEquals(650_000L, dvrMs)
     assertTrue(SnrtStreamResolver.isRealTimeshiftWindow(dvrMs))
   }
 
@@ -2228,5 +2230,37 @@ class ExampleUnitTest {
       "Fallback features",
       formatStartupUpdateNotes("https://github.com/rakki29/MubasherTV/compare/v1.8...v1.9", "Fallback features"),
     )
+  }
+
+  @Test
+  fun alJazeeraNowFollowsM3uAlJazeeraThroughBuiltInInjectionAndCustomOrders() {
+    val m3uParsedChannels =
+      listOf(
+        Channel(1, "AlArabiya.ae_1", "العربية", "Al Arabiya", "", "https://example.com/alarabiya.m3u8", epgId = "AlArabiya.ae", category = "News"),
+        Channel(2, "AlJazeera.qa_2", "الجزيرة", "Al Jazeera", "", "https://live-hls-apps-aja-fa.getaj.net/AJA/index.m3u8", epgId = "AlJazeera.qa", category = "News"),
+        Channel(3, "AlHadath.sa_3", "الحدث", "Al Hadath", "", "https://example.com/alhadath.m3u8", epgId = "AlHadath.sa", category = "News"),
+      )
+
+    val injected =
+      PlaylistRepository.ensureBuiltInSnrtChannels(
+        PlaylistData(updatedAt = "", epgUrl = "", channels = m3uParsedChannels)
+      ).channels
+    val ajIdx = injected.indexOfFirst { PlaylistRepository.isAlJazeeraArabicChannel(it) }
+    val nowIdx = injected.indexOfFirst { PlaylistRepository.isAlJazeeraNowChannel(it) }
+    assertTrue("Expected M3U Al Jazeera Arabic to be matched", ajIdx >= 0)
+    assertEquals("Expected Al Jazeera Now directly beneath Al Jazeera", ajIdx + 1, nowIdx)
+    assertEquals(ajIdx, MubasherViewModel.resolveInitialStartupChannelIndex(injected))
+
+    // Even if saved custom category order predates aljazeera_now, keep it directly underneath Al Jazeera
+    val reordered =
+      PlaylistRepository.applyCategoryChannelOrders(
+        channels = injected,
+        customOrders = mapOf("News" to listOf("AlArabiya.ae", "AlJazeera.qa", "AlHadath.sa")),
+      )
+    val newsChannels = reordered.filter { it.category == "News" }
+    val ajNewsIdx = newsChannels.indexOfFirst { PlaylistRepository.isAlJazeeraArabicChannel(it) }
+    val nowNewsIdx = newsChannels.indexOfFirst { PlaylistRepository.isAlJazeeraNowChannel(it) }
+    assertEquals(1, ajNewsIdx)
+    assertEquals(2, nowNewsIdx)
   }
 }

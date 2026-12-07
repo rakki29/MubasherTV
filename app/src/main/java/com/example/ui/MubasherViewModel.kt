@@ -171,7 +171,7 @@ data class MubasherUiState(
           .map { CategoryKeys.normalize(it.category) }
           .filter { it.isNotEmpty() }
           .distinctBy { it.lowercase() }
-      return listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, CategoryKeys.RECORDINGS) + groups
+      return listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES) + groups + CategoryKeys.RECORDINGS
     }
 
   val sidebarChannels: List<Channel>
@@ -589,7 +589,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
                 .filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase() }
             val availableCats =
-              listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES, CategoryKeys.RECORDINGS) + groups
+              listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES) + groups + CategoryKeys.RECORDINGS
             val restoredCat = CategoryKeys.ALL
             val idx = resolveInitialStartupChannelIndex(snap.playlistData.channels)
             val ch = snap.playlistData.channels.getOrNull(idx)
@@ -2563,7 +2563,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun resolveInitialStartupChannelIndex(channels: List<Channel>): Int =
-      channels.indexOfFirst { it.id == "aljazeera_ar" }.takeIf { it >= 0 } ?: 0
+      channels.indexOfFirst { PlaylistRepository.isAlJazeeraArabicChannel(it) }.takeIf { it >= 0 } ?: 0
 
     fun shouldResumeOnForeground(
       wasStoppedInBackground: Boolean,

@@ -2099,6 +2099,31 @@ class PlaylistRepository(private val context: Context) {
       return set
     }
 
+    fun isAlJazeeraArabicChannel(channel: Channel): Boolean {
+      val id = channel.id.trim().lowercase(Locale.US)
+      val epg = channel.epgId.trim().lowercase(Locale.US)
+      val nameAr = channel.nameAr.trim()
+      val nameEn = channel.nameEn.trim().lowercase(Locale.US)
+      return id == "aljazeera_ar" ||
+        epg == "aljazeera.qa" ||
+        nameAr == "الجزيرة" ||
+        nameEn == "al jazeera" ||
+        nameEn == "al jazeera arabic"
+    }
+
+    fun isAlJazeeraNowChannel(channel: Channel): Boolean {
+      val id = channel.id.trim().lowercase(Locale.US)
+      val epg = channel.epgId.trim().lowercase(Locale.US)
+      val nameAr = channel.nameAr.trim()
+      val nameEn = channel.nameEn.trim().lowercase(Locale.US)
+      return id == "aljazeera_now" ||
+        epg == "aljazeeramubasher.qa" ||
+        nameAr == "الجزيرة الآن" ||
+        nameAr == "الجزيرة مباشر" ||
+        nameEn == "al jazeera now" ||
+        nameEn == "al jazeera mubasher"
+    }
+
     fun applyCategoryChannelOrders(
       channels: List<Channel>,
       customOrders: Map<String, List<String>>,
@@ -2125,11 +2150,23 @@ class PlaylistRepository(private val context: Context) {
           reordered.addAll(group)
         } else {
           val remaining = group.toMutableList()
+          val orderKeysSet = desiredOrder.map { it.trim().lowercase(Locale.US) }.toSet()
+          val hasExplicitNowOrder =
+            remaining.firstOrNull { isAlJazeeraNowChannel(it) }?.let { nowCh ->
+              stableOrderKeysFor(nowCh).any { it in orderKeysSet }
+            } == true
           desiredOrder.forEach { targetKey ->
             val normTarget = targetKey.trim().lowercase(Locale.US)
             val idx = remaining.indexOfFirst { ch -> normTarget in stableOrderKeysFor(ch) }
             if (idx >= 0) {
-              reordered.add(remaining.removeAt(idx))
+              val picked = remaining.removeAt(idx)
+              reordered.add(picked)
+              if (!hasExplicitNowOrder && isAlJazeeraArabicChannel(picked)) {
+                val nowIdx = remaining.indexOfFirst { isAlJazeeraNowChannel(it) }
+                if (nowIdx >= 0) {
+                  reordered.add(remaining.removeAt(nowIdx))
+                }
+              }
             }
           }
           reordered.addAll(remaining)
@@ -2307,13 +2344,21 @@ class PlaylistRepository(private val context: Context) {
       val upgradedWithAlJazeeraNow =
         upgradedExisting.toMutableList().apply {
           val aljazeeraNow = BASE_NEWS_CHANNELS.first { it.id == "aljazeera_now" }
-          val ajIdx = indexOfFirst { it.id.equals("aljazeera_ar", ignoreCase = true) }
-          val hasAlJazeeraNow =
-            normalizeStreamUrl(aljazeeraNow.streamUrl) in existingUrls ||
-              "aljazeera_now" in existingIds ||
-              "aljazeeramubasher.qa" in existingIds
-          if (ajIdx >= 0 && !hasAlJazeeraNow) {
-            add(ajIdx + 1, aljazeeraNow)
+          val ajIdx = indexOfFirst { isAlJazeeraArabicChannel(it) }
+          val existingNowIdx =
+            indexOfFirst { ch ->
+              isAlJazeeraNowChannel(ch) ||
+                normalizeStreamUrl(ch.streamUrl) == normalizeStreamUrl(aljazeeraNow.streamUrl)
+            }
+          if (existingNowIdx >= 0) {
+            if (ajIdx >= 0 && existingNowIdx != ajIdx + 1) {
+              val existingNow = removeAt(existingNowIdx)
+              val adjustedAjIdx = indexOfFirst { isAlJazeeraArabicChannel(it) }
+              add((adjustedAjIdx + 1).coerceIn(0, size), existingNow)
+            }
+          } else {
+            val insertAt = if (ajIdx >= 0) ajIdx + 1 else 0
+            add(insertAt.coerceIn(0, size), aljazeeraNow)
           }
         }
 
