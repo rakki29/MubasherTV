@@ -119,7 +119,8 @@ class MainActivity : ComponentActivity() {
           state.isDebugLogVisible ||
           state.activeDialog != OsdDialog.NONE ||
           state.isSettingsVisible ||
-          state.isEpgScreenVisible
+          state.isEpgScreenVisible ||
+          state.isCatchUpVisible
         ) {
           return super.dispatchKeyEvent(event)
         }
@@ -133,9 +134,12 @@ class MainActivity : ComponentActivity() {
           return super.dispatchKeyEvent(event)
         }
 
-        // Dedicated standalone DVR Recording Player key handling (separate from Live TV channel switching)
-        if (state.playingRecording != null) {
-          if (state.isRecordingControlsVisible) {
+        // Dedicated standalone DVR Recording Player or Catch-Up VOD key handling (separate from Live TV)
+        if (state.playingRecording != null || state.playingCatchUpEpisode != null) {
+          val isCatchUpMode = state.playingCatchUpEpisode != null
+          val controlsVisible =
+            if (isCatchUpMode) state.isCatchUpControlsVisible else state.isRecordingControlsVisible
+          if (controlsVisible) {
             viewModel.resetOsdTimers()
           }
           when (event.keyCode) {
@@ -159,21 +163,21 @@ class MainActivity : ComponentActivity() {
             }
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER -> {
-              if (!state.isRecordingControlsVisible) {
-                viewModel.showRecordingControls()
+              if (!controlsVisible) {
+                if (isCatchUpMode) viewModel.showCatchUpControls() else viewModel.showRecordingControls()
                 return true
               }
               return super.dispatchKeyEvent(event)
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-              if (!state.isRecordingControlsVisible) {
+              if (!controlsVisible) {
                 viewModel.seekPlaybackBy(-15_000L)
                 return true
               }
               return super.dispatchKeyEvent(event)
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-              if (!state.isRecordingControlsVisible) {
+              if (!controlsVisible) {
                 viewModel.seekPlaybackBy(+15_000L)
                 return true
               }
@@ -181,8 +185,8 @@ class MainActivity : ComponentActivity() {
             }
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-              if (!state.isRecordingControlsVisible) {
-                viewModel.showRecordingControls()
+              if (!controlsVisible) {
+                if (isCatchUpMode) viewModel.showCatchUpControls() else viewModel.showRecordingControls()
                 return true
               }
               return super.dispatchKeyEvent(event)
@@ -237,6 +241,9 @@ class MainActivity : ComponentActivity() {
             !state.isSidebarVisible &&
             !state.isPlaylistDrawerVisible &&
             !state.isEpgScreenVisible &&
+            !state.isCatchUpVisible &&
+            state.playingCatchUpEpisode == null &&
+            state.playingRecording == null &&
             !state.isSettingsVisible &&
             !state.isStartupUpdatePromptVisible &&
             !state.isDebugLogVisible &&

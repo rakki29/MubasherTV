@@ -585,6 +585,32 @@
       "epg_id": "CStar.fr",
       "category": "France TNT",
       "country": "FR"
+    },
+    {
+      "number": 46,
+      "id": "sp_beinsports_news",
+      "name_ar": "بين سبور الإخبارية",
+      "name_en": "beIN SPORTS News",
+      "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/BeIN_Sports_News_logo.svg?width=320",
+      "stream_url": "https://live.kwikmotion.com/beinsportsnewslive/beinsportsnews.smil/playlist.m3u8",
+      "backup_stream_url": "https://beinsports-n-us.akamaized.net/hls/live/2033443/beINSPORTSNEWS/master.m3u8",
+      "program_title": "الأخبار الرياضية على مدار الساعة",
+      "epg_id": "beINSportsNews.qa",
+      "category": "Sports",
+      "country": "QA"
+    },
+    {
+      "number": 47,
+      "id": "sp_infosport",
+      "name_ar": "إنفوسبور+ (Infosport+)",
+      "name_en": "Infosport+",
+      "logo_url": "https://fr.wikipedia.org/wiki/Special:FilePath/Infosport%2B_(2016).svg?width=320",
+      "stream_url": "https://hls-m010.live-lv3.canalplus-cdn.net/live/disk/infosport-clair-hd/ios-v3-hd-clair/infosport-clair-hd.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/canalplus/infosport-clair-hd.m3u8",
+      "program_title": "L'info sport en continu • Canal+",
+      "epg_id": "InfosportPlus.fr",
+      "category": "Sports",
+      "country": "FR"
     }
   ]
 }

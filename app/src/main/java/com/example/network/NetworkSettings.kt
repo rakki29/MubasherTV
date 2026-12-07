@@ -240,6 +240,14 @@ object NetworkRuntimeConfig {
       "github.com",
       "api.github.com",
       "iptv-org.github.io",
+      "aljazeera.net",
+      "aljazeera.com",
+      "brightcove.com",
+      "brightcove.net",
+      "boltdns.net",
+      "youtube.com",
+      "www.youtube.com",
+      "googlevideo.com",
     )
 
   private val EXPLICIT_DIRECT_STREAM_HOSTS =

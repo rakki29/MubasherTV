@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.App
 import com.example.BuildConfig
 import com.example.config.AppConstants
+import com.example.data.CatchUpRepository
 import com.example.data.LogoCacheManager
 import com.example.data.PlaylistRepository
 import com.example.data.RecordingRepository
@@ -20,6 +21,9 @@ import com.example.dvr.DvrRuntimeCoordinator
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStringsProvider
 import com.example.model.ActiveRecordingState
+import com.example.model.CatchUpChannel
+import com.example.model.CatchUpEpisode
+import com.example.model.CatchUpShow
 import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.DailyRecordingRule
@@ -51,6 +55,7 @@ import com.example.player.NewsStreamResolver
 import com.example.player.PlaybackProgressState
 import com.example.player.PlaybackStatus
 import com.example.player.SnrtStreamResolver
+import com.example.player.SportsStreamResolver
 import com.example.ui.components.SettingsTab
 import com.example.util.AppLogger
 import com.example.util.AppUpdateChecker
@@ -89,6 +94,8 @@ enum class OsdFocusTarget {
   PLAYLIST_DRAWER_ACTIVE,
   BOTTOM_BAR_PLAY_PAUSE,
   EPG_SCREEN,
+  CATCHUP_SCREEN,
+  CATCHUP_PLAYER_CONTROLS,
   SETTINGS_SCREEN,
   RECORDING_PLAYER_CONTROLS,
 }
@@ -98,6 +105,7 @@ object CategoryKeys {
   const val FAVORITES = "__FAV__"
   const val RECORDINGS = "__REC__"
   const val NEWS = PlaylistRepository.CATEGORY_NEWS
+  const val SPORTS = PlaylistRepository.CATEGORY_SPORTS
   const val SNRT_MAROC = PlaylistRepository.CATEGORY_SNRT_MAROC
   const val FRANCE_TNT = PlaylistRepository.CATEGORY_FRANCE_TNT
 
@@ -127,6 +135,19 @@ data class MubasherUiState(
   val activeRecording: ActiveRecordingState? = null,
   val playingRecording: RecordingItem? = null,
   val isRecordingControlsVisible: Boolean = true,
+  val isCatchUpVisible: Boolean = false,
+  val catchUpChannels: List<CatchUpChannel> = CatchUpRepository.SUPPORTED_CHANNELS,
+  val selectedCatchUpChannel: CatchUpChannel? = null,
+  val catchUpShows: List<CatchUpShow> = emptyList(),
+  val selectedCatchUpShow: CatchUpShow? = null,
+  val catchUpEpisodes: List<CatchUpEpisode> = emptyList(),
+  val isCatchUpLoadingShows: Boolean = false,
+  val isCatchUpLoadingEpisodes: Boolean = false,
+  val isCatchUpResolvingVideo: Boolean = false,
+  val playingCatchUpEpisode: CatchUpEpisode? = null,
+  val playingCatchUpChannel: CatchUpChannel? = null,
+  val isCatchUpControlsVisible: Boolean = true,
+  val catchUpExternalOpenUrl: String? = null,
   val playbackProgress: PlaybackProgressState = PlaybackProgressState(),
   val playbackStatus: PlaybackStatus = PlaybackStatus.Buffering,
   val isPlaying: Boolean = false,
@@ -166,11 +187,23 @@ data class MubasherUiState(
 
   val availableCategories: List<String>
     get() {
-      val groups =
+      val rawGroups =
         channels
           .map { CategoryKeys.normalize(it.category) }
           .filter { it.isNotEmpty() }
           .distinctBy { it.lowercase() }
+      val canonicalOrder =
+        listOf(
+          CategoryKeys.NEWS,
+          CategoryKeys.SPORTS,
+          CategoryKeys.SNRT_MAROC,
+          CategoryKeys.FRANCE_TNT,
+        )
+      val orderedKnown =
+        canonicalOrder.filter { key -> rawGroups.any { it.equals(key, ignoreCase = true) } }
+      val extraCustom =
+        rawGroups.filter { g -> canonicalOrder.none { it.equals(g, ignoreCase = true) } }
+      val groups = orderedKnown + extraCustom
       return listOf(CategoryKeys.ALL, CategoryKeys.FAVORITES) + groups + CategoryKeys.RECORDINGS
     }
 
@@ -180,6 +213,8 @@ data class MubasherUiState(
         selectedCategory == CategoryKeys.ALL -> channels
         selectedCategory == CategoryKeys.FAVORITES -> channels.filter { it.id in favoriteIds }
         selectedCategory == CategoryKeys.RECORDINGS -> emptyList()
+        selectedCategory.equals(CategoryKeys.SPORTS, ignoreCase = true) ->
+          MubasherViewModel.buildSportsBouquetChannels(channels)
         else ->
           channels.filter {
             CategoryKeys.normalize(it.category).equals(selectedCategory, ignoreCase = true)
@@ -192,8 +227,11 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   private val appContext = application.applicationContext
   private val repository = PlaylistRepository(appContext)
   private val recordingRepository = RecordingRepository(appContext)
+  private val catchUpRepository by lazy { CatchUpRepository(App.sharedClient(appContext)) }
   private val dvrRecorder = HlsDvrRecorder(App.sharedClient(appContext))
   private val generatedEpgCache = mutableMapOf<String, ChannelEpg>()
+  private val catchUpShowsCache = mutableMapOf<String, List<CatchUpShow>>()
+  private val catchUpEpisodesCache = mutableMapOf<String, List<CatchUpEpisode>>()
   private val triggeredDailyKeys = mutableSetOf<String>()
   private var pendingApkFilePath: String? = null
 
@@ -213,6 +251,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
   private var bottomBarHideJob: Job? = null
   private var sidebarHideJob: Job? = null
   private var recordingControlsHideJob: Job? = null
+  private var catchUpControlsHideJob: Job? = null
+  private var catchUpFetchJob: Job? = null
   private var isRecordingDeleteModalOpen: Boolean = false
   @Volatile private var stoppedInBackground: Boolean = false
   private var dvrSchedulerJob: Job? = null
@@ -268,6 +308,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               status is PlaybackStatus.Error &&
                 !st.isSettingsVisible &&
                 !st.isEpgScreenVisible &&
+                !st.isCatchUpVisible &&
                 !st.isSidebarVisible &&
                 st.activeDialog == OsdDialog.NONE
             st.copy(
@@ -347,6 +388,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             val currentChId = st.currentChannel?.id
             val updatedWindows =
               if (!progress.isLocalRecording &&
+                !progress.isCatchUpVod &&
                 progress.dvrWindowMs >= AppConstants.MIN_TIMESHIFT_WINDOW_MS &&
                 currentChId != null
               ) {
@@ -826,12 +868,16 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       val matchingChannel = _uiState.value.channels.firstOrNull { it.id == channelId }
       val canonicalPartnerKey = matchingChannel?.let { com.example.player.MoroccanPartnerResolver.canonicalKeyFor(it) }
       val canonicalNewsKey = matchingChannel?.let { com.example.player.NewsStreamResolver.canonicalKeyFor(it) }
+      val canonicalSportsKey = matchingChannel?.let { SportsStreamResolver.canonicalKeyFor(it) }
       repository.saveDiscoveredSnrtUrl(channelId, clean)
       if (!canonicalPartnerKey.isNullOrBlank() && canonicalPartnerKey != channelId) {
         repository.saveDiscoveredSnrtUrl(canonicalPartnerKey, clean)
       }
       if (!canonicalNewsKey.isNullOrBlank() && canonicalNewsKey != channelId) {
         repository.saveDiscoveredSnrtUrl(canonicalNewsKey, clean)
+      }
+      if (!canonicalSportsKey.isNullOrBlank() && canonicalSportsKey != channelId) {
+        repository.saveDiscoveredSnrtUrl(canonicalSportsKey, clean)
       }
       _uiState.update { st ->
         val updated =
@@ -863,9 +909,11 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
               com.example.player.MoroccanPartnerResolver.needsDynamicResolution(active) ||
                 com.example.player.SnrtStreamResolver.isSnrtOrEasyBroadcast(active) ||
                 com.example.player.NewsStreamResolver.needsDynamicResolution(active) ||
+                SportsStreamResolver.needsDynamicResolution(active) ||
                 com.example.player.FranceTntStreamResolver.needsDynamicResolution(active)
               ) &&
-            _uiState.value.playbackStatus !is PlaybackStatus.Playing
+            _uiState.value.playbackStatus !is PlaybackStatus.Playing &&
+            _uiState.value.playingCatchUpEpisode == null
           ) {
             playerManager.playChannel(active)
           }
@@ -1385,6 +1433,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       val channel = channels[index]
 
       if (st.playingRecording == null &&
+        st.playingCatchUpEpisode == null &&
         shouldReuseActivePlayback(st.currentChannel?.id, channel.id, st.playbackStatus)
       ) {
         _uiState.update {
@@ -1392,6 +1441,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             isSidebarVisible = if (closeMenus) false else it.isSidebarVisible,
             isPlaylistDrawerVisible = if (closeMenus) false else it.isPlaylistDrawerVisible,
             isEpgScreenVisible = if (closeMenus) false else it.isEpgScreenVisible,
+            isCatchUpVisible = if (closeMenus) false else it.isCatchUpVisible,
             selectedEpgProgram = if (closeMenus) null else it.selectedEpgProgram,
             isBottomBarVisible = true,
             activeDialog = OsdDialog.NONE,
@@ -1413,6 +1463,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
           currentIndex = index,
           currentChannelEpg = chEpg,
           playingRecording = null,
+          playingCatchUpEpisode = null,
+          playingCatchUpChannel = null,
+          isCatchUpVisible = false,
           isSidebarVisible = if (closeMenus) false else it.isSidebarVisible,
           isPlaylistDrawerVisible = if (closeMenus) false else it.isPlaylistDrawerVisible,
           isEpgScreenVisible = if (closeMenus) false else it.isEpgScreenVisible,
@@ -1476,6 +1529,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         isSidebarVisible = true,
         isPlaylistDrawerVisible = false,
         isEpgScreenVisible = false,
+        isCatchUpVisible = false,
         isSettingsVisible = false,
         activeDialog = OsdDialog.NONE,
         focusRequestTarget = OsdFocusTarget.SIDEBAR_ACTIVE_CHANNEL,
@@ -1562,6 +1616,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     _uiState.update {
       it.copy(
         isEpgScreenVisible = true,
+        isCatchUpVisible = false,
         isSidebarVisible = false,
         isPlaylistDrawerVisible = false,
         isBottomBarVisible = false,
@@ -1571,6 +1626,318 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         focusRequestId = it.focusRequestId + 1,
       )
     }
+  }
+
+  // --- Catch-Up Hub & VOD Playback ---
+
+  fun openCatchUpHub() {
+    sidebarHideJob?.cancel()
+    bottomBarHideJob?.cancel()
+    recordingControlsHideJob?.cancel()
+    val channels = _uiState.value.catchUpChannels.ifEmpty { CatchUpRepository.SUPPORTED_CHANNELS }
+    val selectedCh = _uiState.value.selectedCatchUpChannel ?: channels.firstOrNull()
+    _uiState.update {
+      it.copy(
+        isCatchUpVisible = true,
+        catchUpChannels = channels,
+        selectedCatchUpChannel = selectedCh,
+        isSidebarVisible = false,
+        isPlaylistDrawerVisible = false,
+        isBottomBarVisible = false,
+        isEpgScreenVisible = false,
+        isSettingsVisible = false,
+        activeDialog = OsdDialog.NONE,
+        focusRequestTarget = OsdFocusTarget.CATCHUP_SCREEN,
+        focusRequestId = it.focusRequestId + 1,
+      )
+    }
+    if (selectedCh != null && _uiState.value.catchUpShows.isEmpty()) {
+      selectCatchUpChannel(selectedCh, forceRefresh = false)
+    }
+  }
+
+  fun closeCatchUpHub() {
+    catchUpFetchJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isCatchUpVisible = false,
+        focusRequestTarget = OsdFocusTarget.NONE,
+      )
+    }
+  }
+
+  fun selectCatchUpChannel(channel: CatchUpChannel, forceRefresh: Boolean = false) {
+    catchUpFetchJob?.cancel()
+    val cachedShows = if (!forceRefresh) catchUpShowsCache[channel.id] else null
+    if (cachedShows != null && cachedShows.isNotEmpty()) {
+      val firstShow = cachedShows.firstOrNull()
+      _uiState.update {
+        it.copy(
+          selectedCatchUpChannel = channel,
+          catchUpShows = cachedShows,
+          selectedCatchUpShow = firstShow,
+          catchUpEpisodes = emptyList(),
+          isCatchUpLoadingShows = false,
+          isCatchUpLoadingEpisodes = firstShow != null,
+        )
+      }
+      if (firstShow != null) {
+        selectCatchUpShow(firstShow, forceRefresh = forceRefresh)
+      }
+      return
+    }
+
+    _uiState.update {
+      it.copy(
+        selectedCatchUpChannel = channel,
+        catchUpShows = emptyList(),
+        selectedCatchUpShow = null,
+        catchUpEpisodes = emptyList(),
+        isCatchUpLoadingShows = true,
+        isCatchUpLoadingEpisodes = false,
+      )
+    }
+    catchUpFetchJob =
+      viewModelScope.launch {
+        try {
+          val shows = catchUpRepository.fetchShows(channel)
+          catchUpShowsCache[channel.id] = shows
+          if (_uiState.value.selectedCatchUpChannel?.id != channel.id) return@launch
+          val firstShow = shows.firstOrNull()
+          _uiState.update {
+            it.copy(
+              catchUpShows = shows,
+              selectedCatchUpShow = firstShow,
+              isCatchUpLoadingShows = false,
+              isCatchUpLoadingEpisodes = firstShow != null,
+            )
+          }
+          if (firstShow != null) {
+            loadCatchUpEpisodesInternal(channel, firstShow, forceRefresh = forceRefresh)
+          }
+        } catch (t: Throwable) {
+          AppLogger.logError("selectCatchUpChannel(${channel.id})", t)
+          _uiState.update { it.copy(isCatchUpLoadingShows = false, isCatchUpLoadingEpisodes = false) }
+        }
+      }
+  }
+
+  fun selectCatchUpShow(show: CatchUpShow, forceRefresh: Boolean = false) {
+    val channel =
+      _uiState.value.selectedCatchUpChannel
+        ?: _uiState.value.catchUpChannels.firstOrNull { it.id == show.channelId }
+        ?: return
+    catchUpFetchJob?.cancel()
+    catchUpFetchJob =
+      viewModelScope.launch {
+        loadCatchUpEpisodesInternal(channel, show, forceRefresh = forceRefresh)
+      }
+  }
+
+  private suspend fun loadCatchUpEpisodesInternal(
+    channel: CatchUpChannel,
+    show: CatchUpShow,
+    forceRefresh: Boolean,
+  ) {
+    val cacheKey = "${channel.id}:${show.id}"
+    val cached = if (!forceRefresh) catchUpEpisodesCache[cacheKey] else null
+    if (cached != null && cached.isNotEmpty()) {
+      _uiState.update {
+        it.copy(
+          selectedCatchUpShow = show,
+          catchUpEpisodes = cached,
+          isCatchUpLoadingEpisodes = false,
+        )
+      }
+      return
+    }
+
+    _uiState.update {
+      it.copy(
+        selectedCatchUpShow = show,
+        catchUpEpisodes = emptyList(),
+        isCatchUpLoadingEpisodes = true,
+      )
+    }
+    try {
+      val episodes = catchUpRepository.fetchEpisodes(channel, show)
+      if (episodes.isNotEmpty()) {
+        catchUpEpisodesCache[cacheKey] = episodes
+      }
+      if (_uiState.value.selectedCatchUpChannel?.id == channel.id &&
+        _uiState.value.selectedCatchUpShow?.id == show.id
+      ) {
+        _uiState.update {
+          it.copy(
+            catchUpEpisodes = episodes,
+            isCatchUpLoadingEpisodes = false,
+          )
+        }
+      }
+    } catch (t: Throwable) {
+      AppLogger.logError("loadCatchUpEpisodesInternal(${show.id})", t)
+      _uiState.update { it.copy(isCatchUpLoadingEpisodes = false) }
+    }
+  }
+
+  fun refreshCatchUp() {
+    val ch = _uiState.value.selectedCatchUpChannel ?: _uiState.value.catchUpChannels.firstOrNull() ?: return
+    val show = _uiState.value.selectedCatchUpShow
+    if (show != null) {
+      catchUpEpisodesCache.remove("${ch.id}:${show.id}")
+      selectCatchUpShow(show, forceRefresh = true)
+    } else {
+      catchUpShowsCache.remove(ch.id)
+      selectCatchUpChannel(ch, forceRefresh = true)
+    }
+  }
+
+  fun playCatchUpEpisode(episode: CatchUpEpisode) {
+    val channel =
+      _uiState.value.selectedCatchUpChannel
+        ?: _uiState.value.catchUpChannels.firstOrNull { it.id == episode.channelId }
+        ?: return
+    val strings = AppStringsProvider.forLanguage(_uiState.value.language)
+    if (_uiState.value.isCatchUpResolvingVideo) return
+
+    viewModelScope.launch {
+      _uiState.update { it.copy(isCatchUpResolvingVideo = true) }
+      try {
+        val resolved = catchUpRepository.resolveEpisodeVideo(channel, episode)
+        if (resolved.openInBrowserOnly || resolved.streamUrl.isBlank()) {
+          val url = resolved.streamUrl.ifBlank { episode.episodeUrl }
+          _uiState.update {
+            it.copy(
+              isCatchUpResolvingVideo = false,
+              catchUpExternalOpenUrl = url.takeIf { u -> u.startsWith("http", ignoreCase = true) },
+            )
+          }
+          showSafeToast(strings.catchUpWebFallbackToast)
+          return@launch
+        }
+
+        bottomBarHideJob?.cancel()
+        sidebarHideJob?.cancel()
+        recordingControlsHideJob?.cancel()
+        catchUpControlsHideJob?.cancel()
+
+        _uiState.update {
+          it.copy(
+            isCatchUpResolvingVideo = false,
+            isCatchUpVisible = false,
+            playingRecording = null,
+            playingCatchUpEpisode = episode,
+            playingCatchUpChannel = channel,
+            isCatchUpControlsVisible = true,
+            isSidebarVisible = false,
+            isPlaylistDrawerVisible = false,
+            isEpgScreenVisible = false,
+            isBottomBarVisible = false,
+            focusRequestTarget = OsdFocusTarget.CATCHUP_PLAYER_CONTROLS,
+            focusRequestId = it.focusRequestId + 1,
+          )
+        }
+        playerManager.playCatchUpVod(
+          url = resolved.streamUrl,
+          episodeTitle = episode.title,
+          channelName = channel.displayName(_uiState.value.language),
+          referer = resolved.referer,
+        )
+        scheduleCatchUpControlsAutoHide()
+      } catch (t: Throwable) {
+        AppLogger.logError("playCatchUpEpisode", t)
+        _uiState.update { it.copy(isCatchUpResolvingVideo = false) }
+        showSafeToast(strings.errorSubtitle)
+      }
+    }
+  }
+
+  fun closeCatchUpVodPlayer(reopenCatchUpHub: Boolean = true) {
+    catchUpControlsHideJob?.cancel()
+    val state = _uiState.value
+    state.currentChannel?.let { playerManager.playChannel(it) } ?: playerManager.pausePlayer()
+    _uiState.update { st ->
+      st.copy(
+        playingCatchUpEpisode = null,
+        playingCatchUpChannel = null,
+        isCatchUpControlsVisible = true,
+        isCatchUpVisible = reopenCatchUpHub,
+        isBottomBarVisible = !reopenCatchUpHub,
+        focusRequestTarget =
+          if (reopenCatchUpHub) OsdFocusTarget.CATCHUP_SCREEN else OsdFocusTarget.NONE,
+        focusRequestId = if (reopenCatchUpHub) st.focusRequestId + 1 else st.focusRequestId,
+      )
+    }
+    if (!reopenCatchUpHub) {
+      scheduleBottomBarAutoHide()
+    }
+  }
+
+  fun toggleCatchUpControls() {
+    val nextVisible = !_uiState.value.isCatchUpControlsVisible
+    _uiState.update {
+      it.copy(
+        isCatchUpControlsVisible = nextVisible,
+        focusRequestTarget =
+          if (nextVisible) OsdFocusTarget.CATCHUP_PLAYER_CONTROLS else OsdFocusTarget.NONE,
+        focusRequestId = if (nextVisible) it.focusRequestId + 1 else it.focusRequestId,
+      )
+    }
+    if (nextVisible) {
+      scheduleCatchUpControlsAutoHide()
+    } else {
+      catchUpControlsHideJob?.cancel()
+    }
+  }
+
+  fun showCatchUpControls() {
+    _uiState.update {
+      it.copy(
+        isCatchUpControlsVisible = true,
+        focusRequestTarget = OsdFocusTarget.CATCHUP_PLAYER_CONTROLS,
+        focusRequestId = it.focusRequestId + 1,
+      )
+    }
+    scheduleCatchUpControlsAutoHide()
+  }
+
+  fun hideCatchUpControls() {
+    catchUpControlsHideJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isCatchUpControlsVisible = false,
+        focusRequestTarget = OsdFocusTarget.NONE,
+      )
+    }
+  }
+
+  fun consumeCatchUpExternalUrl() {
+    _uiState.update { it.copy(catchUpExternalOpenUrl = null) }
+  }
+
+  private fun scheduleCatchUpControlsAutoHide() {
+    catchUpControlsHideJob?.cancel()
+    val timeoutSec = _uiState.value.remotePreferences.osdTimeoutSeconds
+    if (timeoutSec <= 0) return
+    catchUpControlsHideJob =
+      viewModelScope.launch {
+        delay(timeoutSec * 1000L)
+        val s = _uiState.value
+        if (s.playingCatchUpEpisode != null &&
+          s.isCatchUpControlsVisible &&
+          !s.isSettingsVisible &&
+          !s.isEpgScreenVisible &&
+          !s.isCatchUpVisible &&
+          s.activeDialog == OsdDialog.NONE
+        ) {
+          _uiState.update {
+            it.copy(
+              isCatchUpControlsVisible = false,
+              focusRequestTarget = OsdFocusTarget.NONE,
+            )
+          }
+        }
+      }
   }
 
   fun closeEpgScreen() {
@@ -1677,6 +2044,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     bottomBarHideJob?.cancel()
     sidebarHideJob?.cancel()
     recordingControlsHideJob?.cancel()
+    catchUpControlsHideJob?.cancel()
     playerManager.stopForBackground()
   }
 
@@ -1685,7 +2053,10 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     val resumeChannel =
       shouldResumeOnForeground(
         wasStoppedInBackground = stoppedInBackground,
-        isPlayingLocalRecording = state.playingRecording != null,
+        isPlayingLocalRecording =
+          state.playingRecording != null ||
+            state.playingCatchUpEpisode != null ||
+            state.isCatchUpVisible,
         currentChannel = state.currentChannel,
       )
     stoppedInBackground = false
@@ -1778,6 +2149,8 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
             SnrtStreamResolver.resolveStream(channel, App.sharedClient(appContext)).primaryUrl
           NewsStreamResolver.needsDynamicResolution(channel) ->
             NewsStreamResolver.resolveStream(channel, App.sharedClient(appContext)).primaryUrl
+          SportsStreamResolver.needsDynamicResolution(channel) ->
+            SportsStreamResolver.resolveStream(channel, App.sharedClient(appContext)).primaryUrl
           else -> channel.streamUrl
         }.ifBlank { channel.streamUrl }
 
@@ -1907,10 +2280,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     bottomBarHideJob?.cancel()
     sidebarHideJob?.cancel()
     recordingControlsHideJob?.cancel()
+    catchUpControlsHideJob?.cancel()
     isRecordingDeleteModalOpen = false
     _uiState.update {
       it.copy(
         playingRecording = item,
+        playingCatchUpEpisode = null,
+        playingCatchUpChannel = null,
+        isCatchUpVisible = false,
         isRecordingControlsVisible = true,
         isSidebarVisible = false,
         isPlaylistDrawerVisible = false,
@@ -2051,6 +2428,7 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
         isPlaylistDrawerVisible = false,
         isBottomBarVisible = false,
         isEpgScreenVisible = false,
+        isCatchUpVisible = false,
         selectedEpgProgram = null,
         activeDialog = OsdDialog.NONE,
         focusRequestTarget = OsdFocusTarget.SETTINGS_SCREEN,
@@ -2089,6 +2467,14 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
       state.activeDialog != OsdDialog.NONE -> closeDialog()
       state.editingSettingsChannel != null -> dismissEditingSettingsChannel()
       state.isSettingsVisible -> closeSettingsScreen()
+      state.playingCatchUpEpisode != null -> {
+        if (state.isCatchUpControlsVisible) {
+          hideCatchUpControls()
+        } else {
+          closeCatchUpVodPlayer(reopenCatchUpHub = true)
+        }
+      }
+      state.isCatchUpVisible -> closeCatchUpHub()
       state.selectedEpgProgram != null -> closeEpgProgramDetails()
       state.isEpgScreenVisible -> closeEpgScreen()
       state.isPlaylistDrawerVisible -> focusChannelSidebarFromDrawer()
@@ -2107,7 +2493,15 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
 
   fun toggleScreenOsdOnTap() {
     val state = _uiState.value
-    if (state.isSettingsVisible || state.isEpgScreenVisible || state.activeDialog != OsdDialog.NONE) {
+    if (state.isSettingsVisible ||
+      state.isEpgScreenVisible ||
+      state.isCatchUpVisible ||
+      state.activeDialog != OsdDialog.NONE
+    ) {
+      return
+    }
+    if (state.playingCatchUpEpisode != null) {
+      toggleCatchUpControls()
       return
     }
     if (state.playingRecording != null) {
@@ -2147,6 +2541,9 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     if (_uiState.value.isSidebarVisible) scheduleSidebarAutoHide()
     if (_uiState.value.playingRecording != null && _uiState.value.isRecordingControlsVisible) {
       scheduleRecordingControlsAutoHide()
+    }
+    if (_uiState.value.playingCatchUpEpisode != null && _uiState.value.isCatchUpControlsVisible) {
+      scheduleCatchUpControlsAutoHide()
     }
   }
 
@@ -2504,11 +2901,66 @@ class MubasherViewModel(application: Application) : AndroidViewModel(application
     dvrSchedulerJob?.cancel()
     epgTickerJob?.cancel()
     updateDownloadJob?.cancel()
+    catchUpFetchJob?.cancel()
+    catchUpControlsHideJob?.cancel()
     dvrRecorder.stopRecording()
     playerManager.release()
   }
 
   companion object {
+    fun buildSportsBouquetChannels(channels: List<Channel>): List<Channel> {
+      if (channels.isEmpty()) return emptyList()
+      val ordered = mutableListOf<Channel>()
+      val usedIds = HashSet<String>()
+
+      fun addFirstMatching(predicate: (Channel) -> Boolean) {
+        val found = channels.firstOrNull { ch -> ch.id !in usedIds && predicate(ch) }
+        if (found != null) {
+          usedIds.add(found.id)
+          ordered.add(found)
+        }
+      }
+
+      // Requested order inside Sports bouquet:
+      // 1. beIN SPORTS News
+      addFirstMatching { ch ->
+        ch.id == "sp_beinsports_news" ||
+          ch.epgId.equals("beINSportsNews.qa", ignoreCase = true) ||
+          ch.nameEn.contains("beIN", ignoreCase = true) ||
+          ch.nameAr.contains("بين سبور", ignoreCase = true)
+      }
+      // 2. Arryadia (الرياضية المغربية)
+      addFirstMatching { ch ->
+        ch.id == "snrt_arryadia" ||
+          ch.epgId.equals("Arryadia.ma", ignoreCase = true) ||
+          ch.nameEn.contains("Arryadia", ignoreCase = true) ||
+          ch.nameAr.contains("الرياضية", ignoreCase = true)
+      }
+      // 3. L'Équipe
+      addFirstMatching { ch ->
+        ch.id == "fr_lequipe" ||
+          ch.epgId.equals("LEquipe.fr", ignoreCase = true) ||
+          ch.nameEn.contains("Equipe", ignoreCase = true)
+      }
+      // 4. Infosport+
+      addFirstMatching { ch ->
+        ch.id == "sp_infosport" ||
+          ch.epgId.equals("InfosportPlus.fr", ignoreCase = true) ||
+          ch.nameEn.contains("Infosport", ignoreCase = true)
+      }
+
+      // Append any remaining Sports category channels
+      channels.forEach { ch ->
+        if (ch.id !in usedIds &&
+          CategoryKeys.normalize(ch.category).equals(CategoryKeys.SPORTS, ignoreCase = true)
+        ) {
+          usedIds.add(ch.id)
+          ordered.add(ch)
+        }
+      }
+      return ordered
+    }
+
     fun resolveRestoredCategory(
       savedCategory: String,
       availableCategories: List<String>,

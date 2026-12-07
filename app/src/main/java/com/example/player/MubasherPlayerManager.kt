@@ -67,6 +67,7 @@ data class PlaybackProgressState(
   val liveOffsetMs: Long = 0L,
   val isTimeshifted: Boolean = false,
   val isLocalRecording: Boolean = false,
+  val isCatchUpVod: Boolean = false,
   val windowStartEpochMs: Long = 0L,
   val dvrWindowMs: Long = 0L,
 )
@@ -128,6 +129,9 @@ class MubasherPlayerManager(
 
   private var currentChannel: Channel? = null
   private var isPlayingLocalRecording: Boolean = false
+  private var isPlayingCatchUpVod: Boolean = false
+  private val isVodMode: Boolean
+    get() = isPlayingLocalRecording || isPlayingCatchUpVod
   private var resolvedPrimaryUrl: String = ""
   private var resolvedBackupUrl: String = ""
   private var currentAttemptedUrl: String = ""
@@ -249,7 +253,7 @@ class MubasherPlayerManager(
             }
             Player.STATE_READY -> {
               reconnectAttempt = 0
-              if (!isPlayingLocalRecording) {
+              if (!isVodMode) {
                 tryApplyPendingTimeshiftSeek()
               }
               if (exoPlayerInstance?.playWhenReady == true) {
@@ -262,7 +266,7 @@ class MubasherPlayerManager(
               updateProgressSnapshot()
             }
             Player.STATE_ENDED -> {
-              if (isPlayingLocalRecording) {
+              if (isVodMode) {
                 _isPlaying.value = false
                 updateTelemetryBuffer("Playback finished")
               } else {
@@ -295,9 +299,9 @@ class MubasherPlayerManager(
           if (isPlaying) {
             reconnectAttempt = 0
             _status.value = PlaybackStatus.Playing
-            updateTelemetryBuffer("Playing (Live)")
+            updateTelemetryBuffer(if (isVodMode) "Playing (VOD)" else "Playing (Live)")
           } else if (_status.value is PlaybackStatus.Playing) {
-            updateTelemetryBuffer(if (isPlayingLocalRecording) "Paused" else "Paused (Timeshift)")
+            updateTelemetryBuffer(if (isVodMode) "Paused" else "Paused (Timeshift)")
           }
           updateProgressSnapshot()
         } catch (t: Throwable) {
@@ -316,7 +320,7 @@ class MubasherPlayerManager(
 
       override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         try {
-          if (!isPlayingLocalRecording && exoPlayerInstance?.playbackState == Player.STATE_READY) {
+          if (!isVodMode && exoPlayerInstance?.playbackState == Player.STATE_READY) {
             tryApplyPendingTimeshiftSeek()
           }
           updateProgressSnapshot()
@@ -330,10 +334,10 @@ class MubasherPlayerManager(
           AppLogger.logError("ExoPlayer Error (${error.errorCodeName})", error)
           _isPlaying.value = false
 
-          if (isPlayingLocalRecording) {
+          if (isVodMode) {
             reconnectJob?.cancel()
-            _status.value = PlaybackStatus.Error(error.localizedMessage ?: "Recording playback error")
-            updateTelemetryBuffer("Recording playback error")
+            _status.value = PlaybackStatus.Error(error.localizedMessage ?: "VOD playback error")
+            updateTelemetryBuffer("VOD playback error")
             updateProgressSnapshot()
             return
           }
@@ -458,7 +462,11 @@ class MubasherPlayerManager(
       lastManualSeekAtMs = 0L
       stopPlaybackForSwitch()
       _status.value = PlaybackStatus.Idle
-      _playbackProgress.value = PlaybackProgressState(isLocalRecording = isPlayingLocalRecording)
+      _playbackProgress.value =
+        PlaybackProgressState(
+          isLocalRecording = isPlayingLocalRecording,
+          isCatchUpVod = isPlayingCatchUpVod,
+        )
       AppLogger.log("Playback stopped immediately for background/Home")
     } catch (t: Throwable) {
       AppLogger.logError("stopForBackground", t)
@@ -477,12 +485,13 @@ class MubasherPlayerManager(
       reconnectAttempt = 0
       activeUrlIndex = 0
       isPlayingLocalRecording = false
+      isPlayingCatchUpVod = false
       pendingTimeshiftEpochMs = initialTimeshiftEpochMs
       pendingTimeshiftDeadlineMs =
         if (initialTimeshiftEpochMs != null) System.currentTimeMillis() + 12_000L else 0L
       lastTimeshiftResumeEpochMs = initialTimeshiftEpochMs ?: 0L
       lastManualSeekAtMs = if (initialTimeshiftEpochMs != null) System.currentTimeMillis() else 0L
-      _playbackProgress.value = PlaybackProgressState(isLocalRecording = false)
+      _playbackProgress.value = PlaybackProgressState(isLocalRecording = false, isCatchUpVod = false)
       tuneGeneration += 1L
       val expectedGen = tuneGeneration
       currentChannel = channel
@@ -644,6 +653,42 @@ class MubasherPlayerManager(
               }
             }
           }
+      } else if (SportsStreamResolver.needsDynamicResolution(channel)) {
+        _status.value = PlaybackStatus.Buffering
+        _telemetry.value =
+          StreamTelemetry(streamUrl = targetUrl, bufferStateLabel = "Resolving Sports live stream...")
+        AppLogger.log("Resolving live Sports stream for #${channel.number} ${channel.nameEn}...")
+        resolveJob =
+          scope.launch {
+            try {
+              val resolved =
+                withTimeoutOrNull(9_000L) {
+                  SportsStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = false)
+                }
+              if (tuneGeneration != expectedGen || currentChannel?.id != channel.id) {
+                return@launch
+              }
+              if (resolved != null) {
+                resolvedPrimaryUrl = resolved.primaryUrl.ifBlank { targetUrl }
+                resolvedBackupUrl =
+                  resolved.fallbackUrl
+                    .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                    .orEmpty()
+                if (resolved.discoveredBaseUrl.isNotBlank() &&
+                  resolved.discoveredBaseUrl != channel.streamUrl
+                ) {
+                  onSnrtSourceDiscovered?.invoke(channel.id, resolved.discoveredBaseUrl)
+                }
+              }
+              AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $resolvedPrimaryUrl")
+              startStreamInternal(resolvedPrimaryUrl)
+            } catch (t: Throwable) {
+              if (tuneGeneration == expectedGen && currentChannel?.id == channel.id) {
+                AppLogger.logError("resolveSportsStream(${channel.nameEn})", t)
+                startStreamInternal(targetUrl)
+              }
+            }
+          }
       } else {
         AppLogger.log("Tuning to #${channel.number} ${channel.nameEn} -> $targetUrl")
         startStreamInternal(targetUrl)
@@ -655,7 +700,7 @@ class MubasherPlayerManager(
   }
 
   fun retryCurrent() {
-    if (isPlayingLocalRecording) return
+    if (isVodMode) return
     val channel = currentChannel ?: return
     if (SnrtStreamResolver.isSnrtOrEasyBroadcast(channel) ||
       channel.streamUrl.contains("easybroadcast.io", ignoreCase = true)
@@ -680,6 +725,7 @@ class MubasherPlayerManager(
       reconnectAttempt = 0
       activeUrlIndex = 0
       isPlayingLocalRecording = true
+      isPlayingCatchUpVod = false
       pendingTimeshiftEpochMs = null
       pendingTimeshiftDeadlineMs = 0L
       lastTimeshiftResumeEpochMs = 0L
@@ -714,11 +760,102 @@ class MubasherPlayerManager(
     }
   }
 
+  fun playCatchUpVod(
+    url: String,
+    episodeTitle: String,
+    channelName: String,
+    referer: String? = null,
+  ) {
+    try {
+      val cleanUrl = url.trim()
+      if (cleanUrl.isEmpty()) {
+        onPlaybackErrorToast("VOD stream unavailable")
+        return
+      }
+      resolveJob?.cancel()
+      reconnectJob?.cancel()
+      stopPlaybackForSwitch()
+      reconnectAttempt = 0
+      activeUrlIndex = 0
+      isPlayingLocalRecording = false
+      isPlayingCatchUpVod = true
+      pendingTimeshiftEpochMs = null
+      pendingTimeshiftDeadlineMs = 0L
+      lastTimeshiftResumeEpochMs = 0L
+      lastManualSeekAtMs = 0L
+      currentChannel = null
+      tuneGeneration += 1L
+      com.example.network.NetworkRuntimeConfig.setActivePlaybackFranceTnt(false)
+
+      val player = getOrCreatePlayer()
+      if (player == null) {
+        _status.value = PlaybackStatus.Error("ExoPlayer unavailable")
+        return
+      }
+      currentAttemptedUrl = cleanUrl
+      resolvedPrimaryUrl = cleanUrl
+      resolvedBackupUrl = ""
+      _status.value = PlaybackStatus.Buffering
+      _playbackProgress.value = PlaybackProgressState(isSeekable = true, isCatchUpVod = true)
+      _telemetry.value =
+        StreamTelemetry(
+          streamUrl = cleanUrl,
+          resolutionLabel = channelName.ifBlank { "Catch-Up VOD" },
+          bufferStateLabel = episodeTitle.take(40).ifBlank { "Catch-Up VOD" },
+        )
+
+      val headers =
+        buildMap {
+          put("Accept", "*/*")
+          put("Accept-Language", "ar,fr-FR;q=0.9,en-US;q=0.8,en;q=0.7")
+          if (!referer.isNullOrBlank()) {
+            put("Referer", referer.trim())
+          }
+        }
+      val vodHttpFactory =
+        OkHttpDataSource.Factory(okHttpClient)
+          .setUserAgent(AppConstants.STREAM_USER_AGENT)
+          .setDefaultRequestProperties(headers)
+
+      val isHls =
+        cleanUrl.contains(".m3u8", ignoreCase = true) ||
+          cleanUrl.contains("m3u8", ignoreCase = true)
+
+      if (isHls) {
+        val vodItem =
+          MediaItem.Builder()
+            .setUri(cleanUrl)
+            .setMimeType(MimeTypes.APPLICATION_M3U8)
+            .build()
+        val mediaSource =
+          HlsMediaSource.Factory(vodHttpFactory)
+            .setAllowChunklessPreparation(true)
+            .createMediaSource(vodItem)
+        player.setMediaSource(mediaSource)
+      } else {
+        val vodItem = MediaItem.Builder().setUri(cleanUrl).build()
+        val mediaSource =
+          DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, vodHttpFactory))
+            .createMediaSource(vodItem)
+        player.setMediaSource(mediaSource)
+      }
+
+      player.prepare()
+      player.playWhenReady = true
+      player.play()
+      updateProgressSnapshot()
+      AppLogger.log("Catch-Up VOD tuning: $episodeTitle -> $cleanUrl")
+    } catch (t: Throwable) {
+      AppLogger.logError("playCatchUpVod", t)
+      _status.value = PlaybackStatus.Error(t.message ?: "Catch-Up playback error")
+    }
+  }
+
   fun togglePlayPause() {
     try {
       val activePlayer = exoPlayerInstance
       if (activePlayer == null) {
-        if (!isPlayingLocalRecording) retryCurrent()
+        if (!isVodMode) retryCurrent()
         return
       }
       if (activePlayer.isPlaying || activePlayer.playWhenReady) {
@@ -731,14 +868,14 @@ class MubasherPlayerManager(
         if (activePlayer.playbackState == Player.STATE_IDLE ||
           activePlayer.playbackState == Player.STATE_ENDED
         ) {
-          if (isPlayingLocalRecording) {
+          if (isVodMode) {
             activePlayer.seekTo(0L)
             activePlayer.prepare()
             activePlayer.playWhenReady = true
             activePlayer.play()
             _isPlaying.value = true
             updateProgressSnapshot()
-            AppLogger.log("Local recording replayed from start")
+            AppLogger.log("VOD playback replayed from start")
           } else {
             retryCurrent()
           }
@@ -758,7 +895,7 @@ class MubasherPlayerManager(
   fun seekByMillis(deltaMs: Long) {
     val player = exoPlayerInstance ?: return
     try {
-      if (!player.isCurrentMediaItemSeekable && !isPlayingLocalRecording) return
+      if (!player.isCurrentMediaItemSeekable && !isVodMode) return
       val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
       val target = (player.currentPosition + deltaMs).coerceIn(0L, duration)
       player.seekTo(target)
@@ -771,7 +908,7 @@ class MubasherPlayerManager(
   fun seekToPositionMillis(positionMs: Long) {
     val player = exoPlayerInstance ?: return
     try {
-      if (!player.isCurrentMediaItemSeekable && !isPlayingLocalRecording) return
+      if (!player.isCurrentMediaItemSeekable && !isVodMode) return
       val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: Long.MAX_VALUE
       player.seekTo(positionMs.coerceIn(0L, duration))
       updateProgressSnapshot()
@@ -782,7 +919,7 @@ class MubasherPlayerManager(
 
   private fun tryApplyPendingTimeshiftSeek() {
     val targetEpoch = pendingTimeshiftEpochMs ?: return
-    if (isPlayingLocalRecording) {
+    if (isVodMode) {
       pendingTimeshiftEpochMs = null
       pendingTimeshiftDeadlineMs = 0L
       return
@@ -800,7 +937,7 @@ class MubasherPlayerManager(
   }
 
   fun seekToEpochMillis(epochMs: Long): Boolean {
-    if (isPlayingLocalRecording) return false
+    if (isVodMode) return false
     val player = exoPlayerInstance ?: return false
     return try {
       val (windowStartEpoch, windowDuration) = computeTimelineWindowSnapshot(player)
@@ -835,7 +972,7 @@ class MubasherPlayerManager(
   }
 
   fun jumpToLive() {
-    if (isPlayingLocalRecording) return
+    if (isVodMode) return
     val player = exoPlayerInstance ?: return
     try {
       pendingTimeshiftEpochMs = null
@@ -1263,6 +1400,26 @@ class MubasherPlayerManager(
                 } else {
                   backup.ifBlank { channel.streamUrl }
                 }
+              } else if (SportsStreamResolver.needsDynamicResolution(channel)) {
+                val refreshed =
+                  withTimeoutOrNull(9_000L) {
+                    SportsStreamResolver.resolveStream(channel, okHttpClient, forceRefresh = true)
+                  }
+                if (refreshed != null) {
+                  resolvedPrimaryUrl = refreshed.primaryUrl
+                  resolvedBackupUrl =
+                    refreshed.fallbackUrl
+                      .takeIf { FranceTntStreamResolver.isPlayableStreamUrl(it) }
+                      .orEmpty()
+                  if (refreshed.discoveredBaseUrl.isNotBlank() &&
+                    refreshed.discoveredBaseUrl != channel.streamUrl
+                  ) {
+                    onSnrtSourceDiscovered?.invoke(channel.id, refreshed.discoveredBaseUrl)
+                  }
+                  refreshed.primaryUrl.ifBlank { backup }
+                } else {
+                  backup.ifBlank { channel.streamUrl }
+                }
               } else if (activeUrlIndex == 1 && backup.isNotEmpty()) {
                 backup
               } else {
@@ -1284,7 +1441,7 @@ class MubasherPlayerManager(
       scope.launch {
         while (true) {
           val player = exoPlayerInstance
-          if (player != null && !isPlayingLocalRecording && player.playbackState == Player.STATE_READY) {
+          if (player != null && !isVodMode && player.playbackState == Player.STATE_READY) {
             tryApplyPendingTimeshiftSeek()
           }
           updateProgressSnapshot()
@@ -1313,7 +1470,7 @@ class MubasherPlayerManager(
     val effectiveStart =
       when {
         timelineStartEpoch > 0L -> timelineStartEpoch
-        !isPlayingLocalRecording &&
+        !isVodMode &&
           player.isCurrentMediaItemDynamic &&
           effectiveDuration >= AppConstants.MIN_TIMESHIFT_WINDOW_MS ->
           (System.currentTimeMillis() - effectiveDuration).coerceAtLeast(1L)
@@ -1329,6 +1486,8 @@ class MubasherPlayerManager(
       return
     }
     val local = isPlayingLocalRecording
+    val catchUpVod = isPlayingCatchUpVod
+    val vodMode = local || catchUpVod
     val (windowStartEpoch, duration) = computeTimelineWindowSnapshot(player)
     val pos =
       player.currentPosition
@@ -1336,20 +1495,20 @@ class MubasherPlayerManager(
         .let { if (duration > 0L) it.coerceAtMost(duration) else it }
     val seekable =
       player.isCurrentMediaItemSeekable &&
-        (local || (player.isCurrentMediaItemDynamic && duration >= AppConstants.MIN_TIMESHIFT_WINDOW_MS))
+        (vodMode || (player.isCurrentMediaItemDynamic && duration >= AppConstants.MIN_TIMESHIFT_WINDOW_MS))
     val liveOffset =
-      if (!local && player.isCurrentMediaItemDynamic && duration > 0L) {
+      if (!vodMode && player.isCurrentMediaItemDynamic && duration > 0L) {
         (duration - pos).coerceAtLeast(0L)
       } else {
         0L
       }
     val isTimeshifted =
-      !local && seekable && duration >= AppConstants.MIN_TIMESHIFT_WINDOW_MS && liveOffset > 25_000L
+      !vodMode && seekable && duration >= AppConstants.MIN_TIMESHIFT_WINDOW_MS && liveOffset > 25_000L
     val dvrWindow =
-      if (!local && seekable && duration >= AppConstants.MIN_TIMESHIFT_WINDOW_MS) duration else 0L
+      if (!vodMode && seekable && duration >= AppConstants.MIN_TIMESHIFT_WINDOW_MS) duration else 0L
     if (isTimeshifted && windowStartEpoch > 0L) {
       lastTimeshiftResumeEpochMs = windowStartEpoch + pos
-    } else if (!local && pendingTimeshiftEpochMs == null && liveOffset <= 25_000L &&
+    } else if (!vodMode && pendingTimeshiftEpochMs == null && liveOffset <= 25_000L &&
       (System.currentTimeMillis() - lastManualSeekAtMs) > 5_000L
     ) {
       lastTimeshiftResumeEpochMs = 0L
@@ -1362,6 +1521,7 @@ class MubasherPlayerManager(
         liveOffsetMs = liveOffset,
         isTimeshifted = isTimeshifted,
         isLocalRecording = local,
+        isCatchUpVod = catchUpVod,
         windowStartEpochMs = if (dvrWindow > 0L) windowStartEpoch else 0L,
         dvrWindowMs = dvrWindow,
       )

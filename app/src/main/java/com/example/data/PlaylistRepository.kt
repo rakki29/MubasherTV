@@ -693,7 +693,8 @@ class PlaylistRepository(private val context: Context) {
       val hasPartners = channels.any { com.example.player.MoroccanPartnerResolver.needsDynamicResolution(it) }
       val hasDynamicNews = channels.any { com.example.player.NewsStreamResolver.needsDynamicResolution(it) }
       val hasFranceTnt = channels.any { com.example.player.FranceTntStreamResolver.needsDynamicResolution(it) }
-      if (!hasSnrt && !hasPartners && !hasDynamicNews && !hasFranceTnt) return@withContext channels
+      val hasSports = channels.any { com.example.player.SportsStreamResolver.needsDynamicResolution(it) }
+      if (!hasSnrt && !hasPartners && !hasDynamicNews && !hasFranceTnt && !hasSports) return@withContext channels
 
       val now = System.currentTimeMillis()
       val lastSync =
@@ -744,8 +745,17 @@ class PlaylistRepository(private val context: Context) {
           } else {
             emptyMap()
           }
+        val sportsUpdates =
+          if (hasSports) {
+            com.example.player.SportsStreamResolver.fetchLatestSportsUpdatesFromSources(
+              client = httpClient,
+              currentChannels = channels,
+            )
+          } else {
+            emptyMap()
+          }
 
-        val snrtAndPartnerUpdates = snrtUpdates + partnerUpdates + newsUpdates
+        val snrtAndPartnerUpdates = snrtUpdates + partnerUpdates + newsUpdates + sportsUpdates
         val updates = snrtAndPartnerUpdates + franceUpdates
         prefs.edit().putLong(AppConstants.KEY_SNRT_LAST_SYNC_MS, now).apply()
         if (updates.isEmpty()) return@withContext channels
@@ -757,11 +767,13 @@ class PlaylistRepository(private val context: Context) {
           val canonicalPartnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(ch)
           val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
           val canonicalFranceKey = com.example.player.FranceTntStreamResolver.canonicalKeyFor(ch)
+          val canonicalSportsKey = com.example.player.SportsStreamResolver.canonicalKeyFor(ch)
           val fresh =
             updates[ch.id]
               ?: canonicalPartnerKey?.let { updates[it] }
               ?: canonicalNewsKey?.let { updates[it] }
               ?: canonicalFranceKey?.let { updates[it] }
+              ?: canonicalSportsKey?.let { updates[it] }
           when {
             !manual.isNullOrBlank() -> ch.copy(streamUrl = manual)
             !fresh.isNullOrBlank() && fresh != ch.streamUrl -> ch.copy(streamUrl = fresh)
@@ -787,6 +799,7 @@ class PlaylistRepository(private val context: Context) {
           val manualOverride = overrides[ch.id]
           val canonicalPartnerKey = com.example.player.MoroccanPartnerResolver.canonicalKeyFor(ch)
           val canonicalNewsKey = com.example.player.NewsStreamResolver.canonicalKeyFor(ch)
+          val canonicalSportsKey = com.example.player.SportsStreamResolver.canonicalKeyFor(ch)
           val rawAutoDiscovered =
             if (com.example.player.FranceTntStreamResolver.canonicalKeyFor(ch) != null) {
               null
@@ -794,6 +807,7 @@ class PlaylistRepository(private val context: Context) {
               discovered[ch.id]
                 ?: canonicalPartnerKey?.let { discovered[it] }
                 ?: canonicalNewsKey?.let { discovered[it] }
+                ?: canonicalSportsKey?.let { discovered[it] }
             }
           val autoDiscovered =
             rawAutoDiscovered?.takeUnless { candidate ->
@@ -1438,11 +1452,14 @@ class PlaylistRepository(private val context: Context) {
 
   companion object {
     const val CATEGORY_NEWS = "News"
+    const val CATEGORY_SPORTS = "Sports"
     const val CATEGORY_SNRT_MAROC = "SNRT Maroc"
     const val CATEGORY_FRANCE_TNT = "France TNT"
 
     private val EPG_TVG_ALIASES: Map<String, List<String>> =
       mapOf(
+        "beINSportsNews.qa" to listOf("beINSportsNews.qa", "BeinSportsNews.qa", "beINSportsNewsHD.qa", "sp_beinsports_news"),
+        "InfosportPlus.fr" to listOf("InfosportPlus.fr", "Infosport.fr", "Infosport+.fr", "sp_infosport"),
         "AlAoula.ma" to listOf("AlAoula.ma", "AlAoulaHD.ma", "AlAoulaInter.ma", "AlAoulaEurope.ma", "snrt_al_aoula"),
         "AlAoulaLaayoune.ma" to listOf("AlAoulaLaayoune.ma", "LaayouneTV.ma", "Laayoune.ma", "snrt_laayoune"),
         "AlMaghribia.ma" to listOf("AlMaghribia.ma", "AlMaghribiya.ma", "snrt_al_maghribia"),
@@ -1970,6 +1987,38 @@ class PlaylistRepository(private val context: Context) {
         ),
       )
 
+    val BUILT_IN_SPORTS_CHANNELS: List<Channel> =
+      listOf(
+        Channel(
+          number = 46,
+          id = "sp_beinsports_news",
+          nameAr = "بين سبور الإخبارية",
+          nameEn = "beIN SPORTS News",
+          logoUrl = "https://commons.wikimedia.org/wiki/Special:FilePath/BeIN_Sports_News_logo.svg?width=320",
+          streamUrl = com.example.player.SportsStreamResolver.BEIN_NEWS_CANONICAL_PRIMARY,
+          backupStreamUrl = com.example.player.SportsStreamResolver.BEIN_NEWS_CANONICAL_BACKUP,
+          programTitle = "الأخبار الرياضية على مدار الساعة",
+          epgId = "beINSportsNews.qa",
+          category = CATEGORY_SPORTS,
+          country = "QA",
+          status = "online",
+        ),
+        Channel(
+          number = 47,
+          id = "sp_infosport",
+          nameAr = "إنفوسبور+ (Infosport+)",
+          nameEn = "Infosport+",
+          logoUrl = "https://fr.wikipedia.org/wiki/Special:FilePath/Infosport%2B_(2016).svg?width=320",
+          streamUrl = com.example.player.SportsStreamResolver.INFOSPORT_CANONICAL_PRIMARY,
+          backupStreamUrl = com.example.player.SportsStreamResolver.INFOSPORT_CANONICAL_BACKUP,
+          programTitle = "L'info sport en continu • Canal+",
+          epgId = "InfosportPlus.fr",
+          category = CATEGORY_SPORTS,
+          country = "FR",
+          status = "online",
+        ),
+      )
+
     private val BASE_NEWS_CHANNELS: List<Channel> =
       listOf(
         Channel(
@@ -2053,7 +2102,7 @@ class PlaylistRepository(private val context: Context) {
       )
 
     val INSTANT_FALLBACK_CHANNELS: List<Channel> =
-      (BASE_NEWS_CHANNELS + ALL_BUILT_IN_MOROCCAN_CHANNELS + BUILT_IN_FRANCE_TNT_CHANNELS)
+      (BASE_NEWS_CHANNELS + ALL_BUILT_IN_MOROCCAN_CHANNELS + BUILT_IN_FRANCE_TNT_CHANNELS + BUILT_IN_SPORTS_CHANNELS)
         .mapIndexed { index, ch ->
           ch.copy(number = index + 1)
         }
@@ -2064,6 +2113,11 @@ class PlaylistRepository(private val context: Context) {
         trimmed.equals(CATEGORY_NEWS, ignoreCase = true) ||
           trimmed.equals("الأخبار", ignoreCase = true) ||
           trimmed.equals("actualités", ignoreCase = true) -> CATEGORY_NEWS
+        trimmed.equals(CATEGORY_SPORTS, ignoreCase = true) ||
+          trimmed.equals("sport", ignoreCase = true) ||
+          trimmed.equals("sports", ignoreCase = true) ||
+          trimmed.equals("الرياضية", ignoreCase = true) ||
+          trimmed.equals("الرياضة", ignoreCase = true) -> CATEGORY_SPORTS
         trimmed.equals(CATEGORY_SNRT_MAROC, ignoreCase = true) ||
           trimmed.equals("snrt", ignoreCase = true) ||
           trimmed.equals("maroc", ignoreCase = true) ||
@@ -2378,8 +2432,16 @@ class PlaylistRepository(private val context: Context) {
           normUrl !in existingUrls && normId !in existingIds && normEpg !in existingIds
         }
 
+      val missingSports =
+        BUILT_IN_SPORTS_CHANNELS.filter { ch ->
+          val normUrl = normalizeStreamUrl(ch.streamUrl)
+          val normId = ch.id.trim().lowercase(Locale.US)
+          val normEpg = ch.epgId.trim().lowercase(Locale.US)
+          normUrl !in existingUrls && normId !in existingIds && normEpg !in existingIds
+        }
+
       val merged =
-        (upgradedWithAlJazeeraNow + missingMoroccan + missingFranceTnt).mapIndexed { idx, channel ->
+        (upgradedWithAlJazeeraNow + missingMoroccan + missingFranceTnt + missingSports).mapIndexed { idx, channel ->
           channel.copy(number = idx + 1)
         }
       return data.copy(channels = merged)
@@ -2428,6 +2490,21 @@ class PlaylistRepository(private val context: Context) {
     }
 
     fun snrtHourlyTitles(channel: Channel, language: AppLanguage): List<String>? {
+      when (channel.id) {
+        "sp_beinsports_news" ->
+          return when (language) {
+            AppLanguage.ARABIC -> listOf("موجز الأخبار الرياضية", "حصاد اليوم الرياضي", "استوديو البطولات الكبرى", "أخبار الدوريات الأوروبية", "مباشر بين سبور الإخبارية")
+            AppLanguage.FRENCH -> listOf("Journal sportif beIN", "Le Grand Récap", "Football Européen", "Édition spéciale", "beIN SPORTS News Live")
+            AppLanguage.ENGLISH -> listOf("beIN Sports News Desk", "World Football Roundup", "European Leagues Focus", "Breaking Sports Headlines", "beIN SPORTS News Live")
+          }
+        "sp_infosport" ->
+          return when (language) {
+            AppLanguage.ARABIC -> listOf("أخبار الرياضة الآن", "حصاد الدوريات الأوروبية", "تحليل المباريات الكبرى", "موجز إنفوسبور+", "بث مباشر إنفوسبور+")
+            AppLanguage.FRENCH -> listOf("Le Journal des Sports", "L'Édition du Soir", "Ligue 1 & Champions", "Omnisports en continu", "Infosport+ Direct")
+            AppLanguage.ENGLISH -> listOf("Infosport+ Headlines", "French & European Sport", "Matchday Focus", "Evening Sports Desk", "Infosport+ Live")
+          }
+      }
+
       val isFranceTnt =
         channel.id.startsWith("fr_") ||
           channel.category.equals(CATEGORY_FRANCE_TNT, ignoreCase = true)

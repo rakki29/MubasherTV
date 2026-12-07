@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.unit.LayoutDirection
 import com.example.config.AppConstants
+import com.example.data.CatchUpRepository
 import com.example.data.LogoCacheManager
 import com.example.data.MoroccanEpgProvider
 import com.example.data.PlaylistRepository
@@ -9,6 +10,7 @@ import com.example.data.RecordingRepository
 import com.example.dvr.DvrAlarmScheduler
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStringsProvider
+import com.example.model.CatchUpShow
 import com.example.model.Channel
 import com.example.model.ChannelEpg
 import com.example.model.DailyRecordingRule
@@ -37,6 +39,7 @@ import com.example.player.PlaybackProgressState
 import com.example.player.PlaybackStatus
 import com.example.player.SnrtStreamResolver
 import com.example.player.SnrtTokenStore
+import com.example.player.SportsStreamResolver
 import com.example.ui.CategoryKeys
 import com.example.ui.MubasherUiState
 import com.example.ui.MubasherViewModel
@@ -217,8 +220,8 @@ class ExampleUnitTest {
           channels = listOf(newsCh, staleSnrt, stale2m, slowMedi1),
         )
       )
-    assertEquals(36, mergedOnce.channels.size)
-    assertEquals((1..36).toList(), mergedOnce.channels.map { it.number })
+    assertEquals(38, mergedOnce.channels.size)
+    assertEquals((1..38).toList(), mergedOnce.channels.map { it.number })
     val upgradedAoula = mergedOnce.channels.first { it.id == "snrt_al_aoula" }
     assertTrue(upgradedAoula.streamUrl.contains("easybroadcast.io"))
     assertFalse(upgradedAoula.logoUrl.contains("assets/img/channels"))
@@ -232,7 +235,7 @@ class ExampleUnitTest {
     assertEquals(MoroccanPartnerResolver.CANONICAL_MEDI1TV_PRIMARY, upgradedMedi1.streamUrl)
 
     val mergedTwice = PlaylistRepository.ensureBuiltInSnrtChannels(mergedOnce)
-    assertEquals(36, mergedTwice.channels.size)
+    assertEquals(38, mergedTwice.channels.size)
   }
 
   @Test
@@ -2264,5 +2267,146 @@ class ExampleUnitTest {
     val nowNewsIdx = newsChannels.indexOfFirst { PlaylistRepository.isAlJazeeraNowChannel(it) }
     assertEquals(1, ajNewsIdx)
     assertEquals(2, nowNewsIdx)
+  }
+
+  @Test
+  fun sportsBouquetOrdersBeinNewsFirstFollowedByArryadiaLequipeAndInfosportWithoutRemovingOriginals() {
+    val all = PlaylistRepository.INSTANT_FALLBACK_CHANNELS
+    val state =
+      MubasherUiState(
+        channels = all,
+        selectedCategory = CategoryKeys.SPORTS,
+      )
+
+    assertTrue(CategoryKeys.SPORTS in state.availableCategories)
+    val sportsIds = state.sidebarChannels.map { it.id }
+    assertEquals(
+      listOf("sp_beinsports_news", "snrt_arryadia", "fr_lequipe", "sp_infosport"),
+      sportsIds,
+    )
+
+    // Arryadia remains inside SNRT Maroc and L'Équipe remains inside France TNT
+    val snrtState = state.copy(selectedCategory = CategoryKeys.SNRT_MAROC)
+    assertTrue(snrtState.sidebarChannels.any { it.id == "snrt_arryadia" })
+
+    val franceState = state.copy(selectedCategory = CategoryKeys.FRANCE_TNT)
+    assertTrue(franceState.sidebarChannels.any { it.id == "fr_lequipe" })
+  }
+
+  @Test
+  fun sportsStreamResolverIdentifiesChannelsAndParsesM3uCandidates() {
+    val bein = PlaylistRepository.BUILT_IN_SPORTS_CHANNELS.first { it.id == "sp_beinsports_news" }
+    val infosport = PlaylistRepository.BUILT_IN_SPORTS_CHANNELS.first { it.id == "sp_infosport" }
+    val arryadia = PlaylistRepository.BUILT_IN_SNRT_CHANNELS.first { it.id == "snrt_arryadia" }
+
+    assertEquals(SportsStreamResolver.KEY_BEIN_SPORTS_NEWS, SportsStreamResolver.canonicalKeyFor(bein))
+    assertEquals(SportsStreamResolver.KEY_INFOSPORT_PLUS, SportsStreamResolver.canonicalKeyFor(infosport))
+    assertNull(SportsStreamResolver.canonicalKeyFor(arryadia))
+
+    val sampleM3u =
+      """
+      #EXTM3U
+      #EXTINF:-1 tvg-id="beINSportsNews.qa" tvg-name="beIN SPORTS News",بين سبور الإخبارية
+      https://cdn.example.com/bein/playlist.m3u8
+      #EXTINF:-1 tvg-id="InfosportPlus.fr",Infosport+ HD
+      https://cdn.example.com/infosport/index.m3u8
+      """.trimIndent()
+    val parsed = SportsStreamResolver.parseM3uEntriesForSports(sampleM3u)
+    assertEquals(listOf("https://cdn.example.com/bein/playlist.m3u8"), parsed[SportsStreamResolver.KEY_BEIN_SPORTS_NEWS])
+    assertEquals(listOf("https://cdn.example.com/infosport/index.m3u8"), parsed[SportsStreamResolver.KEY_INFOSPORT_PLUS])
+  }
+
+  @Test
+  fun catchUpRepositoryParsesAlJazeeraAnd2mShowsEpisodesAndRssDates() {
+    assertEquals("2026-12-06 • 20:45", CatchUpRepository.formatPublishedDateLabel("2026-12-06T20:45:00Z"))
+    assertTrue(
+      CatchUpRepository.formatPublishedDateLabel("Sun, 06 Dec 2026 20:00:00 +0000").contains("2026-12-06")
+    )
+
+    val ajHtml =
+      """
+      <nav>
+        <a href="/programs/opposite-direction/">الاتجاه المعاكس</a>
+        <a href="https://www.aljazeera.net/programs/withoutbounds/">بلا حدود</a>
+      </nav>
+      <script id="__NEXT_DATA__" type="application/json">
+        {"props":{"items":[{"title":"أزمة الطاقة العالمية وتداعياتها","link":"/programs/opposite-direction/2026/12/6/energy-crisis","date":"2026-12-06T18:30:00Z"}]}}
+      </script>
+      """.trimIndent()
+    val ajShows = CatchUpRepository.parseAlJazeeraShowsFromHtml(ajHtml)
+    assertEquals(2, ajShows.size)
+    assertEquals("الاتجاه المعاكس", ajShows[0].titleAr)
+
+    val ajNextEpisodes = CatchUpRepository.parseAlJazeeraNextDataJson(ajHtml, ajShows[0])
+    assertEquals(1, ajNextEpisodes.size)
+    assertEquals("أزمة الطاقة العالمية وتداعياتها", ajNextEpisodes[0].title)
+    assertEquals("2026-12-06 • 18:30", ajNextEpisodes[0].dateLabel)
+    assertEquals(
+      "https://www.aljazeera.net/programs/opposite-direction/2026/12/6/energy-crisis",
+      ajNextEpisodes[0].episodeUrl,
+    )
+
+    val twoMHtml =
+      """
+      <div class="shows">
+        <a href="/ar/replay/rachid-show">رشيد شو</a>
+        <a href="/fr/emissions/grand-angle">Grand Angle</a>
+      </div>
+      <article>
+        <a href="/ar/replay/rachid-show/ep-210">رشيد شو - الحلقة 210</a>
+        <time datetime="2026-12-05T21:30:00Z"></time>
+        <img src="/assets/ep210.jpg" />
+        <p>حوار فني وثقافي مميز على دوزيم.</p>
+      </article>
+      """.trimIndent()
+    val twoMShows = CatchUpRepository.parse2mShowsFromHtml(twoMHtml)
+    assertEquals(2, twoMShows.size)
+    val dummyShow =
+      CatchUpShow(
+        id = "2m_rachid_show",
+        channelId = CatchUpRepository.CHANNEL_2M,
+        titleAr = "رشيد شو",
+        titleEn = "Rachid Show",
+        titleFr = "Rachid Show",
+        showUrl = "https://www.2m.ma/ar/replay/rachid-show",
+      )
+    val cards =
+      CatchUpRepository.parseHtmlEpisodeCards(
+        html = twoMHtml,
+        baseUrl = "https://www.2m.ma",
+        show = dummyShow,
+        linkPathFilters = listOf("/replay/"),
+      )
+    assertEquals(1, cards.size)
+    assertEquals("رشيد شو - الحلقة 210", cards[0].title)
+    assertEquals("2026-12-05 • 21:30", cards[0].dateLabel)
+    assertEquals("https://www.2m.ma/assets/ep210.jpg", cards[0].thumbnailUrl)
+
+    val rssXml =
+      """
+      <rss><channel>
+        <item>
+          <title>نشرة الأخبار المسائية كاملة</title>
+          <link>https://www.aljazeera.net/videos/2026/12/6/evening-bulletin</link>
+          <pubDate>Sun, 06 Dec 2026 20:00:00 +0000</pubDate>
+          <description>ملخص شامل لأبرز الأحداث العربية والدولية.</description>
+        </item>
+      </channel></rss>
+      """.trimIndent()
+    val rssShow =
+      CatchUpShow(
+        id = "aj_news_bulletins",
+        channelId = CatchUpRepository.CHANNEL_ALJAZEERA,
+        titleAr = "نشرات الأخبار",
+        titleEn = "News Bulletins",
+        titleFr = "Journaux",
+        showUrl = "https://www.aljazeera.net/videos/",
+        isNewsBulletin = true,
+        keywords = listOf("نشرة"),
+      )
+    val rssEpisodes = CatchUpRepository.parseRssOrAtomEpisodes(rssXml, rssShow, filterByKeywords = true)
+    assertEquals(1, rssEpisodes.size)
+    assertEquals("نشرة الأخبار المسائية كاملة", rssEpisodes[0].title)
+    assertEquals("2026-12-06 • 20:00 GMT", rssEpisodes[0].dateLabel)
   }
 }

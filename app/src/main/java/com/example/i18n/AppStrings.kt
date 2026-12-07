@@ -57,11 +57,14 @@ interface AppStrings {
   val defaultPlaylistName: String
   val customPlaylistsHeader: String
   val categoriesHeader: String
+  val categoriesMenuLabel: String
   val allChannelsCategory: String
   val favoritesCategory: String
   val newsCategory: String
+  val sportsCategory: String
   val snrtMarocCategory: String
   val franceTntCategory: String
+  val catchUpCategory: String
   val drawerHint: String
   val epgTitle: String
   val epgSubtitle: String
@@ -291,6 +294,24 @@ interface AppStrings {
   val startupUpdateNowButton: String
   val startupUpdateIgnoreButton: String
   val startupUpdateHideButton: String
+  val catchUpTitle: String
+  val catchUpSubtitle: String
+  val catchUpChannelsHeader: String
+  val catchUpShowsHeader: String
+  val catchUpEpisodesHeader: String
+  val catchUpLoadingShows: String
+  val catchUpLoadingEpisodes: String
+  val catchUpResolvingVideo: String
+  val catchUpEmptyShows: String
+  val catchUpEmptyEpisodes: String
+  val catchUpWatchEpisode: String
+  val catchUpOpenWebFallback: String
+  val catchUpWebFallbackToast: String
+  val catchUpBackToChannels: String
+  val catchUpBackToShows: String
+  val catchUpBackToEpisodes: String
+  val catchUpRefresh: String
+  val catchUpPlaybackBadge: String
 }
 
 object AppStringsProvider {
@@ -344,11 +365,14 @@ private object EnglishStrings : AppStrings {
   override val defaultPlaylistName = "Default NewsLive (Built-in)"
   override val customPlaylistsHeader = "Saved Playlists"
   override val categoriesHeader = "Categories"
+  override val categoriesMenuLabel = "Categories"
   override val allChannelsCategory = "All Channels"
   override val favoritesCategory = "Favorites"
   override val newsCategory = "News"
+  override val sportsCategory = "Sports"
   override val snrtMarocCategory = "Moroccan TV"
   override val franceTntCategory = "France TNT"
+  override val catchUpCategory = "Catch-Up"
   override val drawerHint = "Press ▶ to return to channels"
   override val epgTitle = "TV Guide (EPG)"
   override val epgSubtitle = "Live schedule & upcoming news programs"
@@ -605,14 +629,32 @@ private object EnglishStrings : AppStrings {
   override val startupUpdateTitle: (String) -> String = { ver -> "New Update Available • v$ver" }
   override val startupUpdateWhatsNewLabel = "What's new in this release"
   override val startupUpdateDefaultHighlights =
-    "• Richer 2M & SNRT program guide with Morocco GMT sync\n" +
-      "• Faster channel zapping & refined Timeshift controls\n" +
-      "• Improved Android TV D-Pad navigation & stability"
+    "• Reorganized drawer with All Channels, collapsible Categories, Catch-Up & Recordings\n" +
+      "• New Sports bouquet led by beIN SPORTS News, Arryadia, L'Équipe & Infosport+\n" +
+      "• New Catch-Up hub for Al Jazeera & 2M Maroc flagship shows and news bulletins"
   override val startupUpdateIgnoreHint =
     "If you choose Ignore, this update remains available anytime in Settings → Diagnostics."
   override val startupUpdateNowButton = "Update App"
   override val startupUpdateIgnoreButton = "Ignore"
   override val startupUpdateHideButton = "Continue in Background"
+  override val catchUpTitle = "Catch-Up TV & Replay"
+  override val catchUpSubtitle = "Watch flagship programs & news bulletins from official archives"
+  override val catchUpChannelsHeader = "Channels"
+  override val catchUpShowsHeader = "Programs & Bulletins"
+  override val catchUpEpisodesHeader = "Latest Episodes"
+  override val catchUpLoadingShows = "Loading channel programs…"
+  override val catchUpLoadingEpisodes = "Loading latest episodes…"
+  override val catchUpResolvingVideo = "Resolving replay stream…"
+  override val catchUpEmptyShows = "No programs available right now. Try refreshing."
+  override val catchUpEmptyEpisodes = "No recent episodes found for this program."
+  override val catchUpWatchEpisode = "Watch Episode"
+  override val catchUpOpenWebFallback = "Opening episode in external viewer"
+  override val catchUpWebFallbackToast = "Direct stream unavailable — opened episode link cleanly"
+  override val catchUpBackToChannels = "Channels"
+  override val catchUpBackToShows = "Programs"
+  override val catchUpBackToEpisodes = "Back to Episodes"
+  override val catchUpRefresh = "Refresh"
+  override val catchUpPlaybackBadge = "CATCH-UP"
 }
 
 private object ArabicStrings : AppStrings {
@@ -654,11 +696,14 @@ private object ArabicStrings : AppStrings {
   override val defaultPlaylistName = "قائمة الأخبار الافتراضية"
   override val customPlaylistsHeader = "القوائم المحفوظة"
   override val categoriesHeader = "التصنيفات"
-  override val allChannelsCategory = "جميع القنوات"
+  override val categoriesMenuLabel = "كاتغوري"
+  override val allChannelsCategory = "كل القنوات"
   override val favoritesCategory = "المفضلة"
   override val newsCategory = "الأخبار"
+  override val sportsCategory = "الرياضية"
   override val snrtMarocCategory = "القنوات المغربية"
   override val franceTntCategory = "TNT الفرنسية"
+  override val catchUpCategory = "كاتش أب"
   override val drawerHint = "اضغط ▶ للعودة إلى القنوات"
   override val epgTitle = "دليل البرامج (EPG)"
   override val epgSubtitle = "جدول البث المباشر والبرامج القادمة"
@@ -915,14 +960,32 @@ private object ArabicStrings : AppStrings {
   override val startupUpdateTitle: (String) -> String = { ver -> "تحديث جديد متوفر • v$ver" }
   override val startupUpdateWhatsNewLabel = "أبرز مميزات التحديث الجديد"
   override val startupUpdateDefaultHighlights =
-    "• تحسين دليل البرامج للقنوات المغربية (2M و SNRT) مع أسماء وتفاصيل البرامج بتوقيت المغرب\n" +
-      "• تحسين عرض التايم شيفت والتنقل السريع بالزر الأيمن والأيسر\n" +
-      "• إصلاحات شاملة لاستجابة الريموت وسرعة فتح القنوات"
+    "• إعادة تنظيم القائمة: كل القنوات، كاتغوري منسدلة، كاتش أب، ثم التسجيلات\n" +
+      "• باقة رياضية جديدة تتصدرها بين سبور الإخبارية، الرياضية المغربية، ليكيب، وإنفوسبور+\n" +
+      "• إطلاق قسم كاتش أب لمتابعة أشهر برامج ونشرات الجزيرة الإخبارية و 2M"
   override val startupUpdateIgnoreHint =
     "في حالة تجاهل التحديث، سيبقى متاحاً للتثبيت في أي وقت داخل: الإعدادات ← التشخيص."
   override val startupUpdateNowButton = "تحديث التطبيق"
   override val startupUpdateIgnoreButton = "تجاهل"
   override val startupUpdateHideButton = "إخفاء وإكمال التحميل"
+  override val catchUpTitle = "كاتش أب — إعادة المشاهدة"
+  override val catchUpSubtitle = "أشهر برامج ونشرات الأخبار المجمعة من المواقع الرسمية للقنوات"
+  override val catchUpChannelsHeader = "القنوات"
+  override val catchUpShowsHeader = "البرامج والنشرات"
+  override val catchUpEpisodesHeader = "الحلقات المتوفرة"
+  override val catchUpLoadingShows = "جاري تحميل برامج القناة…"
+  override val catchUpLoadingEpisodes = "جاري جلب أحدث الحلقات والتواريخ…"
+  override val catchUpResolvingVideo = "جاري تجهيز رابط الحلقة للمشاهدة…"
+  override val catchUpEmptyShows = "لا توجد برامج معروضة حالياً. اضغط تحديث لإعادة المحاولة."
+  override val catchUpEmptyEpisodes = "لم يتم العثور على حلقات حديثة لهذا البرنامج."
+  override val catchUpWatchEpisode = "مشاهدة الحلقة"
+  override val catchUpOpenWebFallback = "فتح الحلقة في المتصفح"
+  override val catchUpWebFallbackToast = "البث المباشر غير متاح — تم فتح رابط الحلقة من المصدر الرسمي"
+  override val catchUpBackToChannels = "القنوات"
+  override val catchUpBackToShows = "البرامج"
+  override val catchUpBackToEpisodes = "العودة للحلقات"
+  override val catchUpRefresh = "تحديث"
+  override val catchUpPlaybackBadge = "كاتش أب"
 }
 
 private object FrenchStrings : AppStrings {
@@ -964,11 +1027,14 @@ private object FrenchStrings : AppStrings {
   override val defaultPlaylistName = "NewsLive par défaut"
   override val customPlaylistsHeader = "Listes enregistrées"
   override val categoriesHeader = "Catégories"
+  override val categoriesMenuLabel = "Catégories"
   override val allChannelsCategory = "Toutes les chaînes"
   override val favoritesCategory = "Favoris"
   override val newsCategory = "Actualités"
+  override val sportsCategory = "Sport"
   override val snrtMarocCategory = "Chaînes Maroc"
   override val franceTntCategory = "TNT France"
+  override val catchUpCategory = "Catch-Up"
   override val drawerHint = "Appuyez sur ▶ pour revenir aux chaînes"
   override val epgTitle = "Guide TV (EPG)"
   override val epgSubtitle = "Programmes en cours et à venir"
@@ -1225,12 +1291,30 @@ private object FrenchStrings : AppStrings {
   override val startupUpdateTitle: (String) -> String = { ver -> "Nouvelle mise à jour • v$ver" }
   override val startupUpdateWhatsNewLabel = "Nouveautés de cette version"
   override val startupUpdateDefaultHighlights =
-    "• Guide TV enrichi pour 2M et SNRT avec titres et résumés à l'heure GMT\n" +
-      "• Navigation Timeshift simplifiée à la télécommande (Droite / Gauche)\n" +
-      "• Corrections de focus TV et amélioration de la stabilité"
+    "• Nouveau menu : Toutes les chaînes, Catégories dépliables, Catch-Up & Enregistrements\n" +
+      "• Nouveau bouquet Sport avec beIN SPORTS News, Arryadia, L'Équipe et Infosport+\n" +
+      "• Nouvel espace Catch-Up pour les émissions et JT d'Al Jazeera et 2M Maroc"
   override val startupUpdateIgnoreHint =
     "Si vous ignorez, cette mise à jour reste disponible à tout moment dans Paramètres → Diagnostic."
   override val startupUpdateNowButton = "Mettre à jour"
   override val startupUpdateIgnoreButton = "Ignorer"
   override val startupUpdateHideButton = "Masquer"
+  override val catchUpTitle = "Catch-Up TV & Replay"
+  override val catchUpSubtitle = "Émissions phares et journaux d'information depuis les sites officiels"
+  override val catchUpChannelsHeader = "Chaînes"
+  override val catchUpShowsHeader = "Émissions & Journaux"
+  override val catchUpEpisodesHeader = "Derniers épisodes"
+  override val catchUpLoadingShows = "Chargement des émissions…"
+  override val catchUpLoadingEpisodes = "Chargement des épisodes…"
+  override val catchUpResolvingVideo = "Préparation du flux vidéo…"
+  override val catchUpEmptyShows = "Aucune émission disponible pour le moment."
+  override val catchUpEmptyEpisodes = "Aucun épisode récent trouvé."
+  override val catchUpWatchEpisode = "Regarder"
+  override val catchUpOpenWebFallback = "Ouvrir sur le site officiel"
+  override val catchUpWebFallbackToast = "Flux direct indisponible — ouverture du lien officiel"
+  override val catchUpBackToChannels = "Chaînes"
+  override val catchUpBackToShows = "Émissions"
+  override val catchUpBackToEpisodes = "Retour aux épisodes"
+  override val catchUpRefresh = "Actualiser"
+  override val catchUpPlaybackBadge = "REPLAY"
 }

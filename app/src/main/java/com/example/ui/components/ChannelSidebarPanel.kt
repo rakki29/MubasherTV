@@ -133,6 +133,7 @@ fun ChannelSidebarPanel(
   onCloseSidebar: () -> Unit,
   onSelectPlaylist: (String) -> Unit,
   onSelectCategory: (String) -> Unit,
+  onOpenCatchUp: () -> Unit = {},
   onOpenSettings: () -> Unit,
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
@@ -165,6 +166,7 @@ fun ChannelSidebarPanel(
               onSelectPlaylist = onSelectPlaylist,
               onSelectCategory = onSelectCategory,
               onStepBackToChannels = onStepBackToChannels,
+              onOpenCatchUp = onOpenCatchUp,
               onOpenSettings = onOpenSettings,
               onUserInteraction = onUserInteraction,
               modifier = Modifier.widthIn(min = compactPanelWidth, max = compactPanelWidth),
@@ -185,6 +187,7 @@ fun ChannelSidebarPanel(
               onSecondDpadLeft = onSecondDpadLeft,
               onCloseSidebar = onCloseSidebar,
               onSelectCategory = onSelectCategory,
+              onOpenCatchUp = onOpenCatchUp,
               onOpenSettings = onOpenSettings,
               onUserInteraction = onUserInteraction,
               modifier = Modifier.widthIn(min = compactPanelWidth, max = compactPanelWidth),
@@ -215,6 +218,7 @@ fun ChannelSidebarPanel(
                 onSelectPlaylist = onSelectPlaylist,
                 onSelectCategory = onSelectCategory,
                 onStepBackToChannels = onStepBackToChannels,
+                onOpenCatchUp = onOpenCatchUp,
                 onOpenSettings = onOpenSettings,
                 onUserInteraction = onUserInteraction,
               )
@@ -238,6 +242,7 @@ fun ChannelSidebarPanel(
               onSecondDpadLeft = onSecondDpadLeft,
               onCloseSidebar = onCloseSidebar,
               onSelectCategory = onSelectCategory,
+              onOpenCatchUp = onOpenCatchUp,
               onOpenSettings = onOpenSettings,
               onUserInteraction = onUserInteraction,
               modifier = Modifier.widthIn(min = 280.dp, max = 340.dp),
@@ -265,6 +270,7 @@ private fun ChannelListColumn(
   onSecondDpadLeft: () -> Unit,
   onCloseSidebar: () -> Unit,
   onSelectCategory: (String) -> Unit,
+  onOpenCatchUp: () -> Unit,
   onOpenSettings: () -> Unit,
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
@@ -381,11 +387,41 @@ private fun ChannelListColumn(
         }
       }
 
-      // Quick one-tap category chips on mobile touch screens
+      // Quick one-tap category + Catch-Up chips on mobile touch screens
       Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
+        Surface(
+          onClick = {
+            onUserInteraction()
+            onOpenCatchUp()
+          },
+          shape = RoundedCornerShape(50),
+          color = BroadcastAmber.copy(alpha = 0.22f),
+          border = BorderStroke(1.dp, BroadcastAmber.copy(alpha = 0.75f)),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("mobile_chip_catchup"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              painter = painterResource(R.drawable.ic_catchup),
+              contentDescription = null,
+              tint = BroadcastAmber,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = strings.catchUpCategory,
+              style = MaterialTheme.typography.labelSmall,
+              color = BroadcastAmber,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+            )
+          }
+        }
         state.availableCategories.forEach { category ->
           val isSelected = category == state.selectedCategory
           Surface(
@@ -1327,6 +1363,7 @@ private fun categoryLabel(category: String, strings: com.example.i18n.AppStrings
     CategoryKeys.FAVORITES -> strings.favoritesCategory
     CategoryKeys.RECORDINGS -> strings.recordingsCategory
     CategoryKeys.NEWS -> strings.newsCategory
+    CategoryKeys.SPORTS -> strings.sportsCategory
     CategoryKeys.SNRT_MAROC -> strings.snrtMarocCategory
     CategoryKeys.FRANCE_TNT -> strings.franceTntCategory
     else -> category
@@ -1509,11 +1546,22 @@ private fun PlaylistCategoryDrawer(
   onSelectPlaylist: (String) -> Unit,
   onSelectCategory: (String) -> Unit,
   onStepBackToChannels: () -> Unit,
+  onOpenCatchUp: () -> Unit,
   onOpenSettings: () -> Unit,
   onUserInteraction: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val strings = LocalAppStrings.current
+  var isCategoriesExpanded by remember { mutableStateOf(false) }
+
+  val bouquetCategories =
+    remember(categories) {
+      categories.filter { it != CategoryKeys.ALL && it != CategoryKeys.RECORDINGS }
+    }
+  val hasAllChannels = CategoryKeys.ALL in categories
+  val hasRecordings = CategoryKeys.RECORDINGS in categories
+  val isBouquetSelected =
+    bouquetCategories.any { it.equals(selectedCategory, ignoreCase = true) }
 
   @OptIn(ExperimentalFoundationApi::class)
   CompositionLocalProvider(LocalBringIntoViewSpec provides EdgeOnlyBringIntoViewSpec) {
@@ -1581,10 +1629,14 @@ private fun PlaylistCategoryDrawer(
         channelListFocusRequester = channelListFocusRequester,
         onStepRight = onStepBackToChannels,
         onClick = {
+          isCategoriesExpanded = false
           onUserInteraction()
           onSelectPlaylist(source.id)
         },
-        onFocused = onUserInteraction,
+        onFocused = {
+          isCategoriesExpanded = false
+          onUserInteraction()
+        },
         testTag = "drawer_playlist_${source.id}",
       )
     }
@@ -1602,33 +1654,123 @@ private fun PlaylistCategoryDrawer(
       modifier = Modifier.padding(horizontal = 6.dp),
     )
 
-    categories.forEach { category ->
-      val isSelected = category == selectedCategory
-      val label = categoryLabel(category, strings)
+    // 1. All Channels row
+    if (hasAllChannels) {
       DrawerItemRow(
-        label = label,
-        isSelected = isSelected,
-        iconPainter =
-          when (category) {
-            CategoryKeys.FAVORITES -> rememberVectorPainter(Icons.Rounded.Star)
-            CategoryKeys.RECORDINGS -> painterResource(R.drawable.ic_schedule)
-            else -> null
-          },
-        iconTint =
-          when (category) {
-            CategoryKeys.FAVORITES -> BroadcastAmber
-            CategoryKeys.RECORDINGS -> BroadcastLiveDot
-            else -> Color.White
-          },
+        label = strings.allChannelsCategory,
+        isSelected = selectedCategory == CategoryKeys.ALL,
+        iconPainter = painterResource(R.drawable.ic_playlist_play),
+        iconTint = Color.White,
         focusRequester = null,
         channelListFocusRequester = channelListFocusRequester,
         onStepRight = onStepBackToChannels,
         onClick = {
+          isCategoriesExpanded = false
           onUserInteraction()
-          onSelectCategory(category)
+          onSelectCategory(CategoryKeys.ALL)
         },
-        onFocused = onUserInteraction,
-        testTag = "drawer_category_$category",
+        onFocused = {
+          isCategoriesExpanded = false
+          onUserInteraction()
+        },
+        testTag = "drawer_category_${CategoryKeys.ALL}",
+      )
+    }
+
+    // 2. Expandable Categories accordion row (with trailing down/up arrow)
+    DrawerAccordionRow(
+      label = strings.categoriesMenuLabel,
+      isExpanded = isCategoriesExpanded,
+      hasActiveChild = isBouquetSelected,
+      channelListFocusRequester = channelListFocusRequester,
+      onStepRight = onStepBackToChannels,
+      onClick = {
+        onUserInteraction()
+        isCategoriesExpanded = !isCategoriesExpanded
+      },
+      onFocused = onUserInteraction,
+      testTag = "drawer_categories_toggle",
+    )
+
+    AnimatedVisibility(visible = isCategoriesExpanded) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        bouquetCategories.forEach { category ->
+          val isSelected = category.equals(selectedCategory, ignoreCase = true)
+          val label = categoryLabel(category, strings)
+          DrawerItemRow(
+            label = label,
+            isSelected = isSelected,
+            iconPainter =
+              when {
+                category == CategoryKeys.FAVORITES -> rememberVectorPainter(Icons.Rounded.Star)
+                category.equals(CategoryKeys.SPORTS, ignoreCase = true) ->
+                  painterResource(R.drawable.ic_sports)
+                else -> painterResource(R.drawable.ic_playlist_play)
+              },
+            iconTint =
+              when {
+                category == CategoryKeys.FAVORITES -> BroadcastAmber
+                category.equals(CategoryKeys.SPORTS, ignoreCase = true) -> BroadcastAmber
+                else -> Color.White
+              },
+            focusRequester = null,
+            channelListFocusRequester = channelListFocusRequester,
+            onStepRight = onStepBackToChannels,
+            onClick = {
+              onUserInteraction()
+              onSelectCategory(category)
+            },
+            onFocused = onUserInteraction,
+            testTag = "drawer_category_$category",
+          )
+        }
+      }
+    }
+
+    // 3. Catch-Up Hub directly under Categories
+    DrawerItemRow(
+      label = strings.catchUpCategory,
+      isSelected = false,
+      iconPainter = painterResource(R.drawable.ic_catchup),
+      iconTint = BroadcastAmber,
+      focusRequester = null,
+      channelListFocusRequester = channelListFocusRequester,
+      onStepRight = onStepBackToChannels,
+      onClick = {
+        isCategoriesExpanded = false
+        onUserInteraction()
+        onOpenCatchUp()
+      },
+      onFocused = {
+        isCategoriesExpanded = false
+        onUserInteraction()
+      },
+      testTag = "drawer_catchup_button",
+    )
+
+    // 4. Recordings directly under Catch-Up and before Settings
+    if (hasRecordings) {
+      DrawerItemRow(
+        label = strings.recordingsCategory,
+        isSelected = selectedCategory == CategoryKeys.RECORDINGS,
+        iconPainter = painterResource(R.drawable.ic_schedule),
+        iconTint = BroadcastLiveDot,
+        focusRequester = null,
+        channelListFocusRequester = channelListFocusRequester,
+        onStepRight = onStepBackToChannels,
+        onClick = {
+          isCategoriesExpanded = false
+          onUserInteraction()
+          onSelectCategory(CategoryKeys.RECORDINGS)
+        },
+        onFocused = {
+          isCategoriesExpanded = false
+          onUserInteraction()
+        },
+        testTag = "drawer_category_${CategoryKeys.RECORDINGS}",
       )
     }
 
@@ -1637,7 +1779,7 @@ private fun PlaylistCategoryDrawer(
       modifier = Modifier.padding(vertical = 6.dp),
     )
 
-    // Settings item directly below Categories for quick remote and touch access
+    // 5. Settings right below Recordings
     DrawerItemRow(
       label = strings.actionSettings,
       isSelected = false,
@@ -1647,10 +1789,14 @@ private fun PlaylistCategoryDrawer(
       channelListFocusRequester = channelListFocusRequester,
       onStepRight = onStepBackToChannels,
       onClick = {
+        isCategoriesExpanded = false
         onUserInteraction()
         onOpenSettings()
       },
-      onFocused = onUserInteraction,
+      onFocused = {
+        isCategoriesExpanded = false
+        onUserInteraction()
+      },
       testTag = "drawer_settings_button",
     )
 
@@ -1662,6 +1808,89 @@ private fun PlaylistCategoryDrawer(
         modifier = Modifier.padding(top = 6.dp, start = 6.dp, end = 6.dp),
       )
     }
+    }
+  }
+}
+
+@Composable
+private fun DrawerAccordionRow(
+  label: String,
+  isExpanded: Boolean,
+  hasActiveChild: Boolean,
+  channelListFocusRequester: FocusRequester,
+  onStepRight: () -> Unit,
+  onClick: () -> Unit,
+  onFocused: () -> Unit,
+  testTag: String,
+) {
+  val itemContext = LocalContext.current
+  var isFocused by remember { mutableStateOf(false) }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(10.dp),
+    color =
+      when {
+        isFocused -> BroadcastCardFocused
+        isExpanded || hasActiveChild -> Color.White.copy(alpha = 0.14f)
+        else -> BroadcastSurfaceElevated
+      },
+    border =
+      BorderStroke(
+        width = if (isFocused || isExpanded || hasActiveChild) 1.5.dp else 1.dp,
+        color =
+          if (isFocused) Color.White
+          else if (hasActiveChild) Color.White.copy(alpha = 0.65f)
+          else BroadcastBorder,
+      ),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .focusProperties { right = channelListFocusRequester }
+        .onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+            onStepRight()
+            true
+          } else {
+            false
+          }
+        }
+        .onFocusChanged {
+          isFocused = it.isFocused
+          if (it.isFocused) {
+            UiSoundEffects.playFocusTick(itemContext)
+            onFocused()
+          }
+        }
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.Menu,
+        contentDescription = null,
+        tint = if (isFocused || isExpanded || hasActiveChild) BroadcastAmber else BroadcastTextSecondary,
+        modifier = Modifier.size(18.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isFocused || isExpanded || hasActiveChild) Color.White else BroadcastTextPrimary,
+        fontWeight = if (isExpanded || hasActiveChild) FontWeight.Bold else FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Icon(
+        painter = painterResource(if (isExpanded) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down),
+        contentDescription = null,
+        tint = if (isFocused || isExpanded) Color.White else BroadcastTextSecondary,
+        modifier = Modifier.size(18.dp),
+      )
     }
   }
 }

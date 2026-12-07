@@ -79,6 +79,8 @@ import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.player.PlaybackStatus
 import com.example.ui.components.BottomInfoBar
+import com.example.ui.components.CatchUpScreenOverlay
+import com.example.ui.components.CatchUpVodPlayerOverlay
 import com.example.ui.components.ChannelLogoBadge
 import com.example.ui.components.ChannelSidebarPanel
 import com.example.ui.components.DebugLogOverlay
@@ -116,6 +118,21 @@ fun MubasherPlayerScreen(
   val drawerFocusRequester = remember { FocusRequester() }
   val bottomActionFocusRequesters = remember { List(10) { FocusRequester() } }
   val recordingControlFocusRequester = remember { FocusRequester() }
+  val catchUpControlFocusRequester = remember { FocusRequester() }
+
+  LaunchedEffect(state.catchUpExternalOpenUrl) {
+    val externalUrl = state.catchUpExternalOpenUrl ?: return@LaunchedEffect
+    viewModel.consumeCatchUpExternalUrl()
+    runCatching {
+      val intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(intent)
+    }.onFailure { err ->
+      AppLogger.logError("catchUpExternalOpenUrl", err)
+    }
+  }
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner, viewModel) {
@@ -172,6 +189,12 @@ fun MubasherPlayerScreen(
             recordingControlFocusRequester.requestFocus()
           }
         }
+        OsdFocusTarget.CATCHUP_PLAYER_CONTROLS -> {
+          if (state.playingCatchUpEpisode != null && state.isCatchUpControlsVisible) {
+            delay(16L)
+            catchUpControlFocusRequester.requestFocus()
+          }
+        }
         else -> Unit
       }
     } catch (t: Throwable) {
@@ -193,6 +216,7 @@ fun MubasherPlayerScreen(
               !state.isBottomBarVisible &&
               !state.isSidebarVisible &&
               !state.isEpgScreenVisible &&
+              !state.isCatchUpVisible &&
               !state.isSettingsVisible &&
               !state.isStartupUpdatePromptVisible &&
               !state.isDebugLogVisible &&
@@ -203,6 +227,7 @@ fun MubasherPlayerScreen(
           .pointerInput(
             state.isSidebarVisible,
             state.isEpgScreenVisible,
+            state.isCatchUpVisible,
             state.isSettingsVisible,
             state.isStartupUpdatePromptVisible,
             state.isDebugLogVisible,
@@ -215,6 +240,7 @@ fun MubasherPlayerScreen(
               onDragEnd = {
                 if (!state.isSettingsVisible &&
                   !state.isEpgScreenVisible &&
+                  !state.isCatchUpVisible &&
                   !state.isStartupUpdatePromptVisible &&
                   !state.isDebugLogVisible &&
                   state.activeDialog == OsdDialog.NONE
@@ -295,10 +321,12 @@ fun MubasherPlayerScreen(
         !state.isSidebarVisible &&
         !state.isBottomBarVisible &&
         !state.isEpgScreenVisible &&
+        !state.isCatchUpVisible &&
         !state.isSettingsVisible &&
         !state.isStartupUpdatePromptVisible &&
         !state.isDebugLogVisible &&
         state.playingRecording == null &&
+        state.playingCatchUpEpisode == null &&
         state.activeDialog == OsdDialog.NONE &&
         (state.playbackStatus is PlaybackStatus.Playing || state.activeRecording != null)
       ) {
@@ -351,7 +379,9 @@ fun MubasherPlayerScreen(
       val bottomBarVisible =
         state.isBottomBarVisible &&
           state.playingRecording == null &&
+          state.playingCatchUpEpisode == null &&
           !state.isEpgScreenVisible &&
+          !state.isCatchUpVisible &&
           !state.isSettingsVisible &&
           !state.isStartupUpdatePromptVisible &&
           !state.isExitConfirmVisible &&
@@ -391,6 +421,7 @@ fun MubasherPlayerScreen(
       if (state.playingRecording != null &&
         !state.isSidebarVisible &&
         !state.isEpgScreenVisible &&
+        !state.isCatchUpVisible &&
         !state.isSettingsVisible &&
         !state.isStartupUpdatePromptVisible
       ) {
@@ -415,9 +446,51 @@ fun MubasherPlayerScreen(
         )
       }
 
+      // 4c. Dedicated Catch-Up VOD Player Overlay
+      if (state.playingCatchUpEpisode != null &&
+        !state.isCatchUpVisible &&
+        !state.isSidebarVisible &&
+        !state.isEpgScreenVisible &&
+        !state.isSettingsVisible &&
+        !state.isStartupUpdatePromptVisible
+      ) {
+        CatchUpVodPlayerOverlay(
+          episode = state.playingCatchUpEpisode,
+          channel = state.playingCatchUpChannel,
+          isPlaying = state.isPlaying,
+          playbackStatus = state.playbackStatus,
+          controlsVisible = state.isCatchUpControlsVisible,
+          playbackProgress = state.playbackProgress,
+          showTopIcons = state.remotePreferences.showPlayerTopIcons,
+          primaryFocusRequester = catchUpControlFocusRequester,
+          onToggleControls = { viewModel.toggleCatchUpControls() },
+          onTogglePlayPause = { viewModel.togglePlayPause() },
+          onSeekBy = { deltaMs -> viewModel.seekPlaybackBy(deltaMs) },
+          onSeekTo = { posMs -> viewModel.seekPlaybackTo(posMs) },
+          onBackToEpisodes = { viewModel.closeCatchUpVodPlayer(reopenCatchUpHub = true) },
+          onOpenExternalUrl = { url ->
+            runCatching {
+              val intent =
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+              context.startActivity(intent)
+            }.onFailure { err ->
+              AppLogger.logError("catchUpErrorExternalOpen", err)
+            }
+          },
+          onUserInteraction = { viewModel.resetOsdTimers() },
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+
       // 5. Left Sidebar Channel List (1st DPAD_LEFT) + Secondary Playlist/Category Drawer (2nd DPAD_LEFT)
       ChannelSidebarPanel(
-        visible = state.isSidebarVisible && !state.isEpgScreenVisible && !state.isSettingsVisible && !state.isStartupUpdatePromptVisible,
+        visible = state.isSidebarVisible &&
+          !state.isEpgScreenVisible &&
+          !state.isCatchUpVisible &&
+          !state.isSettingsVisible &&
+          !state.isStartupUpdatePromptVisible,
         drawerVisible = state.isPlaylistDrawerVisible,
         state = state,
         listState = sidebarListState,
@@ -438,6 +511,7 @@ fun MubasherPlayerScreen(
         onCloseSidebar = { viewModel.hideSidebarAndDrawer() },
         onSelectPlaylist = { playlistId -> viewModel.switchPlaylist(playlistId) },
         onSelectCategory = { cat -> viewModel.selectCategory(cat) },
+        onOpenCatchUp = { viewModel.openCatchUpHub() },
         onOpenSettings = { viewModel.openSettingsScreen() },
         onUserInteraction = { viewModel.resetOsdTimers() },
         modifier = Modifier.align(Alignment.CenterStart),
@@ -467,6 +541,22 @@ fun MubasherPlayerScreen(
         onDeleteRecording = { recId -> viewModel.deleteRecording(recId) },
         onWatchChannel = { idx -> viewModel.selectChannel(idx, closeMenus = true) },
         onClose = { viewModel.closeEpgScreen() },
+      )
+
+      // 6b. Catch-Up Hub Screen (Al Jazeera & 2M Programs + News Bulletins)
+      CatchUpScreenOverlay(
+        visible =
+          state.isCatchUpVisible &&
+            state.playingCatchUpEpisode == null &&
+            !state.isSettingsVisible &&
+            !state.isEpgScreenVisible &&
+            !state.isStartupUpdatePromptVisible,
+        state = state,
+        onSelectChannel = { ch -> viewModel.selectCatchUpChannel(ch) },
+        onSelectShow = { show -> viewModel.selectCatchUpShow(show) },
+        onWatchEpisode = { ep -> viewModel.playCatchUpEpisode(ep) },
+        onRefresh = { viewModel.refreshCatchUp() },
+        onClose = { viewModel.closeCatchUpHub() },
       )
 
       // 7. Comprehensive Settings Menu (Accessed via InfoBar / Category Drawer / Error Card)
@@ -647,6 +737,8 @@ private fun PlaybackStatusLayer(
       val showErrorCard =
         !state.isSidebarVisible &&
           !state.isEpgScreenVisible &&
+          !state.isCatchUpVisible &&
+          state.playingCatchUpEpisode == null &&
           !state.isSettingsVisible &&
           !state.isStartupUpdatePromptVisible &&
           !state.isDebugLogVisible &&
@@ -661,6 +753,8 @@ private fun PlaybackStatusLayer(
           channel?.id,
           state.isSidebarVisible,
           state.isEpgScreenVisible,
+          state.isCatchUpVisible,
+          state.playingCatchUpEpisode,
           state.isSettingsVisible,
           state.isStartupUpdatePromptVisible,
           state.isDebugLogVisible,

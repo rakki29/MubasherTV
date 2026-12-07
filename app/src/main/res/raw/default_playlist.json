@@ -2,8 +2,8 @@
   "app": "Mubasher TV",
   "updated_at": "2026-12-04T08:30:00Z",
   "epg_url": "https://xmltvfr.fr/xmltv/xmltv_tnt.xml.gz",
-  "online_count": 45,
-  "total_count": 45,
+  "online_count": 47,
+  "total_count": 47,
   "channels": [
     {
       "number": 1,
@@ -632,6 +632,34 @@
       "program_title": "Musique, clips et divertissement",
       "epg_id": "CStar.fr",
       "category": "France TNT",
+      "country": "FR",
+      "status": "online"
+    },
+    {
+      "number": 46,
+      "id": "sp_beinsports_news",
+      "name_ar": "بين سبور الإخبارية",
+      "name_en": "beIN SPORTS News",
+      "logo_url": "https://commons.wikimedia.org/wiki/Special:FilePath/BeIN_Sports_News_logo.svg?width=320",
+      "stream_url": "https://live.kwikmotion.com/beinsportsnewslive/beinsportsnews.smil/playlist.m3u8",
+      "backup_stream_url": "https://beinsports-n-us.akamaized.net/hls/live/2033443/beINSPORTSNEWS/master.m3u8",
+      "program_title": "الأخبار الرياضية على مدار الساعة",
+      "epg_id": "beINSportsNews.qa",
+      "category": "Sports",
+      "country": "QA",
+      "status": "online"
+    },
+    {
+      "number": 47,
+      "id": "sp_infosport",
+      "name_ar": "إنفوسبور+ (Infosport+)",
+      "name_en": "Infosport+",
+      "logo_url": "https://fr.wikipedia.org/wiki/Special:FilePath/Infosport%2B_(2016).svg?width=320",
+      "stream_url": "https://hls-m010.live-lv3.canalplus-cdn.net/live/disk/infosport-clair-hd/ios-v3-hd-clair/infosport-clair-hd.m3u8",
+      "backup_stream_url": "https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/canalplus/infosport-clair-hd.m3u8",
+      "program_title": "L'info sport en continu • Canal+",
+      "epg_id": "InfosportPlus.fr",
+      "category": "Sports",
       "country": "FR",
       "status": "online"
     }
