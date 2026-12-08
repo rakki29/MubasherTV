@@ -91,5 +91,5 @@ https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/rmc/rmcdecouve
 https://raw.githubusercontent.com/Paradise-91/ParaTV/main/streams/canalplus/cstar-dm.m3u8
 #EXTINF:-1 tvg-id="beINSportsNews.qa" tvg-name="بين سبور الإخبارية (beIN SPORTS News)" tvg-logo="https://commons.wikimedia.org/wiki/Special:FilePath/BeIN_Sports_News_logo.svg?width=320" group-title="Sports",بين سبور الإخبارية (beIN SPORTS News)
 https://live.kwikmotion.com/beinsportsnewslive/beinsportsnews.smil/playlist.m3u8
-#EXTINF:-1 tvg-id="InfosportPlus.fr" tvg-name="إنفوسبور+ (Infosport+)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Infosport%2B_(2016).svg?width=320" group-title="Sports",إنفوسبور+ (Infosport+)
+#EXTINF:-1 tvg-id="InfosportPlus.fr" tvg-name="إنفوسبور+ (Infosport+) (Infosport+)" tvg-logo="https://fr.wikipedia.org/wiki/Special:FilePath/Infosport%2B_(2016).svg?width=320" group-title="Sports",إنفوسبور+ (Infosport+) (Infosport+)
 https://hls-m010.live-lv3.canalplus-cdn.net/live/disk/infosport-clair-hd/ios-v3-hd-clair/infosport-clair-hd.m3u8
